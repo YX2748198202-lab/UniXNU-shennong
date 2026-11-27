@@ -1,0 +1,28 @@
+schema_version = 2
+
+[board]
+name = "shennong"
+soc = "SM8650"
+soc_source = "sm8650"
+os_profile = "ipados-17.7.11-21H461"
+description = "Xiaomi 14 Pro 23116PN5BC (host bring-up; not bootable)"
+kit = "shennong"
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+
+[kernel]
+defconfig = "shennong_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8650.config", "os:configs/ipados.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+# Retain the arm64 archive list by inheritance.
+
+[device_tree]
+source = "device:dts/shennong.dts"
+include_dirs = ["soc:dts"]
+
+[package]
+unixnu = "../../sources/UniXNU"
+
+[package.defconfig]
+"ipados-17.7.11-21H461" = "shennong_defconfig"

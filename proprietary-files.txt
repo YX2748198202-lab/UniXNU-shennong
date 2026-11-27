@@ -1,0 +1,4 @@
+# No proprietary assets consumed by current host checks.
+# Stock: OS3.0.310.0.WNBCNXM boot/vendor_boot/init_boot/dtbo/vbmeta (private, not acquired).
+# Apple: exact iPad7,1 j120ap BuildManifest identity and hashes are in the pinned OS profile.
+# UEFI: shennong board inputs, provenance and hashes are not yet qualified.

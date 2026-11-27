@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-3-Clause
+/dts-v1/;
+/include/ "sm8650.dtsi"
+
+/ {
+    model = "Xiaomi 14 Pro";
+    compatible = "xiaomi,shennong", "qcom,sm8650";
+    // No memory node: the matching DRAM map and firmware reservations are unknown.
+    // The upstream ADT converter must reject this tree as a boot input.
+};

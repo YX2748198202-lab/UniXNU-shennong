@@ -1,0 +1,5 @@
+# Versioned with this device repo; no external SM8650 source qualified yet.
+[[source]]
+name = "sm8650"
+kind = "soc"
+local = "soc/sm8650"

@@ -1,0 +1,16 @@
+/local.toml
+/out/
+/build/
+__pycache__/
+*.py[cod]
+*.log
+*.img
+*.dtb
+*.adt
+*.fd
+*.efi
+*.ipsw
+*.dmg
+*.zip
+*.tgz
+*.bin

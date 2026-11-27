@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-3-Clause
+// Resource transcription: Linux 038d61fd642278bab63ee8ef722c50d10ab01e8f,
+// arch/arm64/boot/dts/qcom/sm8650.dtsi. Runtime state is not implied.
+/ {
+    #address-cells = <2>;
+    #size-cells = <2>;
+    interrupt-parent = <&gic>;
+
+    cpus {
+        #address-cells = <2>;
+        #size-cells = <0>;
+        // timebase-frequency deliberately absent: measure CNTFRQ_EL0 at handoff.
+        cpu@0   { device_type = "cpu"; compatible = "arm,cortex-a520"; reg = <0 0>;     unixnu,cluster-type = "E"; };
+        cpu@100 { device_type = "cpu"; compatible = "arm,cortex-a520"; reg = <0 0x100>; unixnu,cluster-type = "E"; };
+        cpu@200 { device_type = "cpu"; compatible = "arm,cortex-a720"; reg = <0 0x200>; unixnu,cluster-type = "P"; };
+        cpu@300 { device_type = "cpu"; compatible = "arm,cortex-a720"; reg = <0 0x300>; unixnu,cluster-type = "P"; };
+        cpu@400 { device_type = "cpu"; compatible = "arm,cortex-a720"; reg = <0 0x400>; unixnu,cluster-type = "P"; };
+        cpu@500 { device_type = "cpu"; compatible = "arm,cortex-a720"; reg = <0 0x500>; unixnu,cluster-type = "P"; };
+        cpu@600 { device_type = "cpu"; compatible = "arm,cortex-a720"; reg = <0 0x600>; unixnu,cluster-type = "P"; };
+        cpu@700 { device_type = "cpu"; compatible = "arm,cortex-x4";   reg = <0 0x700>; unixnu,cluster-type = "P"; };
+    };
+
+    psci {
+        compatible = "arm,psci-1.0";
+        method = "smc";
+    };
+
+    timer {
+        compatible = "arm,armv8-timer";
+        interrupts = <1 13 8 0>, <1 14 8 0>, <1 11 8 0>, <1 10 8 0>;
+    };
+
+    soc {
+        compatible = "simple-bus";
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        gic: interrupt-controller@17100000 {
+            compatible = "arm,gic-v3";
+            unixnu,adt-name = "intc";
+            reg = <0 0x17100000 0 0x10000>, <0 0x17180000 0 0x200000>;
+            #interrupt-cells = <4>;
+            #address-cells = <0>;
+            interrupt-controller;
+            #redistributor-regions = <1>;
+            redistributor-stride = <0 0x40000>;
+        };
+
+        apps_smmu: iommu@15000000 {
+            compatible = "qcom,sm8650-smmu-500", "qcom,smmu-500", "arm,mmu-500";
+            reg = <0 0x15000000 0 0x100000>;
+            #iommu-cells = <2>;
+            status = "disabled";
+        };
+
+        ufs_phy: phy@1d80000 {
+            compatible = "qcom,sm8650-qmp-ufs-phy";
+            reg = <0 0x01d80000 0 0x2000>;
+            #phy-cells = <0>;
+            status = "disabled";
+        };
+
+        ufshc@1d84000 {
+            compatible = "qcom,sm8650-ufshc", "qcom,ufshc", "jedec,ufs-2.0";
+            reg = <0 0x01d84000 0 0x3000>;
+            interrupts = <0 265 4 0>;
+            iommus = <&apps_smmu 0x60 0>;
+            phys = <&ufs_phy>;
+            phy-names = "ufsphy";
+            lanes-per-direction = <2>;
+            status = "disabled";
+        };
+    };
+};

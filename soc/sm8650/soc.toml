@@ -1,0 +1,7 @@
+schema_version = 2
+
+[soc]
+name = "sm8650"
+description = "Qualcomm SM8650 (pineapple), hardware description only"
+source_repository = "https://github.com/torvalds/linux"
+source_revision = "038d61fd642278bab63ee8ef722c50d10ab01e8f"
