@@ -55,7 +55,7 @@ procedure = ["Compile the DTS and test ADT affinity, PSCI, register pairs and re
 findings = ["GIC location and stride agree across sources; the fourth timer PPI differs between source trees"]
 completion = ["Measure timer frequency and IRQs at UEFI handoff; prove PSCI and GIC operation"]
 limits = ["Android CPU capability and source constants do not establish firmware or XNU behavior"]
-next_action = ["Compare matching board DTB/DTBO and collect CNTFRQ/CurrentEL/PSCI evidence when authorized"]
+next_action = ["Compare stock base versus the MiCode shennong overlay candidate and collect CNTFRQ/CurrentEL/PSCI evidence when authorized"]
 [[area.evidence]]
 kind = "host"
 reference = "tests/test_devicetree.py"
@@ -116,16 +116,19 @@ next_action = ["Identify panel and required rails from board DTBO"]
 [[area]]
 id = "input"
 status = "planned"
-evidence = []
 components = []
 paths = ["docs/hardware-inventory.md", "drivers/input/*"]
-inputs = ["Touch controller, IRQ and bus not yet qualified"]
+inputs = ["Vendor source declares Synaptics TCM on qupv3_se4_spi; live controller not yet qualified"]
 configuration = ["No touch driver selected"]
 procedure = ["Match controller identity against board DTBO and vendor sources"]
-findings = ["No shennong-specific touch-controller evidence is qualified"]
+findings = ["Verified Git blob identity for the vendor board DTSI and its pinctrl; no applied DTBO or live touch evidence"]
 completion = ["Observe touch input events on the real device"]
 limits = ["No touch or IOKit input verification"]
-next_action = ["Identify touch controller and supplier variants"]
+next_action = ["Match the applied stock overlay and confirm touch-controller variants"]
+[[area.evidence]]
+kind = "source"
+reference = "docs/hardware-inventory.md"
+result = "Pinned MiCode board source, overlay and pinctrl hashes recorded; source-only touch candidate."
 
 [[area]]
 id = "gpu"
