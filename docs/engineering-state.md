@@ -4,7 +4,7 @@
 
 | 路径 | 已验证 | 阻塞 |
 | --- | --- | --- |
-| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析与 L3 原生 ARM64e XNU 构建子项。已核验 OS 和 SystemOS 的 APFS UUID 及镜像摘要。 | 严格 prelink 的首次实际发射缺少 split-segment 记录。iPhone ABI 绑定、XNU 启动、挂载和认证待核验。 |
+| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析与 L3 原生 ARM64e XNU 构建子项。已核验 OS 和 SystemOS 的 APFS UUID 及镜像摘要。 | 严格 prelink 已读入 fileset 重定位，因 147 处未解析引用拒绝输出。iPhone XNU 启动、挂载和认证待核验。 |
 | iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
 | iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
 | Xiaomi 14 Pro `shennong` | ADB 只读测得原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、CPU 0–7 在线、Android 页大小 4096。诊断镜像达 L4。 | H1/L5 待测。入口地址、`x0` DTB 范围、内存归属、板级显示和独立恢复入口仍待核验。ARM64e 逐核、密钥、EL1/EL0、EL2 陷入与页表证据待测。 |
@@ -25,14 +25,15 @@
 
 ## 下一项
 
-1. 收取启用 fileset 链接模式后的预检计数与首个发射结果。只有通过严格重定位检查后，再验证 ABI 和运行时行为。
+1. 按目标聚合严格未解析引用，定位匹配遗漏、地址推导缺口及可能的 ABI 差异。独立核验源构建入口和早期运行。
 2. 用已核验的 iPhone 镜像和对应 UUID 分别检查挂载、文件系统返回值和根卷认证。
 3. H1 独立推进。继续从当前 ABL 和匹配原厂恢复资源确定交接与可达恢复，保留 L4 镜像和旧 QEMU 证据。
 
 ## 2026-11-29
 
 - CI `46165753086`（`2f37fe1`）完成。原生 arm64e 构建成功，LTO RELEASE 比对内核在去掉 67 个不可用的强制导出后成功。匹配器为 3052 个原厂 Kext 目标中的 2620 个给出名称。随后 `fileset_layout.py:20` 拒绝缺少 `LC_SEGMENT_SPLIT_INFO` 的原生输入，退出 1。未生成 fileset，也未得到严格发射的未解析站点统计。原脚本使用默认独立链接模式。固定 `arm64e-threaded-starts.patch` 明确以 `XNU_KERNEL_CHAINED_FIXUPS=1` 选择 `-add_split_seg_info -kernel`。将 fileset 构建显式入参化，并在下载和比对前使用固定解析器预检 split-segment v2 与 chained fixups。
-- 固定 QEMU 的旧预检硬编码 ARM64 和 iOS 17。新预检从 Mach-O 核对 ARM64e、iOS 部署版本、可执行入口和初始 TCR 两个 4 KiB granule。仓库外用合成 ARM64e Mach-O 复现旧预检退出 1，新预检退出 0。相同夹具经 AAVMF、UniXNU、DarwinBoot 到达 EL1 并分别输出 `PAC PASS` 和 `PAC ABSENT`。对照只改变 QEMU Cortex-A710 的 `pauth` 设置。证据见 `qemu-iphone-entry-dir.txt` 指向的 `audit.json`、`boot.log` 和 UART 日志。本用例测量的是合成内核入口与模拟 PAC，iPhone XNU 和真机 PAC 尚未测量。
+- macOS 运行 46167860653（5f113eb）通过 425785 个 split-segment v2 项和 103261 个 chained fixup 项的输入预检。LTO RELEASE 参考内核运行退出 0。匹配器识别 3052 个目标中的 2672 个。严格发射器在 22 个依赖组件的闭包内报告 147 处未解析引用，涉及 14 个组件，退出 1，未生成候选。AMFI 40 处、AppleARMPlatform 26 处、APFS 25 处。入口审计的首错经日志确认为找不到 `_sysreg_restore`。诊断现按原始目标地址聚合，标明所在 Mach-O 节、函数入口、已记录配对和匹配冲突样本。保持严格拒绝。\n- 固定 QEMU 的旧预检硬编码 ARM64 和 iOS 17。新预检从 Mach-O 核对 ARM64e、iOS 部署版本、可执行入口和初始 TCR 两个 4 KiB granule。仓库外用合成 ARM64e Mach-O 复现旧预检退出 1，新预检退出 0。相同夹具经 AAVMF、UniXNU、DarwinBoot 到达 EL1 并分别输出 `PAC PASS` 和 `PAC ABSENT`。对照只改变 QEMU Cortex-A710 的 `pauth` 设置。证据见 `qemu-iphone-entry-dir.txt` 指向的 `audit.json`、`boot.log` 和 UART 日志。本用例测量的是合成内核入口与模拟 PAC，iPhone XNU 和真机 PAC 尚未测量。
+- `5f113eb` 的 macOS 运行 `46167860653` 完成 fileset 模式的原生 arm64e 编译。其审计步骤失败。固定 XNU `osfmk/arm64/start.s:657–667` 通过 `MOV64/MSR` 设置 TCR，审计现从 `_start_first_cpu` 之后的可执行区读取指令，夹具覆盖指令不完整和 granule 错误。单独的早期 QEMU 运行入口从 Mach-O 符号表选断点，历史 `21H461` XNU 对照在 `_machine_startup` 退出 0，实测 `TCR_EL1=0x22a51a251a`。证据在 `early-xnu-entry-dir.txt` 指向的 `legacy-control-symbols`。iPhone XNU 的同一断点待实测。
 - 已确认公开功能分支同步至 `38c6bb99abfac76c33ecc7129f73830cb0d2fb00`。提交 `ae81a69` 的 CI 漏填 `configuration` 证据。补齐后 macOS 和 Ubuntu 主机验证均通过，运行号 `46162711641`。本地同基线通过 20 项单测、13 个 Porting Record 领域。
 - 已解析 6 个公开源码依赖和 3 个源码归档步骤。新增 macOS 源码构建入口，检查 ARM64e Mach-O 头与 SHA-256。此阶段状态以实际编译结果为准。
 - `24A446` 在两次 TLS 中断后续传完成，整包 SHA-256 复算成功。SystemOS 检查 `46162290445` 在解密前退出 1。对完整包流式复算证实两项加密 AEA 的 SHA-384 均与清单字段不同。已固定来自校验整包的两个成员 SHA-256，复验会对比解密后的摘要及 APFS 卷信息。

@@ -2,6 +2,7 @@
 """Check strict fileset prelink against the pinned original iPhone KernelCache."""
 
 import argparse
+from collections import Counter, defaultdict
 import hashlib
 import json
 import os
@@ -56,6 +57,61 @@ def require_fileset_input(upstream, path):
     if not fixup_sites:
         raise ValueError('Expected nonempty native chained fixups')
     return {'split_segment_sites': split_sites, 'chained_fixup_sites': fixup_sites}
+
+
+def unresolved_targets(report, pairing, original_kernel):
+    """Group unresolved sites by donor VA and retain only address and symbol metadata."""
+    if report['missing_address_space'] != 'output collection':
+        raise ValueError('Unexpected prelink report address space')
+    if (pairing.get('inputs') != report['inputs']
+            or pairing.get('reference_sha256') != report['reference_sha256']):
+        raise ValueError('Prelink pairing and emission report use different inputs')
+
+    slide = int(report['collection_slide'], 16)
+    mask = (1 << 64) - 1
+    owners = defaultdict(Counter)
+    for module, targets in report['missing'].items():
+        for address, count in targets.items():
+            original_va = (int(address, 16) - slide) & mask
+            owners[original_va][module] += count
+
+    starts = set(original_kernel.function_starts())
+    conflicts = defaultdict(set)
+    for conflict in pairing['conflicts']:
+        conflicts[int(conflict['orig'], 16)].add(conflict['kind'])
+    summary = Counter()
+    targets = []
+    for va, sites in sorted(owners.items(), key=lambda item: (-sum(item[1].values()), item[0])):
+        key = hex(va)
+        section = original_kernel.section(va)
+        segment_name = section['segment'] if section else None
+        section_name = section['name'] if section else None
+        if va in starts:
+            kind = 'function-start'
+        elif segment_name == '__TEXT_EXEC':
+            kind = 'text-other'
+        elif section:
+            kind = 'non-executable-section'
+        else:
+            kind = 'outside-section'
+        summary[kind] += 1
+        targets.append({
+            'donor_va': key,
+            'kind': kind,
+            'segment': segment_name,
+            'section': section_name,
+            'pairing_record': pairing['functions'].get(key) or pairing['data'].get(key),
+            'recorded_conflicts': sorted(conflicts[va]),
+            'sites': dict(sorted(sites.items())),
+        })
+    return {
+        'unresolved_unique_targets': len(targets),
+        'targets_by_kind': dict(summary),
+        'unproven_kernel_page_references': report['statistics'].get('unproven_kernel_page_references', 0),
+        # The pinned matcher records at most its first 100 conflicts.
+        'matcher_conflict_sample_size': len(pairing['conflicts']),
+        'unresolved_target_details': targets,
+    }
 
 
 def main():
@@ -147,6 +203,14 @@ def main():
             "candidate_written": report["candidate_written"],
             "runtime_qualified": report["runtime_qualified"],
         }, sort_keys=True))
+        if report['missing']:
+            from kc_image import Image
+
+            pairing = json.loads(output.with_suffix('.map.json').read_text())
+            original = Image(cache.read_bytes())
+            _, offset = original.entries[report['inputs']['entry']]
+            detail = unresolved_targets(report, pairing, Image(original.data, offset))
+            print(json.dumps(detail, sort_keys=True), flush=True)
     return result.returncode
 
 

@@ -81,6 +81,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "GitHub Actions 46165753086 and ARM64e Mach-O audit fixtures"
 result = "2026-11-29. Strict emission rejected the standalone kernel because it lacks split-segment relocations. The updated source build requests the pinned fileset linker mode and checks both relocation tables before matching. Static audit checks ARM64e, iOS deployment, executable entry and both 4 KiB granules. A synthetic ARM64e payload reached its entry through DarwinBoot in QEMU and distinguished PAC enabled from PAC disabled."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "GitHub Actions 46167860653 and targeted audit fixtures"
+result = "2026-11-29. Strict emission read 425785 split-segment v2 sites and 103261 chained fixups. The 22-component closure had 147 unresolved references and no candidate was written. The runner confirmed that the entry audit expected a missing _sysreg_restore symbol. The audit now reads the MOV64/MSR sequence from the executable startup region and prelink diagnostics group failures by original target."
+
 [[area]]
 id = "firmware"
 status = "host-verified"

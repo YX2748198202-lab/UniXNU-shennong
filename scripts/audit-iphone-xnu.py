@@ -19,7 +19,25 @@ def version_field(version):
     return (parts[0] << 16) | (parts[1] << 8) | parts[2]
 
 
-def audit(image, sysreg_restore, version):
+def initial_tcr(code):
+    # start.s common_start expands MOV64 x1, TCR_EL1_BOOT to four MOVKs.
+    # The pinned arm64e profile writes the resulting value directly to TCR_EL1.
+    words = [word for word, in struct.iter_unpack('<I', code[:len(code) & ~3])]
+    matches = []
+    for end in range(4, len(words)):
+        if words[end] != 0xd5182041:  # MSR TCR_EL1, x1
+            continue
+        sequence = words[end - 4:end]
+        shifts = (48, 32, 16, 0)
+        if all((word & 0xffe0001f) == (0xf2800001 | ((shift // 16) << 21))
+               for word, shift in zip(sequence, shifts)):
+            matches.append(sum(((word >> 5) & 0xffff) << shift for word, shift in zip(sequence, shifts)))
+    if len(matches) != 1:
+        raise ValueError('Expected one complete MOV64/MSR TCR_EL1 sequence near _start_first_cpu')
+    return matches[0]
+
+
+def audit(image, start_first_cpu, version):
     if len(image) < 32:
         raise ValueError('Truncated Mach-O header')
     magic, cpu, subtype, kind, count, size = struct.unpack_from('<6I', image)
@@ -29,7 +47,7 @@ def audit(image, sysreg_restore, version):
     if end > len(image) or count > size // 8:
         raise ValueError('Invalid Mach-O load command table')
     cursor = 32
-    entries, deployments, tcrs = [], [], []
+    entries, deployments, startup = [], [], []
     executable_ranges = []
     for _ in range(count):
         if cursor + 8 > end:
@@ -43,28 +61,33 @@ def audit(image, sysreg_restore, version):
             va, vmsize, fileoff, filesize, _, initprot = struct.unpack_from('<4Q2I', image, cursor + 24)
             if filesize > vmsize or fileoff + filesize > len(image):
                 raise ValueError('Invalid segment file extent')
-            if va <= sysreg_restore and sysreg_restore + 8 <= va + filesize:
-                tcrs.append(struct.unpack_from('<Q', image, fileoff + sysreg_restore - va)[0])
             if initprot & 4:
                 executable_ranges.append((va, va + filesize))
+                if va <= start_first_cpu < va + filesize:
+                    start = fileoff + start_first_cpu - va
+                    startup.append(image[start:min(start + 4096, fileoff + filesize)])
         elif command == 0x32:  # LC_BUILD_VERSION
             if length < 24:
                 raise ValueError('Truncated LC_BUILD_VERSION')
             deployments.append(struct.unpack_from('<II', image, cursor + 8))
+        elif command == 0x25:  # LC_VERSION_MIN_IPHONEOS
+            if length != 16:
+                raise ValueError('Invalid LC_VERSION_MIN_IPHONEOS')
+            deployments.append((2, struct.unpack_from('<I', image, cursor + 8)[0]))
         elif command == 5:  # LC_UNIXTHREAD
             if length != 288 or struct.unpack_from('<II', image, cursor + 8) != (6, 68):
                 raise ValueError('Unsupported ARM64 thread state')
             entries.append(struct.unpack_from('<Q', image, cursor + 272)[0])
         cursor += length
 
-    if cursor != end or len(entries) != 1 or len(tcrs) != 1:
-        raise ValueError('Expected one XNU entry and one file-backed _sysreg_restore')
+    if cursor != end or len(entries) != 1 or len(startup) != 1 or start_first_cpu % 4:
+        raise ValueError('Expected one XNU entry and one file-backed executable _start_first_cpu')
     if deployments != [(2, version_field(version))]:
         raise ValueError(f'Expected one iOS {version} deployment command, got {deployments}')
     entry, = entries
     if entry % 4 or sum(start <= entry and entry + 4 <= limit for start, limit in executable_ranges) != 1:
         raise ValueError('XNU entry is outside a unique file-backed executable segment')
-    tcr, = tcrs
+    tcr = initial_tcr(startup[0])
     if (tcr >> 14) & 3 != 0 or (tcr >> 30) & 3 != 2:
         raise ValueError(f'Initial TCR does not specify 4 KiB for both granules: {tcr:#x}')
     return {'sha256': hashlib.sha256(image).hexdigest(), 'cpu_subtype': subtype,
@@ -81,10 +104,12 @@ def main():
     try:
         command = [args.nm] if args.nm else ['xcrun', 'nm']
         symbols = subprocess.check_output([*command, '-g', args.kernel], text=True)
+        # Darwin nm reports text outside __TEXT,__text as S. audit() checks
+        # the symbol's actual file-backed executable segment in both cases.
         addresses = [int(fields[0], 16) for line in symbols.splitlines() if len(fields := line.split()) == 3
-                     and fields[1].upper() != 'U' and fields[2] == '_sysreg_restore']
+                     and fields[1] in ('T', 'S') and fields[2] == '_start_first_cpu']
         if len(addresses) != 1:
-            raise ValueError('Expected one defined global _sysreg_restore symbol')
+            raise ValueError('Expected one defined global _start_first_cpu text symbol')
         print(json.dumps(audit(args.kernel.read_bytes(), addresses[0], args.ios_deployment), sort_keys=True))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'XNU audit: {error}', file=sys.stderr)
