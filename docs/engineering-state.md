@@ -34,6 +34,17 @@
 
 复现时从仓库外 `p0-shim-gop-2026-11-28.pJt0sxn9` 复制 `framebuffer` 和 `missing-target` 的构建源码，按上述长度更改后分别执行同目录 `build-board-fv.sh <device-checkout> <pinned-mu>`，随后用 `run-shim-gop.sh` 执行三组。实验目录 `p0-compact-dxe-2026-11-29.lXIceiEC` 保留 `*-arena.diff`、`trace-phit.diff`、`result.log`、`debug-table-{16m,4m}.log` 和快照对照。未接触手机。
 
+### 原厂 UEFI 的外部 EFI 探针（2026-11-29）
+
+设备基线 `33ac56cf844f91320c1e325dc556240a60a476f6`。同版签名 OTA `OS3.0.310.0.WNBCNXM` 的 `uefi.img/0x1000@0x50f60/guided-sections/fv@0x351580` 提取 QcomBds，SHA-256 `210891848619d5f5e96bb2aac3da8a1a95eee66b5ff9eea8d7caa73957601db9`。下列地址为 PE 内 RVA。
+
+- **L0 原厂入口。** `0x1f7c–0x1ff0` 读取 `AttemptUSBFirst`。变量非零或初始化结果为 1 时先尝试 USB。`0xe37c` 经 `0x3e48` 从控制台读取 `EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL`，将扫描码 `0x0002` 映射为初始化结果 1。固定 Mu `cfb93724:MdePkg/Include/Protocol/SimpleTextIn.h:52` 对应 `SCAN_DOWN`。小米实体按键映射和 USB 键盘可用时点待测。`0x2128` 在前面的启动尝试均返回后另有一次 USB 调用。
+- **L0 介质与交接。** `0x2168 → 0x1c98 → 0x19c8` 按 Block I/O 的 `RemovableMedia` 字段筛选此分支，随后检查设备路径。`0x1620` 检查 USB、USB Class、USB WWID 节点（固定 Mu `DevicePath.h:417,433,466`）。加载链经 `0x189c → 0x24c4 → 0xdf00`。存在尝试 `\EFI\BOOT\BOOTAA64.EFI` 的分支，复核 ARM64 与 EFI Application 类型后调用 `LoadImage`，随后可到 `StartImage`。`0x24c4` 写入并清除属性为 `0x6` 的 `BootCurrent`，该属性不请求非易失存储。`0x93ec` 和 `0x9430` 通过 Shim Library HOB 查询 `SerialPort Lib`，分别调用表偏移 `0x20` 和 `0x30`。同机型参照 `874f830:Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/ShimLoader.c:28–37,49–54` 对应 Drain 和 Control。原厂实际提供者的副作用仍为 `UNKNOWN`。真机介质枚举、外部 PE 验签与可见控制台均待验证。
+- **通用 QEMU。** AAVMF 与 xHCI 上的只读 USB FAT32 镜像在默认路径输出 `ShennongProbe/1: console only`。同盘两文件对照把该探针留在 `PROBE.EFI`，把另一个探针放在 `BOOTAA64.EFI`，则仅输出 `ShennongProbe/1: current UEFI core only`。`mtype` 回读确认两镜像的文件摘要。单放 `PROBE.EFI` 的对照只有固件横幅，无法判定固件到达了哪个分支。复现参数、日志和四项已复验摘要保存在仓库外 `p0-usb-efi-2026-11-29.Npos15Y4/`。
+- **当前真机。** `python scripts/probe-device.py adb --tool adb.exe` 退出 0，确认目标机在线、原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B。`fastboot.exe devices` 退出 0，枚举 0 台。镜像 `HOST-ONLY-shennong-legacy-v0.img` 重算 SHA-256 匹配。旧镜像的 3 MiB FD 与 Recovery 记录完整交叠。ADB/Fastboot 只读检查后设备留在 Android。H1/L5 待测。
+
+USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易失变量的触发方式、外部镜像策略和退出路径后，才可安排该实机验证。若原厂入口不可用，回到 Fastboot 的最小可观测交接，避免候选的固定 FD 地址并继续核验 GPT 恢复入口。
+
 ## 下一项
 
 1. 按目标聚合严格未解析引用，定位匹配遗漏、地址推导缺口及可能的 ABI 差异。独立核验源构建入口和早期运行。
