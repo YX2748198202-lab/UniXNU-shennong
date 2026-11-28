@@ -114,6 +114,78 @@ def unresolved_targets(report, pairing, original_kernel):
     }
 
 
+def verify_donor_metaclass(entry, config, kernel, fixups):
+    from kc_image import scan
+
+    call = entry['call']
+    start = call - 32
+    calls, refs, _ = scan(kernel.read(start, 36), start)
+    if (call, config['constructor'], True) not in calls:
+        raise ValueError(f"{entry['class']}: reviewed OSMetaClass constructor call differs")
+    arguments = {}
+    for site, target, kind in refs:
+        if kind == 'add':
+            register = struct.unpack('<I', kernel.read(site, 4))[0] & 31
+            arguments[register] = target
+    # Zone-enabled constructors prepare the object in x19 and copy it to x0.
+    if entry['argument'] == 0 and 0 not in arguments:
+        if struct.unpack('<I', kernel.read(call - 8, 4))[0] == 0xaa1303e0:
+            arguments[0] = arguments.get(19)
+    cls = entry['class']
+    name = arguments.get(1)
+    if (arguments.get(entry['argument']) != entry['object'] or name is None
+            or kernel.cstring(name) != entry.get('child', cls)):
+        raise ValueError(f'{cls}: reviewed OSMetaClass constructor arguments differ')
+    slot = entry['address']
+    fixup = fixups.get(slot)
+    section = kernel.section(slot)
+    if (fixup is None or fixup[0] != entry['object'] or section is None
+            or section['segment'] != '__DATA_CONST'):
+        raise ValueError(f'{cls}: reviewed donor slot does not point to its metaclass')
+    return fixup
+
+
+def bind_native_metaclass_slots(config, donor, donor_kernel, native, pairing, missing):
+    from fileset_emit import validate_map
+
+    inputs = validate_map(donor.data, native.data, pairing)
+    if inputs['kernelcache_sha256'] != config['kernelcache_sha256']:
+        raise ValueError('Reviewed metaclass slots use a different KernelCache')
+    donor_fixups, native_fixups = donor.fixups(), native.fixups()
+    names = defaultdict(set)
+    for address, symbols in native.symbols().items():
+        for symbol in symbols:
+            names[symbol].add(address)
+    accepted, unavailable = [], {}
+    for entry in config['slot']:
+        address = hex(entry['address'])
+        if address not in missing:
+            continue
+        donor_fixup = verify_donor_metaclass(entry, config, donor_kernel, donor_fixups)
+        cls = entry['class']
+        prefix = f'__ZN{len(cls)}{cls}'
+        symbol = prefix + '9metaClassE'
+        slots = names[symbol]
+        objects = names[prefix + '10gMetaClassE']
+        if len(slots) != 1 or len(objects) != 1:
+            unavailable[cls] = 'native slot or metaclass symbol is absent or ambiguous'
+            continue
+        slot, = slots
+        obj, = objects
+        native_fixup = native_fixups.get(slot)
+        if native_fixup is None or native_fixup[0] != obj:
+            unavailable[cls] = 'native slot lacks a fixup to the metaclass'
+            continue
+        if native_fixup[1:] != donor_fixup[1:]:
+            unavailable[cls] = 'native slot uses different pointer authentication metadata'
+            continue
+        if address in pairing['functions'] or address in pairing['data']:
+            raise ValueError(f'Refuse to overwrite an existing binding at {address}')
+        pairing['data'][address] = {'native': hex(slot), 'name': symbol, 'how': 'reviewed-metaclass-slot'}
+        accepted.append(cls)
+    return accepted, unavailable
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -185,11 +257,12 @@ def main():
     output_dir.mkdir()
     output = output_dir / "kernel.macho"
     roots = [arg for root in ROOTS for arg in ("--root", root)]
-    result = subprocess.run([
+    command = [
         sys.executable, upstream / "kits/XnuPrelink/emit_prelink.py",
         "--kernel", native, "--prelinked", cache, "--fileset-reference", reference,
-        "--slide=0", "--output", output, *roots,
-    ])
+        "--slide=0", *roots,
+    ]
+    result = subprocess.run([*command, "--output", output])
     report_path = output.with_suffix(".json")
     if report_path.is_file():
         report = json.loads(report_path.read_text())
@@ -209,8 +282,32 @@ def main():
             pairing = json.loads(output.with_suffix('.map.json').read_text())
             original = Image(cache.read_bytes())
             _, offset = original.entries[report['inputs']['entry']]
-            detail = unresolved_targets(report, pairing, Image(original.data, offset))
+            donor_kernel = Image(original.data, offset)
+            detail = unresolved_targets(report, pairing, donor_kernel)
             print(json.dumps(detail, sort_keys=True), flush=True)
+            config_path = ROOT / 'profiles/os' / PROFILE / 'metaclass-slots.toml'
+            config = tomllib.loads(config_path.read_text())
+            missing = {target['donor_va'] for target in detail['unresolved_target_details']}
+            try:
+                accepted, unavailable = bind_native_metaclass_slots(
+                    config, original, donor_kernel, Image(native.read_bytes()), pairing, missing)
+            except (ValueError, struct.error) as error:
+                parser.error(str(error))
+            print(json.dumps({'verified_metaclass_slots': accepted, 'unavailable_metaclass_slots': unavailable}),
+                  flush=True)
+            if accepted:
+                reviewed_map = output_dir / 'kernel.reviewed.map.json'
+                reviewed_output = output_dir / 'kernel.reviewed.macho'
+                reviewed_map.write_text(json.dumps(pairing, indent=2) + '\n')
+                result = subprocess.run([*command, '--fileset-map', reviewed_map, '--output', reviewed_output])
+                reviewed_report_path = reviewed_output.with_suffix('.json')
+                if reviewed_report_path.is_file():
+                    reviewed = json.loads(reviewed_report_path.read_text())
+                    print(json.dumps({
+                        'reviewed_unresolved_sites': sum(sum(sites.values()) for sites in reviewed['missing'].values()),
+                        'candidate_written': reviewed['candidate_written'],
+                        'runtime_qualified': reviewed['runtime_qualified'],
+                    }), flush=True)
     return result.returncode
 
 

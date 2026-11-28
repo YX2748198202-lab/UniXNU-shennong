@@ -1,6 +1,11 @@
+import hashlib
 import importlib.util
+import os
 from pathlib import Path
+import struct
+import sys
 import unittest
+from unittest.mock import patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -51,3 +56,64 @@ class IPhonePrelinkTests(unittest.TestCase):
         pairing['reference_sha256'] = 'different'
         with self.assertRaisesRegex(ValueError, 'different inputs'):
             module.unresolved_targets(report, pairing, OriginalKernelFixture())
+
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned XnuPrelink readers')
+    def test_reviewed_metaclass_slot_requires_complete_matching_evidence(self):
+        # Synthetic ADRP/ADD pairs set x0 to the class object and x1 to its name.
+        # BL at 0x1020 then calls the constructor at 0x1100.
+        words = (0xd503201f,) * 4 + (0x90000000, 0x91080000, 0x90000001,
+                                                0x910c0021, 0x94000038)
+        entry = {'class': 'IOCPU', 'address': 0x1400, 'object': 0x1200,
+                 'call': 0x1020, 'argument': 0}
+        donor_fixup = (entry['object'], 0, None, None, None)
+
+        class DonorFixture:
+            data = b'donor'
+
+            def read(self, va, length):
+                return struct.pack('<9I', *words)[va - 0x1000:va - 0x1000 + length]
+
+            def cstring(self, va):
+                return 'IOCPU' if va == 0x1300 else None
+
+            def section(self, va):
+                return {'segment': '__DATA_CONST'} if va == entry['address'] else None
+
+            def fixups(self):
+                return {entry['address']: donor_fixup}
+
+        class NativeFixture:
+            data = b'native'
+
+            def symbols(self):
+                return {0x2000: ['__ZN5IOCPU9metaClassE'], 0x2100: ['__ZN5IOCPU10gMetaClassE']}
+
+            def fixups(self):
+                return {0x2000: (0x2100, 0, None, None, None)}
+
+        donor = DonorFixture()
+        native = NativeFixture()
+        config = {'constructor': 0x1100, 'slot': [entry],
+                  'kernelcache_sha256': hashlib.sha256(donor.data).hexdigest()}
+        pairing = {'functions': {}, 'data': {},
+                   'inputs': {'kernelcache_sha256': config['kernelcache_sha256'],
+                              'native_sha256': hashlib.sha256(native.data).hexdigest(),
+                              'entry': 'com.apple.kernel'}}
+        address = hex(entry['address'])
+        kit = Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink'
+        with patch.object(sys, 'path', [str(kit), *sys.path]):
+            with patch.object(donor, 'section', return_value=None):
+                with self.assertRaisesRegex(ValueError, 'donor slot does not point'):
+                    module.verify_donor_metaclass(entry, config, donor, donor.fixups())
+            with patch.object(native, 'fixups', return_value={0x2000: (0x2100, 1, 0, 0, 0)}):
+                accepted, unavailable = module.bind_native_metaclass_slots(
+                    config, donor, donor, native, pairing, {address})
+                self.assertFalse(accepted)
+                self.assertIn('pointer authentication', unavailable['IOCPU'])
+                self.assertFalse(pairing['data'])
+            accepted, unavailable = module.bind_native_metaclass_slots(
+                config, donor, donor, native, pairing, {address})
+        self.assertEqual(accepted, ['IOCPU'])
+        self.assertFalse(unavailable)
+        self.assertEqual(pairing['data'][address]['native'], '0x2000')

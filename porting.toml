@@ -102,6 +102,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "GitHub Actions 46170316960 and the historical BSD refusal control"
 result = "2026-11-29. The iPhone source XNU reached machine_startup in QEMU and reported TCR_EL1=0x80022a51a251a. A follow-up runner tracks that startup and stops at BSD or panic. The historical control found its local BSD symbol and exited 1 at its expected pre-BSD panic."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "8701add3e3d8bd45ca45b7d3268c8e52e4f1712a"
+command = "Pinned 24A446 constructor and chained fixup check, test_iphone_prelink fixtures"
+result = "2026-11-29. Confirmed six donor pointer slots covering 18 previously unresolved sites. The wrapper now requires unique native slot and object symbols, the same fixup relationship and matching pointer authentication metadata. It retries strict emission with reviewed mappings. Exact native results remain pending."
+
 [[area]]
 id = "firmware"
 status = "host-verified"

@@ -1,0 +1,54 @@
+# Original slot fixups and OSMetaClass constructor arguments in the pinned iPhone KernelCache.
+kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+constructor = 0xfffffff00b24b964
+
+[[slot]]
+class = "IOCPU"
+address = 0xfffffff007e52c20
+object = 0xfffffff00b792f70
+call = 0xfffffff00b3403fc
+argument = 0
+source = "iokit/Kernel/IOCPU.cpp:243"
+
+[[slot]]
+class = "IOUserClient"
+address = 0xfffffff007e5a880
+object = 0xfffffff00b793e60
+call = 0xfffffff00b35e194
+argument = 2
+child = "IOUserClient2022"
+source = "iokit/Kernel/IOUserClient.cpp:1313,1974"
+
+[[slot]]
+class = "IOMemoryDescriptor"
+address = 0xfffffff007e87df8
+object = 0xfffffff00b792dd0
+call = 0xfffffff00b321d18
+argument = 2
+child = "IOInterleavedMemoryDescriptor"
+source = "iokit/Kernel/IOInterleavedMemoryDescriptor.cpp:33"
+
+[[slot]]
+class = "IOService"
+address = 0xfffffff007e89b98
+object = 0xfffffff00b794498
+call = 0xfffffff00b3403fc
+argument = 2
+child = "IOCPU"
+source = "iokit/Kernel/IOCPU.cpp:243"
+
+[[slot]]
+class = "OSString"
+address = 0xfffffff007e89ba0
+object = 0xfffffff00b791b00
+call = 0xfffffff00b2888c0
+argument = 0
+source = "libkern/c++/OSString.cpp:44"
+
+[[slot]]
+class = "OSArray"
+address = 0xfffffff007e89bb8
+object = 0xfffffff00b7917f0
+call = 0xfffffff00b250a64
+argument = 0
+source = "libkern/c++/OSArray.cpp:44"
