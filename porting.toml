@@ -135,6 +135,13 @@ revision = "5243c68ec332a227fe3680cd5da6d5a0e127035c"
 command = 'bash scripts/test-darwinboot-host.sh "$UNIXNU_SOURCE" "$OUTPUT_DIR"'
 result = "Three original alignment failures were removed in an isolated harness variant; all six tests passed with UBSan."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "cfb93724a06ff86ff5ba971413368a7809ee42a5"
+command = "Rebuild the two isolated board firmware fixtures with a 16 MiB DXE heap, then run run-shim-gop.sh and the 4 MiB allocation control."
+result = "2026-11-29. Three QEMU cases passed with a 16 MiB DXE heap. The SEC HOB confirmed its bounds. The 4 MiB control returned EFI_OUT_OF_RESOURCES twice on the debug table allocation. The 16 MiB interval avoids the reserved overlap in the Recovery snapshot. ABL ownership, board output and H1/L5 await hardware verification."
+
 [[area]]
 id = "cpu"
 status = "host-verified"

@@ -23,6 +23,17 @@
 
 活动槽匹配的 LinuxLoader PE `025894c9f45fd100319da9c48df34be38f833272e8fc98d810c38cdeecd21ede`。`0xa47c–0xa480` 清标志，`0xa4ac–0xa4c4` 在识别 gzip 后设标志，`0xa710–0xa754` 由此走固定偏移 `0x80000` 而非 Image 头 `text_offset`。`0xa688–0xa6cc` 的选基址分支先取运行时输入，`0x1153c–0x11590` 读取 Runtime Services 变量 `KernelBaseAddr` 和 `KernelSize`。两处原名分别在 PE RVA `0xc9d90` 和 `0xca276`。原厂 UEFI、XBL 和 XBL 配置的明文扫描未定位变量提供者。仅确认了常见路径中的偏移，实际基址、入口及 DTB 区间仍为 UNKNOWN。继续从固定固件追踪变量与路径来源。真实地址和显示证据齐备后评估首次 H1。见 [ABL 预检](p0-abl-handoff.md)。
 
+### 诊断固件的 DXE 堆（2026-11-29）
+
+设备基线 `a72f7b396443c9fddd7aa403de4ef9517df80468`。从现有 QEMU 板级夹具复制两套源目录，固定候选 `uefi-sheng@874f830a22661d57e134ecc6ba97450194dcb925` 和 Mu Basecore `cfb93724a06ff86ff5ba971413368a7809ee42a5`。只修改隔离副本 `Platforms/Xiaomi/shennongPkg/Library/MemoryMapLib/MemoryMapLib.c:45` 的 `DXE_Heap` 长度，从 `0x1ba00000`（442 MiB）减到 `0x01000000`（16 MiB）。基址沿用夹具中的 `0xb8000000`。SEC 从该描述符建 HOB 和内存布局（`Silicon/Silicium/SiliciumPkg/Sec/Sec.c:100–118`）。
+
+- **固件构建及 QEMU。** 两份 RELEASE CLANGPDB 构建退出 0。用 `run-shim-gop.sh` 验证三组，全部退出 0，输入摘要通过 5/5。SEC 交接时从 HOB 回读堆为 `[0xb8000000,0xb9000000)`，空闲区为 `[0xb8001c38,0xb8ee8000)`。三组都安装 13/13 个 DXE 架构协议，正对照显示 887 个非黑像素，截图和 442 MiB 基线逐字节相同。缺目标和缺 GOP 各在对应步骤返回 `EFI_NOT_FOUND`。
+- **4 MiB 对照。** 仅将正向夹具的堆缩为 `0x00400000`。构建退出 0，完整跟踪在进入 BDS 前退出 1。QEMU 首个异常为数据中止，FAR `0x10`。根据 DxeCore 链接映射，故障指令 RVA `0xe7bc` 经 `mDebugTable` 空指针写 CRC。对同一构建加两个返回断点，两次 1025 页的申请均返回 `EFI_OUT_OF_RESOURCES`，16 MiB 对照首次申请返回 0。源码对应固定 Mu `MdeModulePkg/Core/Dxe/Misc/DebugImageInfo.c:43–87,142–148`。
+- **与真机快照比较。** 在既有 Recovery 的 `/proc/iomem` 记录中，16 MiB 范围与已采集的保留区相交 0 字节，442 MiB 候选相交 130 MiB。FD 仍完全落入 3 MiB 的原重叠范围。ABL 交接时的内存所有权、板级可见输出、独立恢复入口及 H1/L5 均待验证。
+- **备用入口核验。** 活动槽原机备份的 `boot_b` 和 `recovery_b` 摘要均匹配。对 v4 `boot_b` 的内嵌 IKCONFIG 核验 gzip 和结束标记后，`CONFIG_KEXEC`、`CONFIG_KEXEC_FILE` 均未启用，`recovery_b` 头中的内核长度为 0。现有原机内核未提供可直接用于交接的 kexec 路径。
+
+复现时从仓库外 `p0-shim-gop-2026-11-28.pJt0sxn9` 复制 `framebuffer` 和 `missing-target` 的构建源码，按上述长度更改后分别执行同目录 `build-board-fv.sh <device-checkout> <pinned-mu>`，随后用 `run-shim-gop.sh` 执行三组。实验目录 `p0-compact-dxe-2026-11-29.lXIceiEC` 保留 `*-arena.diff`、`trace-phit.diff`、`result.log`、`debug-table-{16m,4m}.log` 和快照对照。未接触手机。
+
 ## 下一项
 
 1. 按目标聚合严格未解析引用，定位匹配遗漏、地址推导缺口及可能的 ABI 差异。独立核验源构建入口和早期运行。
