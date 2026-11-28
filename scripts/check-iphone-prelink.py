@@ -27,6 +27,20 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def fetched_cache_path(stdout, output):
+    # The pinned CLI prints its IPSW diagnostic lines to stdout before the path.
+    records = [line for line in stdout.splitlines() if line.strip()]
+    if not records:
+        raise ValueError("IPSW fetch did not report a KernelCache path")
+    path = Path(records[-1].strip())
+    if not path.is_absolute():
+        raise ValueError("IPSW fetch did not report an absolute KernelCache path")
+    path = path.resolve(strict=True)
+    if path.name != "kernelcache.decompressed" or not path.is_relative_to(output):
+        raise ValueError("IPSW fetch reported an unexpected KernelCache path")
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -58,10 +72,14 @@ def main():
     if args.kernelcache:
         cache = args.kernelcache.resolve(strict=True)
     else:
-        cache = Path(subprocess.check_output([
+        stdout = subprocess.check_output([
             upstream / "unixnu", "ipsw", "fetch", "-D", ROOT, "--out", out,
             "--os", PROFILE, "KernelCache",
-        ], text=True).strip())
+        ], text=True)
+        try:
+            cache = fetched_cache_path(stdout, out)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
     if digest(cache) != pin:
         parser.error("Original KernelCache differs from the iPhone donor pin")
 

@@ -4,7 +4,7 @@
 
 | 路径 | 已验证 | 阻塞 |
 | --- | --- | --- |
-| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析子项。 | SystemOS 的 APFS 卷已核验。主 OS、iPhone ABI、prelink 与启动时根卷认证待核验。 |
+| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析与 L3 原生 ARM64e XNU 构建子项。已核验 OS 和 SystemOS 的 APFS UUID 及镜像摘要。 | iPhone ABI、prelink 与启动时根卷认证待核验。 |
 | iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
 | iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
 | Xiaomi 14 Pro `shennong` | ADB 只读测得原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、CPU 0–7 在线、Android 页大小 4096。诊断镜像达 L4。 | H1/L5 待测。入口地址、`x0` DTB 范围、内存归属、板级显示和独立恢复入口仍待核验。ARM64e 逐核、密钥、EL1/EL0、EL2 陷入与页表证据待测。 |
@@ -25,8 +25,8 @@
 
 ## 下一项
 
-1. 用同一 macOS 入口只读检查 `24A446` 主 OS。验证 AEA 成员、解密后清单摘要及卷 UUID。另行测试实际启动根认证。
-2. 用固定公开 XNU 建立 arm64e 构建基线。逐项测量与供体的 ABI 差异并验证 prelink 输入。
+1. 取严格 prelink 的首个真实失败或映射结果。用于启动的 ABI 与根卷认证另行实测。
+2. 用已核验的 iPhone 镜像和对应 UUID 分别检查挂载、文件系统返回值和根卷认证。
 3. H1 独立推进。继续从当前 ABL 和匹配原厂恢复资源确定交接与可达恢复，保留 L4 镜像和旧 QEMU 证据。
 
 ## 2026-11-29
@@ -45,3 +45,8 @@
 - 固定 XnuPrelink 的 `ChainReader` 对两版原厂 fileset 各识别 22 项依赖。闭包内 Kext 链式 fixup 分别为 33998 和 34011 个，各有 21466 个指向原厂内核。`24A446` 的 APFS 有 2556 个这类站点，涵盖 858 个不同目标。链表页为 16 KiB，这个字段用于 fileset 编码。实际 Stage-1 页大小需另行核验。
 - 严格 prelink 使用同次构建的 LTO RELEASE 比对内核、固定 `24A446` 原厂 KernelCache 和四个根模块。APFS、AMFI、AppleImage4、CoreTrust 均参与检查。夹具验证 `24B156` 错版输入在构建前被拒绝，未解析引用将使步骤退出失败。运行结果待收取。
 - Android 只读查询中，8 核的 `midr_el1` sysfs 节点可读，两个 `id_aa64isar*_el1` 节点均无法通过该路径取得。该路径未提供逐核 PAC 字段或 EL1/EL2 的实测值。
+
+- 主 OS runner `46164426864` 通过。解密镜像为 10236198912 字节，SHA-384 与清单一致，SHA-256 为 `79179f6ebb37ff664415af13b2c3b9e900fe2f02460f8a7d14c72957c3eca095`，APFS UUID 为 `C3A4D926-411E-4365-9855-1B66A5CE0263`，角色为 `System`。两卷的 UUID 和 SHA-256 已写入 iPhone Profile。隔离配置解析及主机 ADT 夹具通过，`/chosen/root-matching` 选择主 OS 的 UUID。
+- 首选版原厂 `.root_hash` 两项均为 229 字节 IM4P，类型为 `isys` 和 `cssy`。Erase、Update 清单的 SHA-384 均通过，两项均标记 `Personalize=true`，包内两项未含 IM4M。根卷启动认证结果仍为 `UNKNOWN`。
+
+- 严格 prelink 首次 CI `46164939654` 通过 arm64e 构建，后续在读取 KernelCache 时退出 1。上游 CLI 将诊断文本和输出路径都写到标准输出，封装脚本拼成了无效路径。已按真实日志回放修复，随后校验路径和精确供体 SHA-256。

@@ -67,6 +67,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "GitHub Actions 46163995523; original KernelCache ChainReader inventory; strict prelink wrapper fixtures"
 result = "2026-11-29. Public source ARM64e XNU compiled and CoreCrypto POST seal digest matched. The exact 24A446 cache has 21466 chained fixup sites from the selected dependency closure to the original kernel. The diagnostic requires a pinned donor and an LTO comparison kernel. It rejects wrong-build input and propagates unresolved-reference failures. Runtime qualification remains pending."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "GitHub Actions 46164426864 and 46163739221, isolated Format 2 status, FDT-to-ADT fixture"
+result = "2026-11-29. Both original 24A446 DMGs match the IPSW manifest SHA-384 after decryption. The iPhone profile pins the observed APFS UUIDs and DMG SHA-256 values. The generated root-matching property selects the OS volume. The remaining iPhone root mount and boot authentication have not been measured."
+
 [[area]]
 id = "firmware"
 status = "host-verified"

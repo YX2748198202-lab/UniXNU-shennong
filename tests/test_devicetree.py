@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 
@@ -106,3 +107,17 @@ class DeviceTreeTests(unittest.TestCase):
                          (0x17100000, 0x10000, 0x17180000, 0x200000))
         self.assertEqual(intc['redistributor-stride'], struct.pack('<Q', 0x40000))
         self.assertEqual([path for path in nodes if path.startswith('/arm-io/')], ['/arm-io/intc'])
+
+    def test_iphone_profile_selects_verified_os_volume(self):
+        profile_path = ROOT / 'profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml'
+        profile = tomllib.loads(profile_path.read_text())
+        dtb = self.compile(ram=True, counter=True)
+        nodes = read_adt(self.converter.generate(dtb, profile))
+        root = profile['root']
+        expected = (b'<dict><key>IOProviderClass</key><string>IOMedia</string>'
+                    b'<key>IOPropertyMatch</key><dict><key>UUID</key><string>'
+                    + root['os_volume_uuid'].encode()
+                    + b'</string></dict></dict>\0')
+        self.assertEqual(nodes['/chosen']['root-matching'], expected)
+        self.assertNotIn(root['systemos_volume_uuid'].encode(), nodes['/chosen']['root-matching'])
+        self.assertNotIn('RootPolicies', nodes['/chosen/memory-map'])
