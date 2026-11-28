@@ -29,3 +29,14 @@
 - `E` 是 `CurrentEL` 解码后的异常级别。`I` 是加载后的 Image 基址。`D` 是入口 `x0` 指向的 FDT 基址。`N` 是 FDT 头的 `totalsize`，单位为字节。屏幕以十六进制显示各值。
 - QEMU 的 EL1 和 EL2 正对照均通过。预期加载地址取自模拟器的 `info roms`，FDT 长度取自模拟内存头部。两组对照的完整像素内容和前后各 4 KiB 防护区逐字节一致。错误 splash 基址对照保持全零。测量沿用 H1 的 552,960 字节显示写入边界和镜像内栈。
 - 入口 `I` 所示的是解压后的 Image 基址。SEC 指令入口可另由封装分支偏移从它推得。固件挑选 DXE 分配区间仍需真机地址和内存边界。测量镜像待独立授权临时启动，真机数值为 `UNKNOWN`。
+
+## SEC 到 DXE 的布局预检（2026-11-29）
+
+设备基线 `a7444cd5b26edbc7ffbdf35c870d905507299af0` 加本次审核工具。BootShim 参照 `874f830a22661d57e134ecc6ba97450194dcb925` 的 `BootShim/BootShim.S:19–63` 及 `Resources/Configs/shennong.toml`，独立 shim 为 192 字节，ARM64 Image 头与固定 FD 配置一致。
+
+| 命令 | 核验结果 |
+| --- | --- |
+| `python3 scripts/audit-fd-overlap.py --firmware-config <pinned-config> --dtb <stock-slot-b-merged-fdt>` | 退出 1。41 个静态区间，17 个节点范围未解析。固定 FD `[0xa7100000,0xa7400000)` 与 `/reserved-memory/ramoops_region` 相交 3 MiB。 |
+| `python3 scripts/audit-shim-layout.py --firmware-config <pinned-config> --shim <standalone-shim>` | 退出 2，指出入口、FDT 基址和大小为 `UNKNOWN`。有实测输入后可检查顺向复制、执行中的 shim、FDT、清栈范围及 DXE 分配区间。 |
+
+12 项单测覆盖重叠、相邻、原地执行、格式错误和缺失输入。退出 0 仅表示提供的区间通过对应检查。对于更大的 SEC/DXE 负载，须独立验证 ABL 是否保持相同放置规则，并以该负载的实际 FDT 范围做预检。Recovery 的静态重叠数据需与真实交接时的内存归属分开使用。

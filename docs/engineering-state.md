@@ -29,6 +29,10 @@
 
 设备基线 `69c64921423e5b9db50cd9b434134ca1b3c5721f` 加本次提交源码。测量版构建与 QEMU 验收通过。EL1 和 EL2 均显示正确的异常级别、加载后 Image 基址、FDT 基址及长度。默认 H1 镜像逐字节不变。[构建与证据](h1-fastboot.md#sec-入口测量镜像的主机验收2026-11-29)
 
+### 交接布局预检（2026-11-29）
+
+实物参考输入复核通过既定判定：静态 FD 和 ramoops 相交 3 MiB，缺真实入口和 FDT 范围时报告 `UNKNOWN`。两套审核工具及 12 项单测已纳入同一交付。[布局预检](h1-fastboot.md#sec-到-dxe-的布局预检2026-11-29)
+
 ### 原厂 ABL 装载地址静态证据
 
 活动槽匹配的 LinuxLoader PE `025894c9f45fd100319da9c48df34be38f833272e8fc98d810c38cdeecd21ede`。`0xa47c–0xa480` 清标志，`0xa4ac–0xa4c4` 在识别 gzip 后设标志，`0xa710–0xa754` 由此走固定偏移 `0x80000` 而非 Image 头 `text_offset`。`0xa688–0xa6cc` 的选基址分支先取运行时输入，`0x1153c–0x11590` 读取 Runtime Services 变量 `KernelBaseAddr` 和 `KernelSize`。两处原名分别在 PE RVA `0xc9d90` 和 `0xca276`。原厂 UEFI、XBL 和 XBL 配置的明文扫描未定位变量提供者。仅确认了常见路径中的偏移，实际基址、入口及 DTB 区间仍为 UNKNOWN。继续从固定固件追踪变量与路径来源。该分析早于 H1，绝对地址仍待测。见 [ABL 预检](p0-abl-handoff.md)。

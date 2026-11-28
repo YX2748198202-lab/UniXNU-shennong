@@ -120,7 +120,7 @@ result = "2026-11-29. Both QEMU controls used identical inputs and reached the s
 id = "firmware"
 status = "host-verified"
 components = ["DarwinBoot"]
-paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-darwinboot-host.sh", "scripts/build-h1-sec.py", "scripts/test-h1-sec.py", "docs/h1-fastboot.md"]
+paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-darwinboot-host.sh", "scripts/build-h1-sec.py", "scripts/test-h1-sec.py", "docs/h1-fastboot.md", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py"]
 inputs = ["Pinned Mu Basecore, DarwinBoot, and the matched shennong slot-B merged FDT"]
 configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place ARM64 SEC in an Android v0 envelope"]
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan"]
@@ -162,6 +162,14 @@ revision = "69c64921423e5b9db50cd9b434134ca1b3c5721f"
 command = "Build both SEC modes and run test-h1-sec.py with and without --measure"
 result = "2026-11-29. The measurement image shows CurrentEL, loaded Image base, FDT base and FDT size in EL1 and EL2 QEMU controls. Exact 552960-byte raster, 8192-byte guards and a no-write wrong-base control passed. The default H1 image is byte-identical to the hardware-tested image. Measurements on the phone await the next test."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/h1-fastboot.md"
+revision = "a7444cd5b26edbc7ffbdf35c870d905507299af0"
+command = "Run both layout audit tools and 12 unit tests using the pinned shim and stock merged FDT."
+result = "2026-11-29. The 3 MiB candidate FD fully overlaps the static slot-B ramoops region. The shim audit rejects missing runtime placement with exit 2. Twelve fixture tests passed. Real placement and ownership remain to be measured."
+
+
 [[area]]
 id = "cpu"
 status = "host-verified"
@@ -192,7 +200,7 @@ result = "2026-11-29. The iPhone profile selects the measured OS UUID in the fix
 id = "memory"
 status = "host-verified"
 components = []
-paths = ["dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py"]
+paths = ["dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py"]
 inputs = ["Board DTB reservations and EFI memory map not yet available"]
 configuration = ["No board RAM node; SMMU disabled"]
 procedure = ["Verify refusal for real input without DRAM; then verify refusal with only synthetic DRAM"]
@@ -220,6 +228,14 @@ reference = "docs/engineering-state.md"
 revision = "5f892ae434dff00f3faf92801dcdf14f7ea6f16a"
 command = "Authorized stock Recovery session. Read allowlisted /proc/iomem rows, FDT header and ramoops reg. Reboot to stock Android."
 result = "2026-11-29. Recovery reported a 1198353-byte FDT and confirmed that the candidate FD overlaps ramoops by 3 MiB. The candidate DXE heap also intersects a Recovery reserved range by 130 MiB. ABL handoff ownership and physical FDT address remain unknown. Both reboots and metadata collection returned 0. Stock Android completed boot in slot B."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/h1-fastboot.md"
+revision = "a7444cd5b26edbc7ffbdf35c870d905507299af0"
+command = "Run both layout audit tools and 12 unit tests using the pinned shim and stock merged FDT."
+result = "2026-11-29. The 3 MiB candidate FD fully overlaps the static slot-B ramoops region. The shim audit rejects missing runtime placement with exit 2. Twelve fixture tests passed. Real placement and ownership remain to be measured."
+
 
 [[area]]
 id = "storage"
