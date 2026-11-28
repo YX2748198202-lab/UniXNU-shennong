@@ -52,6 +52,16 @@ GitHub 默认分支 `main` 是已验收里程碑的交付目标。此次交付�
 
 复现时从仓库外 `p0-shim-gop-2026-11-28.pJt0sxn9` 复制 `framebuffer` 和 `missing-target` 的构建源码，按上述长度更改后分别执行同目录 `build-board-fv.sh <device-checkout> <pinned-mu>`，随后用 `run-shim-gop.sh` 执行三组。实验目录 `p0-compact-dxe-2026-11-29.lXIceiEC` 保留 `*-arena.diff`、`trace-phit.diff`、`result.log`、`debug-table-{16m,4m}.log` 和快照对照。未接触手机。
 
+### 固件卷迁移与 SEC → DXE（2026-11-29）
+
+设备基线 `c699d8be69e1de07c1a0f33a31df87ed013c08d6`。沿用上一节已验收的 16 MiB 堆夹具以及固定 `uefi-sheng@874f830a22661d57e134ecc6ba97450194dcb925`、Mu Basecore `cfb93724a06ff86ff5ba971413368a7809ee42a5`。在隔离 QEMU 夹具内，把 3 MiB FD 的构建 `FD_BASE`、`shennong.toml`、`MemoryMapLib.c` 的 `UEFI_FD` 行和 BootShim 一起改到模拟地址 `0xa7c00000`。
+
+- 首次构建退出 0。QEMU 完整回读新 FD 和 FDT，随后 SEC 在 EL2 发生 Data Abort。`ELR=0xa7c0167c`，`FAR=0xa7100000`。对应 `Sec.efi` RVA `0x167c` 的加载指令和夹具 `PlatformPei.c:135–142`、`XblProtocols.c:112–125` 中的 XBL 扫描。报告把 SEC 的 `PcdBuildXblHobs` 列为 `0`，实际编译 `PlatformPeiLib` 使用的生成头文件仍为 `1`。
+- 在同一布局的构建命令加入 `--pcd gQcomPkgTokenSpaceGuid.PcdBuildXblHobs=FALSE`。重建退出 0，库的生成头文件值变为 `0`。从生成的 `Sec.efi` 反汇编重新定位 `BLR X22`（RVA `0x2698`），再由 QEMU 回读指令、HOB 和 DXE 入口字节，确认 `SEC → DXE` 交接。
+- QEMU EL2 有屏、EL1 有屏、EL2 无屏三组均退出 0，安装 13/13 个 DXE 架构协议并进入诊断 BDS。有屏两组屏幕输出与原 16 MiB 堆基线逐字节一致，共 887 个非黑像素。无屏对照返回预期的 `EFI_NOT_FOUND`。三组开始和结束的旧 FD 区 `[0xa7100000,0xa7400000)` 保护图样全部 3,145,728 字节一致。
+
+复现用既有 16 MiB 夹具的 `build-board-fv.sh` 和 `trace-shim-gop.py`。模拟机器为 `virt-10.2,gic-version=3`，分别设 `virtualization=on/off`，无屏组移除 `ramfb`。仓库外实验目录 `p0-dxe-rebase-2026-11-29.sBBZPfCP` 保留构建命令、首错、QEMU 输入摘要与运行记录。此阶段验收范围为主机构建与 QEMU 诊断 BDS。实机 FD 地址、SEC 栈和 DXE 堆所有权及对应负载的 ABL 交接仍待测。下一项真机输入继续用已验收的 SEC 测量镜像取得。
+
 ### 原厂 UEFI 的外部 EFI 探针（2026-11-29，H1 前）
 
 设备基线 `33ac56cf844f91320c1e325dc556240a60a476f6`。同版签名 OTA `OS3.0.310.0.WNBCNXM` 的 `uefi.img/0x1000@0x50f60/guided-sections/fv@0x351580` 提取 QcomBds，SHA-256 `210891848619d5f5e96bb2aac3da8a1a95eee66b5ff9eea8d7caa73957601db9`。下列地址为 PE 内 RVA。

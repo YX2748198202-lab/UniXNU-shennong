@@ -170,6 +170,13 @@ command = "Run both layout audit tools and 12 unit tests using the pinned shim a
 result = "2026-11-29. The 3 MiB candidate FD fully overlaps the static slot-B ramoops region. The shim audit rejects missing runtime placement with exit 2. Twelve fixture tests passed. Real placement and ownership remain to be measured."
 
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "c699d8be69e1de07c1a0f33a31df87ed013c08d6"
+command = "Rebase the isolated 16 MiB fixture FD and BootShim. Build with --pcd gQcomPkgTokenSpaceGuid.PcdBuildXblHobs=FALSE. Trace EL1 and EL2 framebuffer and EL2 headless cases in QEMU."
+result = "2026-11-29. The first SEC run faulted in the XBL scan because the generated PlatformPeiLib value was 1 even though the module build report showed 0. The explicit override set the library value to 0. Three QEMU cases reached diagnostic BDS with 13 of 13 DXE protocols and identical before/after canaries across the original 3 MiB FD region. Physical memory ownership awaits measurement."
+
 [[area]]
 id = "cpu"
 status = "host-verified"
