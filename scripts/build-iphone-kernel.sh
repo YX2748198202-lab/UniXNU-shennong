@@ -2,10 +2,15 @@
 # Build the public arm64e XNU baseline in an isolated macOS checkout.
 set -euo pipefail
 
-if [[ $(uname -s) != Darwin || $# != 2 ]]; then
-  printf 'usage on macOS: bash %s ISOLATED_UNIXNU OUTPUT_DIR\n' "$0" >&2
+if [[ $(uname -s) != Darwin || $# -lt 2 || $# -gt 3 ]]; then
+  printf 'usage on macOS: bash %s ISOLATED_UNIXNU OUTPUT_DIR [standalone|fileset]\n' "$0" >&2
   exit 2
 fi
+case ${3:-standalone} in
+  standalone) chained_fixups=0 ;;
+  fileset) chained_fixups=1 ;;
+  *) echo 'Select standalone or fileset.' >&2; exit 2 ;;
+esac
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 upstream=$(cd -- "$1" && pwd -P)
@@ -54,9 +59,9 @@ mkdir "$out/ArmCpu"
 git -C "$armcpu" archive "$armcpu_pin" | tar -x -C "$out/ArmCpu"
 git -C "$out/ArmCpu" apply "$repo/patches/armcpu/no-platform-sleep-provider.patch"
 
-"$upstream/unixnu" build kernel "${common[@]}" \
+XNU_KERNEL_CHAINED_FIXUPS="$chained_fixups" "$upstream/unixnu" build kernel "${common[@]}" \
   --local-module "driver:ArmCpu=$out/ArmCpu" --skip-prelink -j "$(sysctl -n hw.logicalcpu)"
-python3 - "$out/resolved.json" <<'PY'
+python3 - "$out/resolved.json" "$chained_fixups" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -79,5 +84,6 @@ with sealed.open("rb") as image:
 if sealed_sha256 != report["kernel_sha256"]:
     sys.exit("CoreCrypto POST seal record and XNU image disagree")
 print(json.dumps({"arch": "arm64e", "sha256": hashlib.sha256(data).hexdigest(),
-                  "bytes": len(data), "prelink_skipped": True, "sealed_xnu_sha256": sealed_sha256}))
+                  "bytes": len(data), "prelink_skipped": True, "sealed_xnu_sha256": sealed_sha256,
+                  "link_mode": "fileset" if sys.argv[2] == "1" else "standalone"}))
 PY

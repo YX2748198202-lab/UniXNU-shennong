@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tomllib
@@ -41,6 +42,22 @@ def fetched_cache_path(stdout, output):
     return path
 
 
+def require_fileset_input(upstream, path):
+    # Use the pinned emitter's readers so preflight accepts the same format.
+    sys.path.insert(0, str(upstream / 'kits/XnuPrelink'))
+    from fileset_layout import split_references
+    from kc_image import Image, LC_DYLD_CHAINED_FIXUPS
+
+    kernel = Image(path.read_bytes())
+    split_sites = sum(1 for _ in split_references(kernel))
+    if not split_sites or not kernel.command(LC_DYLD_CHAINED_FIXUPS):
+        raise ValueError('Expected nonempty split-segment v2 and chained fixups')
+    fixup_sites = len(kernel.fixups())
+    if not fixup_sites:
+        raise ValueError('Expected nonempty native chained fixups')
+    return {'split_segment_sites': split_sites, 'chained_fixup_sites': fixup_sites}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -69,6 +86,10 @@ def main():
     record = json.loads(native.with_suffix(".json").read_text())
     if record["mode"] != "native-only" or digest(native) != record["candidate_sha256"]:
         parser.error("Use the verified native-only XNU from the same build")
+    try:
+        print(json.dumps(require_fileset_input(upstream, native), sort_keys=True), flush=True)
+    except (ValueError, OSError, struct.error) as error:
+        parser.error(f'{error}. Build native input with build-iphone-kernel.sh ISOLATED_UNIXNU OUTPUT_DIR fileset.')
     if args.kernelcache:
         cache = args.kernelcache.resolve(strict=True)
     else:
