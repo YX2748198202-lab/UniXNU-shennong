@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/iphone-kernel.yml
       - scripts/build-iphone-kernel.sh
+      - scripts/check-iphone-prelink.py
       - profiles/os/ios-27.0.1-24A446-iphone16pro/**
       - patches/armcpu/no-platform-sleep-provider.patch
       - upstream.rev
@@ -43,3 +44,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           bash scripts/build-iphone-kernel.sh "$RUNNER_TEMP/UniXNU" "$RUNNER_TEMP/iphone-kernel"
+
+      - name: Measure strict linkage to the original iPhone KernelCache
+        shell: bash
+        run: |
+          python scripts/check-iphone-prelink.py "$RUNNER_TEMP/UniXNU" "$RUNNER_TEMP/iphone-kernel"

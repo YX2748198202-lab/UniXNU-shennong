@@ -38,6 +38,10 @@
 - 两版 `__PRELINK_INFO` 均可解析。针对 APFS、AMFI、AppleImage4、CoreTrust 的依赖闭包各为 22 项，内核符号表均为 0。后续使用分别匹配的代码映射。
 - 源码运行 `46163365518` 最终链接失败。固定 `build-xnu-4k-baseline.sh:192–198` 在 `prelinked` 模式仅为 `prng_random.o` 去掉 provider 宏，`OSKext.cpp` 仍引用两个函数。源码构建脚本调整隔离生成的 `.config` 到 `source` 模式，后续核对 CoreCrypto POST 封印报告。
 
-- `24A446` SystemOS runner `46163739221` 成功。解密镜像为 6023020544 字节，SHA-256 `00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b`，SHA-384 与原厂清单一致。只读 APFS 识别卷 UUID `ECFE851C-29F1-40D4-86BD-13597F9A1EE8`、角色列表空。
+- `24A446` SystemOS runner `46163739221` 成功。解密镜像为 6023020544 字节，SHA-256 `00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b`，SHA-384 与原厂清单一致。只读 APFS 识别卷 UUID `ECFE851C-29F1-40D4-86BD-13597F9A1EE8`，角色列表为空。
 - 相同工具入口增加主 OS 选择。加密成员为 8858370048 字节，临时空间预检下限 17.5 GiB。解密后 SHA-384 不符时保留 JSON 并使任务失败。
-- 修正 CoreCrypto 的提交 `3c979a4878b6c29cd9a4c2177c79fa6c0048f1d0` 在 Ubuntu/macOS 的两项主机 CI 均通过（`46163995427`）。源码构建结果仍待收取（`46163995523`）。
+- 修正 CoreCrypto 的提交 `3c979a4878b6c29cd9a4c2177c79fa6c0048f1d0` 在 Ubuntu/macOS 的两项主机 CI 均通过（`46163995427`）。源码构建 `46163995523` 通过 L3 的 XNU 构建子项。产物为 25717080 字节的 ARM64e Mach-O，SHA-256 为 `cfde525080655604dd3a9e38f10fd10e7bf4e539c1b0a9a98dbaf489c3ff7efe`。CoreCrypto POST 封印文件复算为 `b4f490fe985a52d65436dee44ee6a35a0c5831edc70594e51dbe804cbb029351`，与报告一致。
+
+- 固定 XnuPrelink 的 `ChainReader` 对两版原厂 fileset 各识别 22 项依赖。闭包内 Kext 链式 fixup 分别为 33998 和 34011 个，各有 21466 个指向原厂内核。`24A446` 的 APFS 有 2556 个这类站点，涵盖 858 个不同目标。链表页为 16 KiB，这个字段用于 fileset 编码。实际 Stage-1 页大小需另行核验。
+- 严格 prelink 使用同次构建的 LTO RELEASE 比对内核、固定 `24A446` 原厂 KernelCache 和四个根模块。APFS、AMFI、AppleImage4、CoreTrust 均参与检查。夹具验证 `24B156` 错版输入在构建前被拒绝，未解析引用将使步骤退出失败。运行结果待收取。
+- Android 只读查询中，8 核的 `midr_el1` sysfs 节点可读，两个 `id_aa64isar*_el1` 节点均无法通过该路径取得。该路径未提供逐核 PAC 字段或 EL1/EL2 的实测值。
