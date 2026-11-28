@@ -2,6 +2,7 @@
 """Audit original iPhone donor metadata and optionally inspect an APFS image on macOS."""
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
@@ -174,7 +175,7 @@ def volume_inventory(image):
             require(result.returncode == 0, f"hdiutil detach failed ({result.returncode})")
 
 
-def inspect_image(archive, identities, cache, name, decrypt_aea, error_type):
+def inspect_image(archive, identities, cache, name, sha256_pin, range_stream, decrypt_aea, error_type):
     entries = [identities[mode][name] for mode in ("Erase", "Update")]
     member = entries[0]["Info"]["Path"]
     expected = entries[0]["Digest"]
@@ -187,21 +188,30 @@ def inspect_image(archive, identities, cache, name, decrypt_aea, error_type):
             "Insufficient temporary space for original and decrypted disk images")
     packed = cache / Path(member).name
     require(packed.suffix == ".aea", "Expected a .aea disk image")
-    sha256, sha384 = hashlib.sha256(), hashlib.sha384()
+    sha256 = hashlib.sha256()
     with archive.open(info) as source, packed.open("xb") as output:
-        require(source.peek(4)[:4] == b"AEA1", "Disk image has unexpected container magic")
-        while chunk := source.read(8 << 20):
-            sha256.update(chunk)
-            sha384.update(chunk)
-            output.write(chunk)
-    require(sha384.digest() == expected, "Encrypted disk image SHA-384 differs from the donor manifest")
+        # ZipFile.open consumed the local member header. Prefetch the member data.
+        if range_stream is None:
+            prefetch = nullcontext()
+        else:
+            prefetch = range_stream.prefetch(range_stream.tell(), info.compress_size, 6)
+        with prefetch:
+            require(source.peek(4)[:4] == b"AEA1", "Disk image has unexpected container magic")
+            while chunk := source.read(8 << 20):
+                sha256.update(chunk)
+                output.write(chunk)
+    if sha256_pin:
+        require(sha256.hexdigest() == sha256_pin, "Encrypted disk image SHA-256 differs from the whole-archive member pin")
     packed.with_suffix(".aea.json").write_text(json.dumps({"member": member, "sha256": sha256.hexdigest()}))
     try:
         image = decrypt_aea(packed)
     except error_type:
         raise ValueError("Pinned UniXNU AEA decryption failed") from None
     record = json.loads(image.with_suffix(image.suffix + ".json").read_text())
+    with image.open("rb") as plain:
+        decrypted_sha384 = hashlib.file_digest(plain, "sha384").digest()
     return {"component": name, "member": member, "aea_sha256": sha256.hexdigest(),
+            "manifest_sha384": expected.hex(), "decrypted_matches_manifest_sha384": decrypted_sha384 == expected,
             "decrypted_image_sha256": record["sha256"], "decrypted_image_bytes": record["size"],
             "volumes": volume_inventory(image), "boot_root_authenticated": False}
 
@@ -222,6 +232,9 @@ def main():
 
     try:
         inputs = tomllib.loads((ROOT / "donors/iphone17-1.toml").read_text())[args.build]
+        image_pin = inputs.get("aea_sha256", {}).get(args.inspect_image)
+        if args.inspect_image and not args.ipsw:
+            require(image_pin, "No encrypted image pin measured from the complete IPSW")
         if args.ipsw:
             require(args.ipsw.stat().st_size == inputs["bytes"], "Local IPSW length differs from catalog")
             require(sha256_file(args.ipsw) == inputs["archive_sha256"], "Local IPSW SHA-256 differs from catalog")
@@ -235,7 +248,8 @@ def main():
             identities = select_identities(manifest, inputs["version"], args.build)
             cache = Path(temp)
             if args.inspect_image:
-                image = inspect_image(archive, identities, cache, args.inspect_image, decrypt_aea, Error)
+                image = inspect_image(archive, identities, cache, args.inspect_image, image_pin,
+                                      None if args.ipsw else stream, decrypt_aea, Error)
                 print(json.dumps({"build": args.build, "product": IDENTITY[0],
                                   "whole_archive_sha256_verified": bool(args.ipsw), **image}, indent=2))
                 return

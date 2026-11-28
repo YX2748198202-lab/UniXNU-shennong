@@ -7,6 +7,10 @@ bytes = 12314583077
 archive_sha256 = "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a"
 kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
 
+["24A446".aea_sha256]
+"OS" = "ae709850aafc979b545b87fd6e6e641783336fe77f98f5e15f7dcbf66a1dd9b9"
+"Cryptex1,SystemOS" = "23bd07e51c154ea4c1afd5f59c24e05ddeab2b6d0cbd380d4623c13fb5a93091"
+
 ["24B156"]
 version = "27.2.1"
 url = "https://updates.cdn-apple.com/2026FallFCS/a75ca3b6-83d4-440d-99fc-99ecb7406750/iPhone17,1_27.2.1_24B156_Restore.ipsw"

@@ -4,7 +4,7 @@
 
 | 路径 | 已验证 | 阻塞 |
 | --- | --- | --- |
-| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析子项。 | 依赖获取、iPhone ABI 和 prelink、OS/SystemOS APFS 与根认证、整包 SHA-256 待核验。 |
+| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析子项。 | 依赖获取、iPhone ABI 和 prelink、OS/SystemOS APFS 与根认证待核验。 |
 | iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
 | iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
 | Xiaomi 14 Pro `shennong` | ADB 只读测得原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、CPU 0–7 在线、Android 页大小 4096。诊断镜像达 L4。 | H1/L5 待测。入口地址、`x0` DTB 范围、内存归属、板级显示和独立恢复入口仍待核验。ARM64e 逐核、密钥、EL1/EL0、EL2 陷入与页表证据待测。 |
@@ -33,3 +33,5 @@
 
 - 已确认公开功能分支同步至 `38c6bb99abfac76c33ecc7129f73830cb0d2fb00`。提交 `ae81a69` 的 CI 漏填 `configuration` 证据。补齐后 macOS 和 Ubuntu 主机验证均通过，运行号 `46162711641`。本地同基线通过 20 项单测、13 个 Porting Record 领域。
 - 已解析 6 个公开源码依赖和 3 个源码归档步骤。新增 macOS 源码构建入口，检查 ARM64e Mach-O 头与 SHA-256。此阶段状态以实际编译结果为准。
+- `24A446` 在两次 TLS 中断后续传完成，整包 SHA-256 复算成功。SystemOS 检查 `46162290445` 在解密前退出 1。对完整包流式复算证实两项加密 AEA 的 SHA-384 均与清单字段不同。已固定来自校验整包的两个成员 SHA-256，复验会对比解密后的摘要及 APFS 卷信息。
+- 源码构建 `46163365518` 已进入运行阶段。相同提交的 Ubuntu 和 macOS 主机验证已通过。

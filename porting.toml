@@ -39,6 +39,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "Pinned kernel.archive_plan and Bash syntax checks for the macOS source-only build"
 result = "2026-11-29. The candidate resolves the pinned public XNU and support sources, the three source archive steps and selected components. The optional ArmCpu patch passes git apply --check. The arm64e Mach-O output remains pending."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "sha256sum --strict -c; zipfile streamed AEA-member digests; positive and negative extraction fixtures"
+result = "2026-11-29. The 24A446 archive matches its complete SHA-256. The manifest SHA-384 fields differ from the encrypted bytes for both images. The fixed macOS audit verifies the encrypted member SHA-256 measured from that archive before decrypting."
+
 [[area]]
 id = "firmware"
 status = "host-verified"
