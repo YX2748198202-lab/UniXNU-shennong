@@ -1,7 +1,16 @@
-name: iPhone SystemOS metadata
+name: iPhone donor APFS metadata
 
 on:
   workflow_dispatch:
+    inputs:
+      image:
+        description: Original donor image to inspect
+        required: true
+        type: choice
+        options:
+          - OS
+          - 'Cryptex1,SystemOS'
+        default: OS
   push:
     branches: [codex/shennong-host-bringup]
     paths:
@@ -14,7 +23,7 @@ permissions:
   contents: read
 
 jobs:
-  systemos:
+  donor-apfs:
     runs-on: macos-26
     timeout-minutes: 35
     steps:
@@ -44,8 +53,12 @@ jobs:
           git init -q "$RUNNER_TEMP/UniXNU"
           git -C "$RUNNER_TEMP/UniXNU" fetch --depth 1 https://github.com/UniXNU/UniXNU.git "$(cat upstream.rev)"
           git -C "$RUNNER_TEMP/UniXNU" checkout --detach FETCH_HEAD
-      - name: Inspect original SystemOS volume read-only
+      - name: Inspect the original donor volume read-only
         shell: bash
+        env:
+          DONOR_IMAGE: ${{ inputs.image || 'OS' }}
+          TMPDIR: ${{ runner.temp }}
         run: |
+          df -k "$TMPDIR"
           python scripts/audit-iphone-donor.py 24A446 --upstream "$RUNNER_TEMP/UniXNU" \
-            --inspect-image 'Cryptex1,SystemOS'
+            --inspect-image "$DONOR_IMAGE"

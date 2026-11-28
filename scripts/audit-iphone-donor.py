@@ -184,8 +184,10 @@ def inspect_image(archive, identities, cache, name, sha256_pin, range_stream, de
         and entry["Info"]["Personalize"] is False for entry in entries
     ), "Disk image metadata differs between restore identities")
     info = archive.getinfo(member)
-    require(shutil.disk_usage(cache).free >= 2 * info.file_size + (1 << 30),
-            "Insufficient temporary space for original and decrypted disk images")
+    free = shutil.disk_usage(cache).free
+    minimum = 2 * info.file_size + (1 << 30)
+    require(free >= minimum,
+            f"Insufficient temporary space for {name}: {free} bytes free, {minimum} required")
     packed = cache / Path(member).name
     require(packed.suffix == ".aea", "Expected a .aea disk image")
     sha256 = hashlib.sha256()
@@ -252,6 +254,8 @@ def main():
                                       None if args.ipsw else stream, decrypt_aea, Error)
                 print(json.dumps({"build": args.build, "product": IDENTITY[0],
                                   "whole_archive_sha256_verified": bool(args.ipsw), **image}, indent=2))
+                require(image["decrypted_matches_manifest_sha384"],
+                        f"{args.inspect_image} decrypted SHA-384 differs from the donor manifest")
                 return
             packed = cache / "kernelcache.im4p"
             records = component_records(archive, identities, packed, _der)

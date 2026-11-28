@@ -4,7 +4,7 @@
 
 | 路径 | 已验证 | 阻塞 |
 | --- | --- | --- |
-| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析子项。 | 依赖获取、iPhone ABI 和 prelink、OS/SystemOS APFS 与根认证待核验。 |
+| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析子项。 | SystemOS 的 APFS 卷已核验。主 OS、iPhone ABI、prelink 与启动时根卷认证待核验。 |
 | iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
 | iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
 | Xiaomi 14 Pro `shennong` | ADB 只读测得原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、CPU 0–7 在线、Android 页大小 4096。诊断镜像达 L4。 | H1/L5 待测。入口地址、`x0` DTB 范围、内存归属、板级显示和独立恢复入口仍待核验。ARM64e 逐核、密钥、EL1/EL0、EL2 陷入与页表证据待测。 |
@@ -25,7 +25,7 @@
 
 ## 下一项
 
-1. macOS Runner 首先只读获取 `24A446` SystemOS 的 APFS 卷角色、UUID 和解密镜像摘要。实际启动认证另行验证。
+1. 用同一 macOS 入口只读检查 `24A446` 主 OS。验证 AEA 成员、解密后清单摘要及卷 UUID。另行测试实际启动根认证。
 2. 用固定公开 XNU 建立 arm64e 构建基线。逐项测量与供体的 ABI 差异并验证 prelink 输入。
 3. H1 独立推进。继续从当前 ABL 和匹配原厂恢复资源确定交接与可达恢复，保留 L4 镜像和旧 QEMU 证据。
 
@@ -37,3 +37,7 @@
 - 源码构建 `46163365518` 已进入运行阶段。相同提交的 Ubuntu 和 macOS 主机验证已通过。
 - 两版 `__PRELINK_INFO` 均可解析。针对 APFS、AMFI、AppleImage4、CoreTrust 的依赖闭包各为 22 项，内核符号表均为 0。后续使用分别匹配的代码映射。
 - 源码运行 `46163365518` 最终链接失败。固定 `build-xnu-4k-baseline.sh:192–198` 在 `prelinked` 模式仅为 `prng_random.o` 去掉 provider 宏，`OSKext.cpp` 仍引用两个函数。源码构建脚本调整隔离生成的 `.config` 到 `source` 模式，后续核对 CoreCrypto POST 封印报告。
+
+- `24A446` SystemOS runner `46163739221` 成功。解密镜像为 6023020544 字节，SHA-256 `00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183b29082f9b`，SHA-384 与原厂清单一致。只读 APFS 识别卷 UUID `ECFE851C-29F1-40D4-86BD-13597F9A1EE8`、角色列表空。
+- 相同工具入口增加主 OS 选择。加密成员为 8858370048 字节，临时空间预检下限 17.5 GiB。解密后 SHA-384 不符时保留 JSON 并使任务失败。
+- 修正 CoreCrypto 的提交 `3c979a4878b6c29cd9a4c2177c79fa6c0048f1d0` 在 Ubuntu/macOS 的两项主机 CI 均通过（`46163995427`）。源码构建结果仍待收取（`46163995523`）。

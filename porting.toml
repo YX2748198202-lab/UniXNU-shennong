@@ -53,6 +53,14 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "GitHub Actions 46163365518 and source review of prng_random.o_CFLAGS_ADD and OSKext.cpp"
 result = "2026-11-29. The macOS run compiled the arm64e inputs. Link failed for two source CoreCrypto symbols since prelinked mode removed their definitions from prng_random.o. The source-only build now selects the upstream source mode and verifies its seal record."
 
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "GitHub Actions 46163739221; hdiutil attach -readonly -nomount; diskutil apfs list -plist"
+result = "2026-11-29. iPhone 24A446 SystemOS decrypted SHA-384 matches its manifest. APFS reports one volume with UUID ECFE851C-29F1-40D4-86BD-13597F9A1EE8 and no roles. Root authentication awaits boot testing. The metadata workflow now also accepts the main OS and fails on decrypted digest mismatch."
+
 [[area]]
 id = "firmware"
 status = "host-verified"
