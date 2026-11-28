@@ -123,16 +123,81 @@ FindSplash(const unsigned char *fdt, const unsigned char *image)
     return 0;
 }
 
+#ifdef H1_MEASURE
+enum {
+    MeasureWidth = 5,
+    MeasureHeight = 7,
+    MeasureScaleX = 4,
+    MeasureScaleY = 3,
+    MeasureSpacing = 23,
+    MeasureMargin = 100,
+    MeasureFirstRow = 3
+};
+
+static const uint8_t HexGlyphs[16][MeasureHeight] = {
+    {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31},
+    {30,1,1,14,1,1,30}, {2,6,10,18,31,2,2}, {31,16,16,30,1,1,30},
+    {6,8,16,30,17,17,14}, {31,1,2,4,8,8,8}, {14,17,17,14,17,17,14},
+    {14,17,17,15,1,2,12}, {14,17,17,31,17,17,17}, {30,17,17,30,17,17,30},
+    {14,17,16,16,16,17,14}, {30,17,17,17,17,17,30}, {31,16,16,30,16,16,31},
+    {31,16,16,30,16,16,16}
+};
+static const uint8_t LetterI[MeasureHeight] = {14,4,4,4,4,4,14};
+static const uint8_t LetterN[MeasureHeight] = {17,25,21,19,17,17,17};
+
+static void
+PutGlyph(volatile uint32_t *pixel, unsigned x, unsigned y, const uint8_t *glyph)
+{
+    for (unsigned row = 0; row < MeasureHeight * MeasureScaleY; ++row) {
+        for (unsigned col = 0; col < MeasureWidth * MeasureScaleX; ++col) {
+            if (glyph[row / MeasureScaleY] & (16u >> (col / MeasureScaleX))) {
+                pixel[(y + row) * DisplayPixels + x + col] = 0xffffffffu;
+            }
+        }
+    }
+}
+
+static void
+PutValue(volatile uint32_t *pixel, unsigned line, const uint8_t *label,
+         uint64_t value, unsigned digits)
+{
+    const unsigned y = MeasureFirstRow + line * MeasureSpacing;
+    PutGlyph(pixel, MeasureMargin, y, label);
+    for (unsigned i = 0; i < digits; ++i) {
+        const unsigned digit = (value >> ((digits - 1 - i) * 4)) & 15u;
+        PutGlyph(pixel, MeasureMargin + (i + 2) * (MeasureWidth + 1) * MeasureScaleX, y, HexGlyphs[digit]);
+    }
+}
+
+_Static_assert(MeasureFirstRow + 3 * MeasureSpacing + MeasureHeight * MeasureScaleY <= BandRows * 6,
+               "measurement rows must fit in the verified marker footprint");
+_Static_assert(MeasureMargin + 17 * (MeasureWidth + 1) * MeasureScaleX + MeasureWidth * MeasureScaleX <= DisplayPixels,
+               "measurement digits must fit in a nominal row");
+#endif
+
 void
-H1Draw(const unsigned char *fdt, const unsigned char *image)
+H1Draw(const unsigned char *fdt, const unsigned char *image
+#ifdef H1_MEASURE
+       , uint64_t currentEL
+#endif
+       )
 {
     if (!FindSplash(fdt, image)) {
         return;
     }
 
+    volatile uint32_t *pixel = (volatile uint32_t *)(uintptr_t)DisplayBase;
+#ifdef H1_MEASURE
+    for (unsigned i = 0; i < MarkerPixels; ++i) {
+        pixel[i] = 0xff202020u;
+    }
+    PutValue(pixel, 0, HexGlyphs[14], currentEL >> 2, 1);
+    PutValue(pixel, 1, LetterI, (uintptr_t)image, 16);
+    PutValue(pixel, 2, HexGlyphs[13], (uintptr_t)fdt, 16);
+    PutValue(pixel, 3, LetterN, Be32(fdt + 4), 8);
+#else
     // Distinct 1:2:1:2 light/dark bands across the first nominal rows.
     // Matching R, G and B bytes make their ordering immaterial.
-    volatile uint32_t *pixel = (volatile uint32_t *)(uintptr_t)DisplayBase;
     const uint32_t colors[] = {0xffffffffu, 0xff202020u, 0xffffffffu, 0xff202020u};
     const unsigned rows[] = {1, 2, 1, 2};
     for (unsigned band = 0; band < 4; ++band) {
@@ -141,5 +206,6 @@ H1Draw(const unsigned char *fdt, const unsigned char *image)
             *pixel++ = colors[band];
         }
     }
+#endif
     __asm__ volatile("dsb sy" ::: "memory");
 }

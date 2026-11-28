@@ -22,4 +22,10 @@
 
 探针在输出标记后进入 `WFE` 循环。2026-11-29，后续 `adb devices` 发现同一台手机。只读属性查询确认 `shennong / 23116PN5BC`、`ro.boot.slot_suffix=_b`、`ro.build.version.incremental=OS3.0.310.0.WNBCNXM`、`sys.boot_completed=1`，原厂 Android 恢复通过。
 
-下一次经授权的诊断可利用已证实的显示通道读取入口 EL、FDT 区间和加载范围，再判断怎样实测 SEC 到 DXE 的交接。
+## SEC 入口测量镜像的主机验收（2026-11-29）
+
+设备基线 `69c64921423e5b9db50cd9b434134ca1b3c5721f` 加本次测量源码。为构建和测试脚本分别传入 `--measure`，得到 `shennong-h1-measure.img`。容器为 1,245,184 字节，解压后占 12,352 字节，SHA-256 为 `7fcb1cfbbff345f8883ba9a4ae2f8b92e1e94334e9f01088ff6e5e33babd9f6b`。默认条纹版镜像经回归与真机验过的原文件逐字节一致。
+
+- `E` 是 `CurrentEL` 解码后的异常级别。`I` 是加载后的 Image 基址。`D` 是入口 `x0` 指向的 FDT 基址。`N` 是 FDT 头的 `totalsize`，单位为字节。屏幕以十六进制显示各值。
+- QEMU 的 EL1 和 EL2 正对照均通过。预期加载地址取自模拟器的 `info roms`，FDT 长度取自模拟内存头部。两组对照的完整像素内容和前后各 4 KiB 防护区逐字节一致。错误 splash 基址对照保持全零。测量沿用 H1 的 552,960 字节显示写入边界和镜像内栈。
+- 入口 `I` 所示的是解压后的 Image 基址。SEC 指令入口可另由封装分支偏移从它推得。固件挑选 DXE 分配区间仍需真机地址和内存边界。测量镜像待独立授权临时启动，真机数值为 `UNKNOWN`。

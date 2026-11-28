@@ -38,6 +38,9 @@ H1Entry:
 3:
     adr     x10, H1StackTop
     mov     sp, x10
+#ifdef H1_MEASURE
+    mrs     x2, CurrentEL
+#endif
     bl      H1Draw
 4:
     wfe

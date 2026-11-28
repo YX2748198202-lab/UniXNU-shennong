@@ -111,6 +111,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--clang", default="clang-21")
     parser.add_argument("--link", default="lld-link-21")
+    parser.add_argument("--measure", action="store_true", help="display entry EL, image base, FDT base and FDT size")
     args = parser.parse_args()
 
     dtb = args.dtb.read_bytes()
@@ -123,6 +124,8 @@ def main():
         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fno-vectorize",
         "-fno-slp-vectorize", "-mgeneral-regs-only", "-Os", "-Wall", "-Wextra", "-Werror",
     )
+    if args.measure:
+        compile_flags += ("-DH1_MEASURE",)
     for name, extension in (("entry", "S"), ("draw", "c")):
         subprocess.run([args.clang, *compile_flags, "-c", str(source / f"H1Sec.{extension}"),
                         "-o", f"{name}.obj"], cwd=args.out, check=True)
@@ -134,7 +137,8 @@ def main():
     (args.out / "Image").write_bytes(payload)
     (args.out / "H1.fv").write_bytes(payload[64:])
     image = pack(payload, dtb, args.reference_v0.read_bytes())
-    (args.out / "shennong-h1-sec.img").write_bytes(image)
+    name = "shennong-h1-measure.img" if args.measure else "shennong-h1-sec.img"
+    (args.out / name).write_bytes(image)
     print(f"ARM64 Image: {len(payload)} bytes; FV: {len(payload) - 64} bytes")
     print(f"Android v0 image: {len(image)} bytes; SHA-256 {hashlib.sha256(image).hexdigest()}")
 

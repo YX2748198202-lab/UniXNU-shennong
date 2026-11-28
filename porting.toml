@@ -155,6 +155,12 @@ revision = "984a034d788f7e2da9bcf590b26cc76bced501e4"
 command = "fastboot -s <target> boot shennong-h1-sec.img"
 result = "2026-11-29. Exit 0, download and boot acknowledged. The user confirmed the expected light and dark screen bands on Xiaomi 14 Pro. H1 passed at the SEC portion of L5. DXE, BDS and DarwinBoot were outside this image."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/h1-fastboot.md"
+revision = "69c64921423e5b9db50cd9b434134ca1b3c5721f"
+command = "Build both SEC modes and run test-h1-sec.py with and without --measure"
+result = "2026-11-29. The measurement image shows CurrentEL, loaded Image base, FDT base and FDT size in EL1 and EL2 QEMU controls. Exact 552960-byte raster, 8192-byte guards and a no-write wrong-base control passed. The default H1 image is byte-identical to the hardware-tested image. Measurements on the phone await the next test."
 
 [[area]]
 id = "cpu"
@@ -370,3 +376,10 @@ reference = "docs/h1-fastboot.md"
 revision = "984a034d788f7e2da9bcf590b26cc76bced501e4"
 command = "fastboot -s <target> boot shennong-h1-sec.img"
 result = "2026-11-29. The expected light and dark bands were observed on the physical display after temporary boot. The exact marker and surrounding RAM guards also passed host positive and negative controls."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/h1-fastboot.md"
+revision = "69c64921423e5b9db50cd9b434134ca1b3c5721f"
+command = "Build both SEC modes and run test-h1-sec.py with and without --measure"
+result = "2026-11-29. The measurement image shows CurrentEL, loaded Image base, FDT base and FDT size in EL1 and EL2 QEMU controls. Exact 552960-byte raster, 8192-byte guards and a no-write wrong-base control passed. The default H1 image is byte-identical to the hardware-tested image. Measurements on the phone await the next test."
