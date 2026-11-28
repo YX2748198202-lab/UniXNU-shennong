@@ -1,0 +1,15 @@
+# Donor restore inputs. These records are independent of the active board profile.
+# Full archive SHA-256 values originate from the IPSW.me iPhone17,1 catalog.
+["24A446"]
+version = "27.0.1"
+url = "https://updates.cdn-apple.com/2026FallFCS/59ffd938-75b6-41e5-af04-f4295ee8aeb3/iPhone17,1_27.0.1_24A446_Restore.ipsw"
+bytes = 12314583077
+archive_sha256 = "9db5b0f66889580d20cb650dd729a48a665ec2d0985eb8b753a70618627f832a"
+kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+
+["24B156"]
+version = "27.2.1"
+url = "https://updates.cdn-apple.com/2026FallFCS/a75ca3b6-83d4-440d-99fc-99ecb7406750/iPhone17,1_27.2.1_24B156_Restore.ipsw"
+bytes = 12992259527
+archive_sha256 = "e2916731a8d655d3d2d5aec75ebab1fde569a2fe3aa01092ac096d75582bea8d"
+kernelcache_sha256 = "d73e369103f6baba75d3d2d1dcf38d8d88133f4f447be3fc055d35a5dc37e7bf"

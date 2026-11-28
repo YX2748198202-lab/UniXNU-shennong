@@ -1,0 +1,51 @@
+name: iPhone SystemOS metadata
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/shennong-host-bringup]
+    paths:
+      - .github/workflows/iphone-systemos.yml
+      - scripts/audit-iphone-donor.py
+      - donors/iphone17-1.toml
+      - upstream.rev
+
+permissions:
+  contents: read
+
+jobs:
+  systemos:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned AEA tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x /usr/bin/aea
+          test -x /usr/bin/hdiutil
+          test -x /usr/sbin/diskutil
+          test "$(uname -m)" = arm64
+          mkdir "$RUNNER_TEMP/donor-bin"
+          asset=ipsw_3.1.752_macOS_arm64.tar.gz
+          curl -fsSL --retry 2 --max-time 120 \
+            "https://github.com/blacktop/ipsw/releases/download/v3.1.752/$asset" \
+            -o "$RUNNER_TEMP/$asset"
+          printf '%s  %s\n' 294a44a1068160e34fca66bf7e4a7132d9b2f461e8e37be6348495c920bc1e75 \
+            "$RUNNER_TEMP/$asset" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/donor-bin" ipsw
+          echo "$RUNNER_TEMP/donor-bin" >> "$GITHUB_PATH"
+          git init -q "$RUNNER_TEMP/UniXNU"
+          git -C "$RUNNER_TEMP/UniXNU" fetch --depth 1 https://github.com/UniXNU/UniXNU.git "$(cat upstream.rev)"
+          git -C "$RUNNER_TEMP/UniXNU" checkout --detach FETCH_HEAD
+      - name: Inspect original SystemOS volume read-only
+        shell: bash
+        run: |
+          python scripts/audit-iphone-donor.py 24A446 --upstream "$RUNNER_TEMP/UniXNU" \
+            --inspect-image 'Cryptex1,SystemOS'

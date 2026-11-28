@@ -205,6 +205,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = '"$UNIXNU_SOURCE/unixnu" build package -D "$repo" --out "$OUTPUT_DIR/unixnu"'
 result = "Generic EFI package built; no board FD, prelinked XNU or boot image generated."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "audit-iphone-donor.py 24A446/24B156; isolated unixnu defconfig, status --json and ipsw info"
+result = "2026-11-28. Both iPhone17,1 donor audits passed and produced distinct ARM64e KernelCache hashes. The isolated 24A446 Format 2 profile resolved the local SM8650 layer, the pinned public XNU baseline and 72 patch paths. XNU patch application, iPhone prelink, APFS and device startup await validation."
+
 [[area]]
 id = "diagnostics"
 status = "host-verified"

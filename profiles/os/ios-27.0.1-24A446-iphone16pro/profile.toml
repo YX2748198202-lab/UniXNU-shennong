@@ -1,0 +1,33 @@
+# Donor identity and inputs for the Format 2 resolution check.
+# The source compatibility baseline uses public XNU and the upstream Darwin 26 patches.
+[os]
+name = "ios-27.0.1-24A446-iphone16pro"
+arch = "arm64e"
+target = "ios"
+darwin = "25.5.0"
+xnu_version = "12377.121.6"
+xnu_revision = "ac9718fb1af618d5ce8678d0dc6e8a58f252216f"
+driverkit_tag = "xnu-12377.121.6"
+trustcache_tag = "xnu-8796.101.5"
+ios_version = "27.0"
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2026FallFCS/59ffd938-75b6-41e5-af04-f4295ee8aeb3/iPhone17,1_27.0.1_24A446_Restore.ipsw"
+product = "iPhone17,1"
+version = "27.0.1"
+build = "24A446"
+device_class = "d93ap"
+chip_id = 0x8140
+board_id = 0x0c
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache", "SystemVolume", "Cryptex1,SystemVolume"]
+
+[ipsw.sha256]
+"043-70165-666.dmg.aea.root_hash" = "91e1bba8ae1e0e0e27421f51d3ec6761f2518615ede23866a44be054222f924f"
+"043-69419-713.dmg.aea.root_hash" = "ff8f1272494770c88ce2eaf73f2280a735570cf9f6ed660af7b0da60ccaf75a0"
+"kernelcache.release.iphone17" = "b0a7f12c8e859c9706617b4cf84bbbd1b3dd66199b74eba5690ecf614dd8e6cb"
+"DeviceTree.d93ap.im4p" = "042e179b2ae99dd0a762ee7acd7d1b23d06d7fb1af7f9376e2478a263323b376"
+"043-70165-666.dmg.aea.trustcache" = "80b0364868ad73891fa1b1478617aed59d781425e8397c7dd969914afc0536e4"
+"043-69419-713.dmg.aea.trustcache" = "51519177c5288f5e71c9473f8a0e49f739b947acf1da30abb2993fb629f13b77"
+
+[kernel.prelink]
+kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"

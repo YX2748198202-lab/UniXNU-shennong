@@ -1,0 +1,28 @@
+# UniXNU-shennong 工程状态
+
+2026-11-28。设备基线 `eef46b6a0b19d3ae724f4223a9b78c34dbc1f2c5` 加本轮改动，上游 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。最终目标为 Xiaomi 14 Pro 真机运行 iPhone iOS 27 arm64e 原生用户态。
+
+| 路径 | 已验证 | 阻塞 |
+| --- | --- | --- |
+| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析子项。 | 依赖获取和补丁适用性、iPhone ABI 和 prelink、OS/SystemOS APFS 与根认证、整包 SHA-256 待核验。 |
+| iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
+| iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
+| Xiaomi 14 Pro `shennong` | ADB 只读测得原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、CPU 0–7 在线、Android 页大小 4096。诊断镜像达 L4。 | H1/L5 待测。入口地址、`x0` DTB 范围、内存归属、板级显示和独立恢复入口仍待核验。ARM64e 逐核、密钥、EL1/EL0、EL2 陷入与页表证据待测。 |
+
+## 供体证据
+
+- 两版范围审计均退出 0，仓库外产物目录 `ios27-2026-11-28.qgSS4Tn8` 内的 `24A446/audit-trcs.json`、`24B156/audit-trcs.json` 记录 SHA-256 和组件路径。两版 `OS`、`Cryptex1,SystemOS` 均为 AEA1。小组件通过对应清单的 SHA-384 校验。
+- 两次真实失败为区分 Erase 完整安装与 Recovery 时筛选过宽，以及误将 Cryptex Trust Cache 视为 `trst`。两版最小回读均证实主 OS 用 `trst`，Cryptex 用 `trcs`。修正后两份 KernelCache 的 SHA-256 分别为 `fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95` 和 `d73e369103f6baba75d3d2d1dcf38d8d88133f4f447be3fc055d35a5dc37e7bf`。历史相反摘要 `38e6d9fa…` 属于上游 iPadOS 候选。
+- Profile 的 `xnu-12377.121.6@ac9718fb1af618d5ce8678d0dc6e8a58f252216f` 为公开源码兼容起点，配套固定 Darwin 26 补丁。iPhone ABI 兼容性仍待测试。供体身份仅用于 IPSW 定位。根卷 UUID、认证策略、userdata 及目标 ADT 身份尚未填入。
+- 固定框架从自己的 `profiles/os` 读取目录，裸 `--os 27` 指向 iPadOS。复制本仓库 iPhone Profile 目录到隔离的固定上游副本后，用完整名称 `--os ios-27.0.1-24A446-iphone16pro`。两次 state 断言的首次额外失败来自同名的 `patch:xnu` 与 `refer:xnu`，按类型和名称定位后，实际 XNU pin 校验通过。原厂 iPhone 清单恰好先列完整 Erase 安装，固定 CLI 的 `ipsw info` 可读取三项主要资源。
+- `24A446` 整包传输在 TLS 数据接收报错后退出 1，保留断点并以较少并发续传。已用 Apple CDN 范围读取验证的证据保留。整包结果以 SHA-256 复算为准。
+
+## P0 实机路径
+
+活动槽匹配的 LinuxLoader PE `025894c9f45fd100319da9c48df34be38f833272e8fc98d810c38cdeecd21ede`。`0xa47c–0xa480` 清标志，`0xa4ac–0xa4c4` 在识别 gzip 后设标志，`0xa710–0xa754` 由此走固定偏移 `0x80000` 而非 Image 头 `text_offset`。`0xa688–0xa6cc` 的选基址分支先取运行时输入，`0x1153c–0x11590` 可经 Runtime Services 变量获取候选基址和长度。仅确认了常见路径中的偏移，实际基址、入口及 DTB 区间仍为 UNKNOWN。继续从固定固件追踪变量与路径来源。真实地址和显示证据齐备后评估首次 H1。见 [ABL 预检](p0-abl-handoff.md)。
+
+## 下一项
+
+1. macOS Runner 首先只读获取 `24A446` SystemOS 的 APFS 卷角色、UUID 和解密镜像摘要。实际启动认证另行验证。
+2. 在固定公开 XNU 源码上检查补丁能否顺序应用。逐项确认 iPhone ABI 和 prelink 输入，再确定编译与 QEMU 交接条件。
+3. H1 独立推进。继续从当前 ABL 和匹配原厂恢复资源确定交接与可达恢复，保留 L4 镜像和旧 QEMU 证据。
