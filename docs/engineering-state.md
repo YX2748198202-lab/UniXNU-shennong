@@ -7,7 +7,7 @@
 | iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析与 L3 原生 ARM64e XNU 构建子项。已核验 OS 和 SystemOS 的 APFS UUID 及镜像摘要。 | 严格 prelink 已读入 fileset 重定位，因 147 处未解析引用拒绝输出。源 XNU 已在 QEMU 到达 _machine_startup。BSD、挂载和认证待核验。 |
 | iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
 | iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
-| Xiaomi 14 Pro `shennong` | ADB 只读测得原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、CPU 0–7 在线、Android 页大小 4096。诊断镜像达 L4。 | H1/L5 待测。入口地址、`x0` DTB 范围、内存归属、板级显示和独立恢复入口仍待核验。ARM64e 逐核、密钥、EL1/EL0、EL2 陷入与页表证据待测。 |
+| Xiaomi 14 Pro `shennong` | 原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B。H1 真机临时启动通过，L5 的 SEC 入口和屏幕标记已实测。 | 本次标记后回原厂 Android 待核验。PEI/DXE/BDS、L6、绝对入口、FDT 范围和 ARM64e 条件待测。 |
 
 ## 供体证据
 
@@ -21,7 +21,13 @@
 
 ## P0 实机路径
 
-活动槽匹配的 LinuxLoader PE `025894c9f45fd100319da9c48df34be38f833272e8fc98d810c38cdeecd21ede`。`0xa47c–0xa480` 清标志，`0xa4ac–0xa4c4` 在识别 gzip 后设标志，`0xa710–0xa754` 由此走固定偏移 `0x80000` 而非 Image 头 `text_offset`。`0xa688–0xa6cc` 的选基址分支先取运行时输入，`0x1153c–0x11590` 读取 Runtime Services 变量 `KernelBaseAddr` 和 `KernelSize`。两处原名分别在 PE RVA `0xc9d90` 和 `0xca276`。原厂 UEFI、XBL 和 XBL 配置的明文扫描未定位变量提供者。仅确认了常见路径中的偏移，实际基址、入口及 DTB 区间仍为 UNKNOWN。继续从固定固件追踪变量与路径来源。真实地址和显示证据齐备后评估首次 H1。见 [ABL 预检](p0-abl-handoff.md)。
+### H1 最小 SEC 真机标记（2026-11-29）
+
+设备基线 `984a034d788f7e2da9bcf590b26cc76bced501e4` 加本提交中的 H1 源码。Bootloader Fastboot 的 `boot` 返回 0，用户在 Xiaomi 14 Pro 上拍到探针的两条亮带和暗带。H1 通过，证实 L5 的最小 SEC 和显示交接。该镜像在 ABL 装载区原地执行，解压占用 8,256 字节。原始照片和镜像保存在仓库外。复现、摘要、退出码及测试范围见 [H1 实测](h1-fastboot.md)。
+
+### 原厂 ABL 装载地址静态证据
+
+活动槽匹配的 LinuxLoader PE `025894c9f45fd100319da9c48df34be38f833272e8fc98d810c38cdeecd21ede`。`0xa47c–0xa480` 清标志，`0xa4ac–0xa4c4` 在识别 gzip 后设标志，`0xa710–0xa754` 由此走固定偏移 `0x80000` 而非 Image 头 `text_offset`。`0xa688–0xa6cc` 的选基址分支先取运行时输入，`0x1153c–0x11590` 读取 Runtime Services 变量 `KernelBaseAddr` 和 `KernelSize`。两处原名分别在 PE RVA `0xc9d90` 和 `0xca276`。原厂 UEFI、XBL 和 XBL 配置的明文扫描未定位变量提供者。仅确认了常见路径中的偏移，实际基址、入口及 DTB 区间仍为 UNKNOWN。继续从固定固件追踪变量与路径来源。该分析早于 H1，绝对地址仍待测。见 [ABL 预检](p0-abl-handoff.md)。
 
 ### 诊断固件的 DXE 堆（2026-11-29）
 
@@ -34,7 +40,7 @@
 
 复现时从仓库外 `p0-shim-gop-2026-11-28.pJt0sxn9` 复制 `framebuffer` 和 `missing-target` 的构建源码，按上述长度更改后分别执行同目录 `build-board-fv.sh <device-checkout> <pinned-mu>`，随后用 `run-shim-gop.sh` 执行三组。实验目录 `p0-compact-dxe-2026-11-29.lXIceiEC` 保留 `*-arena.diff`、`trace-phit.diff`、`result.log`、`debug-table-{16m,4m}.log` 和快照对照。未接触手机。
 
-### 原厂 UEFI 的外部 EFI 探针（2026-11-29）
+### 原厂 UEFI 的外部 EFI 探针（2026-11-29，H1 前）
 
 设备基线 `33ac56cf844f91320c1e325dc556240a60a476f6`。同版签名 OTA `OS3.0.310.0.WNBCNXM` 的 `uefi.img/0x1000@0x50f60/guided-sections/fv@0x351580` 提取 QcomBds，SHA-256 `210891848619d5f5e96bb2aac3da8a1a95eee66b5ff9eea8d7caa73957601db9`。下列地址为 PE 内 RVA。
 
@@ -43,13 +49,13 @@
 - **通用 QEMU。** AAVMF 与 xHCI 上的只读 USB FAT32 镜像在默认路径输出 `ShennongProbe/1: console only`。同盘两文件对照把该探针留在 `PROBE.EFI`，把另一个探针放在 `BOOTAA64.EFI`，则仅输出 `ShennongProbe/1: current UEFI core only`。`mtype` 回读确认两镜像的文件摘要。单放 `PROBE.EFI` 的对照只有固件横幅，无法判定固件到达了哪个分支。复现参数、日志和四项已复验摘要保存在仓库外 `p0-usb-efi-2026-11-29.Npos15Y4/`。
 - **当前真机。** `python scripts/probe-device.py adb --tool adb.exe` 退出 0，确认目标机在线、原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B。`fastboot.exe devices` 退出 0，枚举 0 台。镜像 `HOST-ONLY-shennong-legacy-v0.img` 重算 SHA-256 匹配。旧镜像的 3 MiB FD 与 Recovery 记录完整交叠。ADB/Fastboot 只读检查后设备留在 Android。H1/L5 待测。
 
-USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易失变量的触发方式、外部镜像策略和退出路径后，才可安排该实机验证。若原厂入口不可用，回到 Fastboot 的最小可观测交接，避免候选的固定 FD 地址并继续核验 GPT 恢复入口。
+USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易失变量的触发方式、外部镜像策略和退出路径后，才可安排该实机验证。H1 已通过另一路 Fastboot 入口，USB 探针保留为原厂外部 EFI 路径的研究记录。
 
 ## 下一项
 
 1. 按目标聚合严格未解析引用，定位匹配遗漏、地址推导缺口及可能的 ABI 差异。独立核验源构建入口和早期运行。
 2. 用已核验的 iPhone 镜像和对应 UUID 分别检查挂载、文件系统返回值和根卷认证。
-3. H1 独立推进。继续从当前 ABL 和匹配原厂恢复资源确定交接与可达恢复，保留 L4 镜像和旧 QEMU 证据。
+3. 复核 H1 后原厂 Android 恢复。利用已验证的屏幕标记通道准备入口 EL 和内存范围测量，再验证 SEC 到 DXE 的交接。
 
 ## 2026-11-29
 
