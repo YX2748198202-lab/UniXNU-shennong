@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Build the public arm64e XNU baseline in an isolated macOS checkout.
+set -euo pipefail
+
+if [[ $(uname -s) != Darwin || $# != 2 ]]; then
+  printf 'usage on macOS: bash %s ISOLATED_UNIXNU OUTPUT_DIR\n' "$0" >&2
+  exit 2
+fi
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+upstream=$(cd -- "$1" && pwd -P)
+out=$2
+if [[ -e $out || $out != /* ]]; then
+  echo 'Use a new absolute output directory.' >&2
+  exit 2
+fi
+
+pin=$(<"$repo/upstream.rev")
+test "$(git -C "$upstream" rev-parse HEAD)" = "$pin"
+"$upstream/unixnu" --help >/dev/null
+
+profile=ios-27.0.1-24A446-iphone16pro
+mkdir -- "$out"
+cp -R "$repo/profiles/os/$profile" "$upstream/profiles/os/$profile"
+common=(-D "$repo" --out "$out" --os "$profile")
+"$upstream/unixnu" defconfig shennong_defconfig "${common[@]}"
+"$upstream/unixnu" status "${common[@]}" --json >"$out/resolved.json"
+
+armcpu="$upstream/drivers/ArmCpu"
+armcpu_pin=5f3702697ed80fd2e98594de1af7e32b4b77b08b
+test "$(git -C "$armcpu" rev-parse HEAD)" = "$armcpu_pin"
+python3 - "$out/resolved.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+resolved = json.loads(Path(sys.argv[1]).read_text())
+if resolved["board"]["arch"]["name"] != "arm64e":
+    sys.exit("Expected an arm64e configuration")
+for patch in resolved["patch_order"]:
+    if b"arm64_platform_sleep_hook" in Path(patch).read_bytes():
+        sys.exit(f"Review the optional ArmCpu sleep hook in {patch}")
+PY
+mkdir "$out/ArmCpu"
+git -C "$armcpu" archive "$armcpu_pin" | tar -x -C "$out/ArmCpu"
+git -C "$out/ArmCpu" apply "$repo/patches/armcpu/no-platform-sleep-provider.patch"
+
+"$upstream/unixnu" build kernel "${common[@]}" \
+  --local-module "driver:ArmCpu=$out/ArmCpu" --skip-prelink -j "$(sysctl -n hw.logicalcpu)"
+python3 - "$out/resolved.json" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+from struct import unpack_from
+import sys
+
+resolved = json.loads(Path(sys.argv[1]).read_text())
+kernel = Path(resolved["output"]) / "kernel/kernel.macho"
+data = kernel.read_bytes()
+magic, cpu, subtype, filetype = unpack_from("<4I", data)
+if (magic, cpu, subtype & 0xff, filetype) != (0xfeedfacf, 0x100000c, 2, 2):
+    sys.exit("Expected an ARM64e Mach-O executable")
+print(json.dumps({"arch": "arm64e", "sha256": hashlib.sha256(data).hexdigest(),
+                  "bytes": len(data), "prelink_skipped": True}))
+PY

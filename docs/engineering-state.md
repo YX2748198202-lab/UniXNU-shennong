@@ -28,3 +28,8 @@
 1. macOS Runner 首先只读获取 `24A446` SystemOS 的 APFS 卷角色、UUID 和解密镜像摘要。实际启动认证另行验证。
 2. 用固定公开 XNU 建立 arm64e 构建基线。逐项测量与供体的 ABI 差异并验证 prelink 输入。
 3. H1 独立推进。继续从当前 ABL 和匹配原厂恢复资源确定交接与可达恢复，保留 L4 镜像和旧 QEMU 证据。
+
+## 2026-11-29
+
+- 已确认公开功能分支同步至 `38c6bb99abfac76c33ecc7129f73830cb0d2fb00`。提交 `ae81a69` 的 CI 漏填 `configuration` 证据。补齐后 macOS 和 Ubuntu 主机验证均通过，运行号 `46162711641`。本地同基线通过 20 项单测、13 个 Porting Record 领域。
+- 已解析 6 个公开源码依赖和 3 个源码归档步骤。新增 macOS 源码构建入口，检查 ARM64e Mach-O 头与 SHA-256。此阶段状态以实际编译结果为准。

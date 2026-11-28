@@ -10,7 +10,7 @@ summary = "Xiaomi 14 Pro 23116PN5BC: pinned host bring-up. No board firmware, An
 id = "configuration"
 status = "host-verified"
 components = []
-paths = ["board.toml", "configs/*", "feeds.toml", "local.toml.example", "upstream.rev", "unixnu.lock", "soc/sm8650/soc.toml", "soc/sm8650/configs/*", "soc/sm8650/patches/xnu/*", "patches/xnu/*", "scripts/check-host.sh", ".github/workflows/*", "profiles/os/*", "donors/*", "scripts/audit-iphone-donor.py"]
+paths = ["board.toml", "configs/*", "feeds.toml", "local.toml.example", "upstream.rev", "unixnu.lock", "soc/sm8650/soc.toml", "soc/sm8650/configs/*", "soc/sm8650/patches/xnu/*", "patches/xnu/*", "scripts/check-host.sh", ".github/workflows/*", "scripts/build-iphone-kernel.sh", "patches/armcpu/no-platform-sleep-provider.patch", "profiles/os/*", "donors/*", "scripts/audit-iphone-donor.py"]
 inputs = ["Pinned UniXNU, its submodules, and the local SM8650 profile"]
 configuration = ["Format 2; arch → SoC → OS → device patch layers; inherited arm64 archive list"]
 procedure = ["Run pinned defconfig, fetch, status and tree; run check-host.sh for offline regression"]
@@ -31,6 +31,13 @@ reference = "docs/engineering-state.md"
 revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "Isolated defconfig/status/ipsw info; ordered git apply on xnu-12377.121.6; SystemOS workflow tool preparation"
 result = "2026-11-28. Format 2 resolves the iPhone donor and its measured KernelCache pin. All 72 patches apply in the resolved order. The macOS runner prepared pinned AEA tools. The iPhone ABI and rooted boot await test results."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "Pinned kernel.archive_plan and Bash syntax checks for the macOS source-only build"
+result = "2026-11-29. The candidate resolves the pinned public XNU and support sources, the three source archive steps and selected components. The optional ArmCpu patch passes git apply --check. The arm64e Mach-O output remains pending."
 
 [[area]]
 id = "firmware"
