@@ -112,6 +112,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = 'UNIXNU_SOURCE="$UNIXNU_SOURCE" python3 -m unittest discover -s tests -v'
 result = "Pinned ADT converter produced expected CPU and GIC fields for synthetic input."
 
+[[area.evidence]]
+kind = "host"
+reference = "tests/test_devicetree.py"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "test_iphone_profile_selects_verified_os_volume in scripts/check-host.sh"
+result = "2026-11-29. The iPhone profile selects the measured OS UUID in the fixture ADT without changing the fixture CPU topology evidence."
+
 [[area]]
 id = "memory"
 status = "host-verified"
@@ -130,6 +137,13 @@ reference = "tests/test_devicetree.py"
 revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = 'UNIXNU_SOURCE="$UNIXNU_SOURCE" python3 -m unittest discover -s tests -v'
 result = "Both expected FDT-to-ADT refusal paths passed."
+
+[[area.evidence]]
+kind = "host"
+reference = "tests/test_devicetree.py"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "test_iphone_profile_selects_verified_os_volume in scripts/check-host.sh"
+result = "2026-11-29. The same fixture uses synthetic RAM. The selected OS UUID is distinct from SystemOS and requires no RootPolicies entry."
 
 [[area]]
 id = "storage"
