@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop a source XNU at machine_startup through a read-only QEMU ESP."""
+"""Observe source XNU startup or BSD through a read-only QEMU ESP."""
 
 import argparse
 import hashlib
@@ -32,6 +32,7 @@ def main():
     for name in ('upstream', 'kernel', 'unixnu', 'darwinboot', 'firmware', 'output'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--nm', default='nm')
+    parser.add_argument('--checkpoint', choices=('machine_startup', 'bsd_init'), default='machine_startup')
     args = parser.parse_args()
 
     upstream = args.upstream.resolve(strict=True)
@@ -41,15 +42,20 @@ def main():
         parser.error('UniXNU revision differs from upstream.rev')
 
     kernel = args.kernel.resolve(strict=True)
-    nm = subprocess.check_output([args.nm, '-g', kernel], text=True)
-    symbols = {name: [] for name in ('_machine_startup', '_panic')}
+    nm = subprocess.check_output([args.nm, kernel], text=True)
+    checkpoint = f'_{args.checkpoint}'
+    names = ('_machine_startup', '_panic')
+    if checkpoint != '_machine_startup':
+        names += (checkpoint,)
+    symbols = {name: [] for name in names}
     for line in nm.splitlines():
         fields = line.split()
-        if len(fields) == 3 and fields[1] in ('T', 'S') and fields[2] in symbols:
+        if len(fields) == 3 and fields[1] in ('T', 'S', 't', 's') and fields[2] in symbols:
             symbols[fields[2]].append(int(fields[0], 16))
     if not all(len(addresses) == 1 for addresses in symbols.values()):
         parser.error('Expected one defined text symbol for each XNU checkpoint')
     startup = symbols['_machine_startup'][0]
+    target = symbols[checkpoint][0]
     panic = symbols['_panic'][0]
 
     output = args.output.resolve()
@@ -74,19 +80,27 @@ def main():
 
     subprocess.run([sys.executable, upstream / 'scripts/qemu-entry/make-dt.py', '--armvirt',
                     '--output', payload / 'kernel.macho.adt'], check=True)
-    result = subprocess.run([
-        sys.executable, upstream / 'scripts/qemu-entry/gdb-stop.py', hex(startup),
+    command = [
+        sys.executable, upstream / 'scripts/qemu-entry/gdb-stop.py', hex(target),
         '--fixture', output, '--esp', esp, '--kernel', payload / 'kernel.macho', '--firmware', firmware,
         '--system-registers', '--timeout', '45', '--qemu-memory-mib', '1024', '--gic-version', '3',
         '--also-stop', hex(panic),
-    ])
+    ]
+    if target != startup:
+        command += ['--trace-address', hex(startup)]
+    result = subprocess.run(command)
     if result.returncode:
         return result.returncode
     report = json.loads((output / 'gdb-stop.json').read_text())
-    if int(report['pc'], 16) != startup:
-        print(f"XNU stopped at {report['pc']} before _machine_startup ({startup:#x})", file=sys.stderr)
+    if int(report['pc'], 16) != target:
+        print(f"XNU stopped at {report['pc']} before {checkpoint} ({target:#x})", file=sys.stderr)
+        if int(report['pc'], 16) == panic and (reason := report['argument_memory'].get('x0')):
+            print(f'XNU panic format: {reason[:240]!r}', file=sys.stderr)
         return 1
-    print(f"QEMU reached _machine_startup ({startup:#x}); input SHA-256 {inputs['kernel.macho']}")
+    if target != startup and not any(int(event['pc'], 16) == startup for event in report['trace_events']):
+        print('BSD checkpoint was hit without the expected machine startup trace', file=sys.stderr)
+        return 1
+    print(f"QEMU reached {checkpoint} ({target:#x}), input SHA-256 {inputs['kernel.macho']}")
     return 0
 
 

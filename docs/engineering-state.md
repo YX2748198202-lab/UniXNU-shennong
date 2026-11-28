@@ -4,7 +4,7 @@
 
 | 路径 | 已验证 | 阻塞 |
 | --- | --- | --- |
-| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析与 L3 原生 ARM64e XNU 构建子项。已核验 OS 和 SystemOS 的 APFS UUID 及镜像摘要。 | 严格 prelink 已读入 fileset 重定位，因 147 处未解析引用拒绝输出。iPhone XNU 启动、挂载和认证待核验。 |
+| iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析与 L3 原生 ARM64e XNU 构建子项。已核验 OS 和 SystemOS 的 APFS UUID 及镜像摘要。 | 严格 prelink 已读入 fileset 重定位，因 147 处未解析引用拒绝输出。源 XNU 已在 QEMU 到达 _machine_startup。BSD、挂载和认证待核验。 |
 | iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
 | iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
 | Xiaomi 14 Pro `shennong` | ADB 只读测得原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、CPU 0–7 在线、Android 页大小 4096。诊断镜像达 L4。 | H1/L5 待测。入口地址、`x0` DTB 范围、内存归属、板级显示和独立恢复入口仍待核验。ARM64e 逐核、密钥、EL1/EL0、EL2 陷入与页表证据待测。 |
@@ -30,6 +30,9 @@
 3. H1 独立推进。继续从当前 ABL 和匹配原厂恢复资源确定交接与可达恢复，保留 L4 镜像和旧 QEMU 证据。
 
 ## 2026-11-29
+
+- macOS 运行 46169819402（26316dc）的两个 ARM64e 输入都通过入口审计。两份 Mach-O 编码的初始 TCR 均为 0x80022a51a251a，两个 granule 均为 4096 字节。严格发射仍返回 1，147 处关联到 108 个原厂目标。97 个函数入口占 122 处，11 个非执行区目标占 25 处，待证的 ADRP 页引用为零。原厂链式 fixup 索引在相同组件下覆盖所有 108 个地址。后续按导入目标核查 ABI。
+- 提交 b55c5e2 将独立源内核的 QEMU _machine_startup 探测集成到 macOS 运行 46170316960。历史 21H461 对照退出 0，记录 TCR_EL1=0x22a51a251a。iPhone 同版 POST 封印产物 dd14ebf7… 到达 _machine_startup，读取 TCR_EL1=0x80022a51a251a，运行退出 0。Ubuntu 与 macOS 主机 CI 46170316775 通过。本地通过 26 项单测和 13 个 Porting Record 领域。
 
 - CI `46165753086`（`2f37fe1`）完成。原生 arm64e 构建成功，LTO RELEASE 比对内核在去掉 67 个不可用的强制导出后成功。匹配器为 3052 个原厂 Kext 目标中的 2620 个给出名称。随后 `fileset_layout.py:20` 拒绝缺少 `LC_SEGMENT_SPLIT_INFO` 的原生输入，退出 1。未生成 fileset，也未得到严格发射的未解析站点统计。原脚本使用默认独立链接模式。固定 `arm64e-threaded-starts.patch` 明确以 `XNU_KERNEL_CHAINED_FIXUPS=1` 选择 `-add_split_seg_info -kernel`。将 fileset 构建显式入参化，并在下载和比对前使用固定解析器预检 split-segment v2 与 chained fixups。
 - macOS 运行 46167860653（5f113eb）通过 425785 个 split-segment v2 项和 103261 个 chained fixup 项的输入预检。LTO RELEASE 参考内核运行退出 0。匹配器识别 3052 个目标中的 2672 个。严格发射器在 22 个依赖组件的闭包内报告 147 处未解析引用，涉及 14 个组件，退出 1，未生成候选。AMFI 40 处、AppleARMPlatform 26 处、APFS 25 处。入口审计的首错经日志确认为找不到 `_sysreg_restore`。诊断现按原始目标地址聚合，标明所在 Mach-O 节、函数入口、已记录配对和匹配冲突样本。保持严格拒绝。

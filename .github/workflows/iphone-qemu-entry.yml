@@ -55,7 +55,7 @@ jobs:
           export CLANG_BIN="$upstream/.cache/toolchain/"
           export CONF_PATH="$UNIXNU_BUILD_DIR/Build/Conf"
           bash "$upstream/scripts/build-darwinboot.sh"
-      - name: Stop the POST-sealed input at the early XNU checkpoint
+      - name: Trace the POST-sealed XNU from machine startup to BSD
         shell: bash
         run: |
           set -euo pipefail
@@ -73,7 +73,7 @@ jobs:
           python scripts/probe-xnu-entry.py "$RUNNER_TEMP/UniXNU" "$sealed" \
             "$RUNNER_TEMP/entry-efi/Build/Out/AARCH64-DEBUG/UniXNU.efi" \
             "$RUNNER_TEMP/UniXNU/build/DarwinBoot/DEBUG_CLANGPDB/AARCH64/DarwinBoot.efi" \
-            "$(brew --prefix qemu)/share/qemu/edk2-aarch64-code.fd" "$out" || rc=$?
+            "$(brew --prefix qemu)/share/qemu/edk2-aarch64-code.fd" "$out" --checkpoint bsd_init || rc=$?
           if (( rc )); then
             for log in gdb-stderr.log gdb-uart.log; do
               if [[ -f "$out/$log" ]]; then tail -50 "$out/$log"; fi

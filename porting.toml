@@ -95,6 +95,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "python scripts/probe-xnu-entry.py with the existing 21H461 control"
 result = "2026-11-29. The portable runner booted the historical 21H461 control and stopped at _machine_startup with TCR_EL1=0x22a51a251a. The same runner is wired to a separate standalone iPhone source XNU macOS job."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "GitHub Actions 46170316960 and the historical BSD refusal control"
+result = "2026-11-29. The iPhone source XNU reached machine_startup in QEMU and reported TCR_EL1=0x80022a51a251a. A follow-up runner tracks that startup and stops at BSD or panic. The historical control found its local BSD symbol and exited 1 at its expected pre-BSD panic."
+
 [[area]]
 id = "firmware"
 status = "host-verified"
