@@ -31,3 +31,7 @@ fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustC
 
 [kernel.prelink]
 kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+
+[payload]
+# The original static and SystemOS v2 trust modules, preserved byte for byte.
+trust_cache_sha256 = ["a2a2566f41c6d3e7a48ba14a0502226c2d85eb2775587ac58c5433116b382d2c"]
