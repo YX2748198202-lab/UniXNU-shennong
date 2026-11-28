@@ -31,6 +31,9 @@
 
 ## 2026-11-29
 
+- BSD 断点对照代码已核验同步至 `950b3f115cabd6d08d537cb593f9e1a5c7a67990`。Ubuntu/macOS 主机 CI `46173029763` 通过。iPhone ARM64e 对照运行 `46173029701` 进行中。
+- Git HTTPS 超时发生在 TCP 连接阶段。旧 Git 代理规则将 GitHub 请求发送到一个无法连通的非 loopback 代理，覆盖本机当前的 loopback 代理。仅在本仓库为 `origin` 配置已实测的代理。标准 `git ls-remote` 返回正确 SHA，`git push --dry-run` 返回 0。
+
 - 功能分支已核验同步至 `014d236a0d927faa840d564c60aedc3d81b3e555`。WSL 的 Git HTTPS 推送在 18 秒内无响应，超时退出 124。改用 GitHub Git API 快进更新，按远端引用复核 SHA。同阶段已确认 Ubuntu/macOS 主机 CI `46172507243` 通过。
 - BSD 探针新增同一内核的断点对照。历史 `21H461` 控制组两次均退出 1。输入摘要、panic 调用者 `0xfffffff0079e108c` 和九个保存的返回地址均相同。iPhone 控制组用同一封印内核和相同 ESP 配置，只去掉中途的 `_machine_startup` 断点。两组均保留 BSD 和 panic 断点。下一步读取 iPhone 两组实测及调用栈。
 
