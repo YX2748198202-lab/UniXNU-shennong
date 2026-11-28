@@ -7,7 +7,7 @@
 | iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析与 L3 原生 ARM64e XNU 构建子项。已核验 OS 和 SystemOS 的 APFS UUID 及镜像摘要。 | 严格 prelink 已读入 fileset 重定位，因 147 处未解析引用拒绝输出。源 XNU 已在 QEMU 到达 _machine_startup。BSD、挂载和认证待核验。 |
 | iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
 | iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
-| Xiaomi 14 Pro `shennong` | 原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B。H1 真机临时启动通过，L5 的 SEC 入口和屏幕标记已实测。 | 本次标记后回原厂 Android 待核验。PEI/DXE/BDS、L6、绝对入口、FDT 范围和 ARM64e 条件待测。 |
+| Xiaomi 14 Pro `shennong` | 原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B。H1 真机临时启动通过，L5 的 SEC 入口和屏幕标记已实测。 | 标记后已核验返回槽 B 原厂 Android。PEI/DXE/BDS、L6、绝对入口、FDT 范围和 ARM64e 条件待测。 |
 
 ## 供体证据
 
@@ -55,7 +55,7 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 
 1. 按目标聚合严格未解析引用，定位匹配遗漏、地址推导缺口及可能的 ABI 差异。独立核验源构建入口和早期运行。
 2. 用已核验的 iPhone 镜像和对应 UUID 分别检查挂载、文件系统返回值和根卷认证。
-3. 复核 H1 后原厂 Android 恢复。利用已验证的屏幕标记通道准备入口 EL 和内存范围测量，再验证 SEC 到 DXE 的交接。
+3. 利用已验证的屏幕标记通道准备入口 EL 和内存范围测量，再验证 SEC 到 DXE 的交接。
 
 ## 2026-11-29
 

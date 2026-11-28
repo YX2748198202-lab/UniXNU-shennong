@@ -20,4 +20,6 @@
 
 运行 `python3 scripts/build-h1-sec.py --dtb <stock-slot-b-merged-fdt> --reference-v0 <reviewed-v0-image> --out <new-host-output-dir>`。构建脚本检查 FDT 摘要、PE 文件内执行约束及 gzip/FDT 回读。主机对照运行 `python3 scripts/test-h1-sec.py --qemu <qemu-system-aarch64> --image <output>/Image --virt-dtb <qemu-virt-fdt>`。原始证据与构建产物留在仓库外。
 
-当前探针在输出标记后进入 `WFE` 循环。恢复验证需要通过电源键正常重启，再用 ADB 只读核验设备身份、活动槽 B、系统版本和 `sys.boot_completed=1`。下一次经授权的诊断可利用已证实的显示通道读取入口 EL、FDT 区间和加载范围，再判断怎样实测 SEC 到 DXE 的交接。
+探针在输出标记后进入 `WFE` 循环。2026-11-29，后续 `adb devices` 发现同一台手机。只读属性查询确认 `shennong / 23116PN5BC`、`ro.boot.slot_suffix=_b`、`ro.build.version.incremental=OS3.0.310.0.WNBCNXM`、`sys.boot_completed=1`，原厂 Android 恢复通过。
+
+下一次经授权的诊断可利用已证实的显示通道读取入口 EL、FDT 区间和加载范围，再判断怎样实测 SEC 到 DXE 的交接。
