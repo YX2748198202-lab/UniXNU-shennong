@@ -109,6 +109,13 @@ revision = "8701add3e3d8bd45ca45b7d3268c8e52e4f1712a"
 command = "Pinned 24A446 constructor and chained fixup check, test_iphone_prelink fixtures"
 result = "2026-11-29. Confirmed six donor pointer slots covering 18 previously unresolved sites. The wrapper now requires unique native slot and object symbols, the same fixup relationship and matching pointer authentication metadata. It retries strict emission with reviewed mappings. Exact native results remain pending."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "014d236a0d927faa840d564c60aedc3d81b3e555"
+command = "Run probe-xnu-entry.py on the 21H461 control with and without the machine startup trace"
+result = "2026-11-29. Both QEMU controls used identical inputs and reached the same expected panic caller. The harness captured its saved return addresses in both cases. Run 46171481775 independently identified the iPhone timeout reporter before BSD. The iPhone comparison awaits CI."
+
 [[area]]
 id = "firmware"
 status = "host-verified"

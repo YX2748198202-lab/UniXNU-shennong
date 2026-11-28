@@ -69,11 +69,24 @@ jobs:
           printf '%s  %s\n' "$expected" "$sealed" | shasum -a 256 -c
           python scripts/audit-iphone-xnu.py "$sealed" --ios-deployment "$version"
           out="$RUNNER_TEMP/iphone-entry"
+          probe=(
+            python scripts/probe-xnu-entry.py "$RUNNER_TEMP/UniXNU" "$sealed"
+            "$RUNNER_TEMP/entry-efi/Build/Out/AARCH64-DEBUG/UniXNU.efi"
+            "$RUNNER_TEMP/UniXNU/build/DarwinBoot/DEBUG_CLANGPDB/AARCH64/DarwinBoot.efi"
+            "$(brew --prefix qemu)/share/qemu/edk2-aarch64-code.fd"
+          )
           rc=0
-          python scripts/probe-xnu-entry.py "$RUNNER_TEMP/UniXNU" "$sealed" \
-            "$RUNNER_TEMP/entry-efi/Build/Out/AARCH64-DEBUG/UniXNU.efi" \
-            "$RUNNER_TEMP/UniXNU/build/DarwinBoot/DEBUG_CLANGPDB/AARCH64/DarwinBoot.efi" \
-            "$(brew --prefix qemu)/share/qemu/edk2-aarch64-code.fd" "$out" --checkpoint bsd_init || rc=$?
+          "${probe[@]}" "$out" --checkpoint bsd_init || rc=$?
+          if [[ -f "$out/panic-summary.json" ]]; then
+            echo "Repeat with the same sealed kernel and no machine startup breakpoint"
+            out="$RUNNER_TEMP/iphone-entry-untraced"
+            rc=0
+            "${probe[@]}" "$out" --checkpoint bsd_init --no-startup-trace || rc=$?
+          fi
+          if [[ -f "$out/panic-summary.json" ]]; then
+            caller=$(jq -er .caller "$out/panic-summary.json")
+            xcrun atos -arch arm64e -o "$sealed" "$caller" || true
+          fi
           if (( rc )); then
             for log in gdb-stderr.log gdb-uart.log; do
               if [[ -f "$out/$log" ]]; then tail -50 "$out/$log"; fi

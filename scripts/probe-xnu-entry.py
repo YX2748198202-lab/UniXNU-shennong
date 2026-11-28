@@ -33,7 +33,11 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument('--nm', default='nm')
     parser.add_argument('--checkpoint', choices=('machine_startup', 'bsd_init'), default='machine_startup')
+    parser.add_argument('--no-startup-trace', action='store_true',
+                        help='Run the BSD control without the intermediate machine startup breakpoint')
     args = parser.parse_args()
+    if args.no_startup_trace and args.checkpoint != 'bsd_init':
+        parser.error('--no-startup-trace requires --checkpoint bsd_init')
 
     upstream = args.upstream.resolve(strict=True)
     expected_revision = (Path(__file__).resolve().parents[1] / 'upstream.rev').read_text().strip()
@@ -86,18 +90,30 @@ def main():
         '--system-registers', '--timeout', '45', '--qemu-memory-mib', '1024', '--gic-version', '3',
         '--also-stop', hex(panic),
     ]
-    if target != startup:
+    trace_startup = target != startup and not args.no_startup_trace
+    if trace_startup:
         command += ['--trace-address', hex(startup)]
     result = subprocess.run(command)
     if result.returncode:
         return result.returncode
     report = json.loads((output / 'gdb-stop.json').read_text())
+    startup_observed = any(int(event['pc'], 16) == startup for event in report['trace_events'])
     if int(report['pc'], 16) != target:
         print(f"XNU stopped at {report['pc']} before {checkpoint} ({target:#x})", file=sys.stderr)
-        if int(report['pc'], 16) == panic and (reason := report['argument_memory'].get('x0')):
-            print(f'XNU panic format: {reason[:240]!r}', file=sys.stderr)
+        if int(report['pc'], 16) == panic:
+            diagnosis = {
+                'kernel_sha256': inputs['kernel.macho'],
+                'startup_trace_enabled': trace_startup,
+                'startup_observed': startup_observed,
+                'panic_format': report['argument_memory'].get('x0', '')[:240],
+                'caller': report['x30'],
+                'saved_return_addresses': [frame['lr'] for frame in report['frame_chain']],
+            }
+            payload = json.dumps(diagnosis)
+            (output / 'panic-summary.json').write_text(payload + '\n')
+            print(payload, file=sys.stderr)
         return 1
-    if target != startup and not any(int(event['pc'], 16) == startup for event in report['trace_events']):
+    if trace_startup and not startup_observed:
         print('BSD checkpoint was hit without the expected machine startup trace', file=sys.stderr)
         return 1
     print(f"QEMU reached {checkpoint} ({target:#x}), input SHA-256 {inputs['kernel.macho']}")

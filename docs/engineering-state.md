@@ -31,6 +31,9 @@
 
 ## 2026-11-29
 
+- 功能分支已核验同步至 `014d236a0d927faa840d564c60aedc3d81b3e555`。WSL 的 Git HTTPS 推送在 18 秒内无响应，超时退出 124。改用 GitHub Git API 快进更新，按远端引用复核 SHA。同阶段已确认 Ubuntu/macOS 主机 CI `46172507243` 通过。
+- BSD 探针新增同一内核的断点对照。历史 `21H461` 控制组两次均退出 1。输入摘要、panic 调用者 `0xfffffff0079e108c` 和九个保存的返回地址均相同。iPhone 控制组用同一封印内核和相同 ESP 配置，只去掉中途的 `_machine_startup` 断点。两组均保留 BSD 和 panic 断点。下一步读取 iPhone 两组实测及调用栈。
+
 - 功能分支已核验同步至 `13b7a162b0bf97a53d8b70637de1e3400b9431a6`。本地 27 项单测及 13 个 Porting Record 领域通过。macOS 严格发射运行 `46172507237` 将检查六项绑定能否减少未解析引用。
 - BSD 追踪运行 `46171481775` 到达 `_panic`（`0xfffffff007ba7020`）后退出 1。输入 SHA-256 为 `79c6c4bf0ae9a992854393dca5f5fc749852d1709178aa403ccd514daf399f13`，`ESR_EL1=0`、`FAR_EL1=0`。panic 格式串匹配固定公开 XNU `ac9718fb:osfmk/kern/timeout.c:308` 的 `kern_timeout_try_panic`。现有日志缺调用栈及耗时参数，具体触发点待核验。
 
