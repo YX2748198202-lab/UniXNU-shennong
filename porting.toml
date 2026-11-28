@@ -46,6 +46,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "sha256sum --strict -c; zipfile streamed AEA-member digests; positive and negative extraction fixtures"
 result = "2026-11-29. The 24A446 archive matches its complete SHA-256. The manifest SHA-384 fields differ from the encrypted bytes for both images. The fixed macOS audit verifies the encrypted member SHA-256 measured from that archive before decrypting."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "GitHub Actions 46163365518 and source review of prng_random.o_CFLAGS_ADD and OSKext.cpp"
+result = "2026-11-29. The macOS run compiled the arm64e inputs. Link failed for two source CoreCrypto symbols since prelinked mode removed their definitions from prng_random.o. The source-only build now selects the upstream source mode and verifies its seal record."
+
 [[area]]
 id = "firmware"
 status = "host-verified"

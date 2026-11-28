@@ -37,6 +37,15 @@ import sys
 resolved = json.loads(Path(sys.argv[1]).read_text())
 if resolved["board"]["arch"]["name"] != "arm64e":
     sys.exit("Expected an arm64e configuration")
+# The source-only run needs the bootstrap compiled into prng_random.o.
+config = Path(resolved["config_path"])
+lines = config.read_text().splitlines()
+setting = 'CONFIG_XNU_CRYPTO_BOOTSTRAP'
+selected = [i for i, line in enumerate(lines) if line.startswith(setting + "=")]
+if not selected:
+    sys.exit(f"{setting} is missing")
+lines[selected[-1]] = setting + '="source"'
+config.write_text("\n".join(lines) + "\n")
 for patch in resolved["patch_order"]:
     if b"arm64_platform_sleep_hook" in Path(patch).read_bytes():
         sys.exit(f"Review the optional ArmCpu sleep hook in {patch}")
@@ -60,6 +69,15 @@ data = kernel.read_bytes()
 magic, cpu, subtype, filetype = unpack_from("<4I", data)
 if (magic, cpu, subtype & 0xff, filetype) != (0xfeedfacf, 0x100000c, 2, 2):
     sys.exit("Expected an ARM64e Mach-O executable")
+native = Path(json.loads(kernel.with_suffix(".json").read_text())["native"])
+if native.suffix != ".noctf":
+    sys.exit("Expected the pinned XNU build output")
+sealed = native.with_suffix("")
+report = json.loads(sealed.with_suffix(sealed.suffix + ".crypto-hmac.json").read_text())
+with sealed.open("rb") as image:
+    sealed_sha256 = hashlib.file_digest(image, "sha256").hexdigest()
+if sealed_sha256 != report["kernel_sha256"]:
+    sys.exit("CoreCrypto POST seal record and XNU image disagree")
 print(json.dumps({"arch": "arm64e", "sha256": hashlib.sha256(data).hexdigest(),
-                  "bytes": len(data), "prelink_skipped": True}))
+                  "bytes": len(data), "prelink_skipped": True, "sealed_xnu_sha256": sealed_sha256}))
 PY

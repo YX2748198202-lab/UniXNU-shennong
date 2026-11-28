@@ -35,3 +35,5 @@
 - 已解析 6 个公开源码依赖和 3 个源码归档步骤。新增 macOS 源码构建入口，检查 ARM64e Mach-O 头与 SHA-256。此阶段状态以实际编译结果为准。
 - `24A446` 在两次 TLS 中断后续传完成，整包 SHA-256 复算成功。SystemOS 检查 `46162290445` 在解密前退出 1。对完整包流式复算证实两项加密 AEA 的 SHA-384 均与清单字段不同。已固定来自校验整包的两个成员 SHA-256，复验会对比解密后的摘要及 APFS 卷信息。
 - 源码构建 `46163365518` 已进入运行阶段。相同提交的 Ubuntu 和 macOS 主机验证已通过。
+- 两版 `__PRELINK_INFO` 均可解析。针对 APFS、AMFI、AppleImage4、CoreTrust 的依赖闭包各为 22 项，内核符号表均为 0。后续使用分别匹配的代码映射。
+- 源码运行 `46163365518` 最终链接失败。固定 `build-xnu-4k-baseline.sh:192–198` 在 `prelinked` 模式仅为 `prng_random.o` 去掉 provider 宏，`OSKext.cpp` 仍引用两个函数。源码构建脚本调整隔离生成的 `.config` 到 `source` 模式，后续核对 CoreCrypto POST 封印报告。
