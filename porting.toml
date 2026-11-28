@@ -187,6 +187,13 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "test_iphone_profile_selects_verified_os_volume in scripts/check-host.sh"
 result = "2026-11-29. The same fixture uses synthetic RAM. The selected OS UUID is distinct from SystemOS and requires no RootPolicies entry."
 
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "5f892ae434dff00f3faf92801dcdf14f7ea6f16a"
+command = "Authorized stock Recovery session. Read allowlisted /proc/iomem rows, FDT header and ramoops reg. Reboot to stock Android."
+result = "2026-11-29. Recovery reported a 1198353-byte FDT and confirmed that the candidate FD overlaps ramoops by 3 MiB. The candidate DXE heap also intersects a Recovery reserved range by 130 MiB. ABL handoff ownership and physical FDT address remain unknown. Both reboots and metadata collection returned 0. Stock Android completed boot in slot B."
+
 [[area]]
 id = "storage"
 status = "planned"

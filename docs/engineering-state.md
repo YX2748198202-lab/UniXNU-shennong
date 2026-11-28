@@ -31,6 +31,10 @@
 
 ## 2026-11-29
 
+- 真机 Recovery 基线 `5f892ae`。授权后执行 `adb reboot recovery` 和 `adb reboot`，两次均返回 0。Recovery 核对机型和槽位后以 UID 0 采集，`/sys/firmware/fdt` 的头部报告长度 1,198,353 字节，物理地址仍为 UNKNOWN。`ramoops_region/reg` 与 `/proc/iomem` 一致，覆盖 `[0xa7000000,0xa7400000)`。候选 FD `[0xa7100000,0xa7400000)` 的 3 MiB 全部重叠。候选 DXE 堆另外与本次 Recovery 的 `reserved` 范围相交 130 MiB。白名单日志无装载地址。数据只适用于本次 Recovery，ABL 交接时的地址和内存所有权待测。复核同一台手机返回原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。H1/L5 待测。
+- QEMU CI `46173029701` 两组使用同一封印内核 `685ddf44…`，均在 BSD 前通过 `_panic` 停止。是否设 `_machine_startup` 断点不影响结果。`atos` 将调用点定位到 `timer_call_enqueue_deadline_unlocked.cold.1` 的 `timer_call.c:524`。下一项是测量 timer 队列切换时的耗时与阈值。
+- 标准 Git HTTPS 已完成真实推送，`git ls-remote` 核验远端 `5f892ae434dff00f3faf92801dcdf14f7ea6f16a`。
+
 - BSD 断点对照代码已核验同步至 `950b3f115cabd6d08d537cb593f9e1a5c7a67990`。Ubuntu/macOS 主机 CI `46173029763` 通过。iPhone ARM64e 对照运行 `46173029701` 进行中。
 - Git HTTPS 超时发生在 TCP 连接阶段。旧 Git 代理规则将 GitHub 请求发送到一个无法连通的非 loopback 代理，覆盖本机当前的 loopback 代理。仅在本仓库为 `origin` 配置已实测的代理。标准 `git ls-remote` 返回正确 SHA，`git push --dry-run` 返回 0。
 
