@@ -10,7 +10,7 @@ summary = "Xiaomi 14 Pro 23116PN5BC: pinned host bring-up. No board firmware, An
 id = "configuration"
 status = "host-verified"
 components = []
-paths = ["board.toml", "configs/*", "feeds.toml", "local.toml.example", "upstream.rev", "unixnu.lock", "soc/sm8650/soc.toml", "soc/sm8650/configs/*", "soc/sm8650/patches/xnu/*", "patches/xnu/*", "scripts/check-host.sh", ".github/workflows/*", "scripts/build-iphone-kernel.sh", "scripts/check-iphone-prelink.py", "patches/armcpu/no-platform-sleep-provider.patch", "profiles/os/*", "donors/*", "scripts/audit-iphone-donor.py", "scripts/audit-iphone-xnu.py", "tests/test_iphone_xnu_audit.py", "tests/test_iphone_prelink.py"]
+paths = ["board.toml", "configs/*", "feeds.toml", "local.toml.example", "upstream.rev", "unixnu.lock", "soc/sm8650/soc.toml", "soc/sm8650/configs/*", "soc/sm8650/patches/xnu/*", "patches/xnu/*", "scripts/check-host.sh", ".github/workflows/*", "scripts/build-iphone-kernel.sh", "scripts/check-iphone-prelink.py", "patches/armcpu/no-platform-sleep-provider.patch", "profiles/os/*", "donors/*", "scripts/audit-iphone-donor.py", "scripts/audit-iphone-xnu.py", "tests/test_iphone_xnu_audit.py", "tests/test_iphone_prelink.py", "scripts/probe-xnu-entry.py"]
 inputs = ["Pinned UniXNU, its submodules, and the local SM8650 profile"]
 configuration = ["Format 2; arch → SoC → OS → device patch layers; inherited arm64 archive list"]
 procedure = ["Run pinned defconfig, fetch, status and tree; run check-host.sh for offline regression"]
@@ -87,6 +87,13 @@ reference = "docs/engineering-state.md"
 revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "GitHub Actions 46167860653 and targeted audit fixtures"
 result = "2026-11-29. Strict emission read 425785 split-segment v2 sites and 103261 chained fixups. The 22-component closure had 147 unresolved references and no candidate was written. The runner confirmed that the entry audit expected a missing _sysreg_restore symbol. The audit now reads the MOV64/MSR sequence from the executable startup region and prelink diagnostics group failures by original target."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "python scripts/probe-xnu-entry.py with the existing 21H461 control"
+result = "2026-11-29. The portable runner booted the historical 21H461 control and stopped at _machine_startup with TCR_EL1=0x22a51a251a. The same runner is wired to a separate standalone iPhone source XNU macOS job."
 
 [[area]]
 id = "firmware"
