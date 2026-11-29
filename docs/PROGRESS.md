@@ -2,8 +2,9 @@
 
 ## 当前接力点（2026-11-29）
 
-- **官方 Kernel Entry 阶段已到启动参数检查点。** 诊断路径已跨过 DarwinBoot 交接。正常 UniXNU 菜单与 Payload 枚举仍待验收。下一次候选先验证原始启动栈设置。页表构建待写入范围核验。[阶段对应关系](bringup.md#官方-bring-up-阶段对应关系)
-- **发布基线。** 2026-11-29 已核对 GitHub `main` 包含 H2，官方目录仍固定在祖先 `acea8aa2dd5d2d591128a572cfdc87802532728b`。分支、CI 和设备页各自按 SHA 核验。
+- **官方 Kernel Entry 阶段已到启动参数检查点。** 诊断路径已跨过 DarwinBoot 交接。正常 UniXNU 菜单与 Payload 枚举仍待验收。下一次候选验证初始页表。先核对 64 KiB 保留池和描述符写入范围。[阶段对应关系](bringup.md#官方-bring-up-阶段对应关系)
+- **H3 启动栈真机检查通过（2026-11-29 21:59，中国时间）。** 青、品红、白色带确认 XNU 到达两个原始启动栈指针的读回检查。镜像在第一个页表写入之前停止。只读恢复核验 `adb get-state` 返回 `device`，属性为 `ro.product.device=shennong`、`ro.product.model=23116PN5BC`、`ro.build.version.release=16`、`ro.build.version.incremental=OS3.0.310.0.WNBCNXM`、`ro.boot.slot_suffix=_b`、`sys.boot_completed=1`。
+- **H3 启动参数节点已发布。** `601efb91d36ea745cfadec4adf18301d12457367` 已同步至 GitHub `main`。27 项主机单测和 14 个移植记录领域通过。[Porting Record CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46269974026) 和 [Ubuntu/macOS 主机 CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46269974010) 均通过。`unixnu` Topic 已添加，`Porting record` 是 `main` 必需检查。官方页当前引用 `acea8aa2dd5d2d591128a572cfdc87802532728b`，[上游扫描](https://github.com/UniXNU/UniXNU/actions/runs/46235063496) 在发现及渲染阶段失败。
 
 - **H3/L7 首个实机检查点通过（2026-11-29 17:58，中国时间）。** 青带下方的品红带确认原始 `VBAR_EL1` 设置及四次 `boot_args` 读取通过。候选在建立启动栈和初始页表前按设计停住。下一项为验证原始启动栈设置与初始页表构建。 [构建与实机证据](engineering-state.md#h3-原始启动参数实机验收2026-11-29)
 

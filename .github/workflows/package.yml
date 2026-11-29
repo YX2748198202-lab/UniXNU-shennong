@@ -24,9 +24,12 @@ jobs:
           git -C "$source_dir" remote add origin https://github.com/UniXNU/UniXNU.git
           git -C "$source_dir" fetch --depth 1 origin "$(cat upstream.rev)"
           git -C "$source_dir" checkout --detach FETCH_HEAD
-      - name: Validate Porting Record and packaging entry point
+          git -C "$source_dir" submodule update --init --depth 1 -- kits/XnuPrelink
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Validate Porting Record and release plan
         working-directory: workspace/device
         run: |
           python3 ../../sources/UniXNU/scripts/porting-record.py check --device .
-          bash -n scripts/package.sh
-          bash scripts/package.sh --help
+          bash scripts/package.sh --no-deps --check --out "$RUNNER_TEMP/package-preflight"

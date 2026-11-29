@@ -10,10 +10,14 @@ import subprocess
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("kernel", type=Path, help="pinned source-built ARM64 Mach-O")
-parser.add_argument("--boot-args", action="store_true",
+modes = parser.add_mutually_exclusive_group()
+modes.add_argument("--boot-args", action="store_true",
                     help="run the original XNU vector setup and boot_args loads before halting")
+modes.add_argument("--bootstrap-stack", action="store_true",
+                   help="set and read back both original stack pointers before clearing tables")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
+check_boot_args = args.boot_args or args.bootstrap_stack
 kernel = args.kernel
 out = args.output
 binary = kernel.read_bytes()
@@ -23,7 +27,8 @@ out.mkdir(mode=0o700)
 entry = 0xfffffff007418488
 vector = 0xfffffff007419000
 first = 0xfffffff00741a05c
-witness_hook = first + (48 if args.boot_args else 12)
+witness_hook = first + (48 if check_boot_args else 12)
+stack_hook = first + 0x68
 aligned_start = (entry + 63) & ~63
 
 def le_u32(data, off):
@@ -57,13 +62,22 @@ def mapped(address):
 assert binary[mapped(entry):mapped(entry)+4]==branch(entry,first)
 assert all(b==0 for b in binary[mapped(entry)+4:mapped(vector)])
 assert struct.unpack_from('<4I', binary, mapped(first)) == (0xd510109f, 0xd5034fdf, 0xaa0003f4, 0xd2800015)
-if args.boot_args:
+if check_boot_args:
     # Pin the original entry instructions this mode executes before the hook.
     # MOV x21, VBAR setup, three base/size loads, bootstrap pointer, and flags.
     expected = (0xd2800015, 0xf0ffffe0, 0x91000000, 0xd518c000,
                 0xf9400696, 0xf9400a97, 0xf9400e98, 0x90ffead9,
                 0xf9423a9a, 0xd51bd07f)
     assert struct.unpack_from('<10I', binary, mapped(first + 12)) == expected
+if args.bootstrap_stack:
+    # Pinned original TPIDR clears and SP_EL1/SP_EL0 initialization.
+    assert struct.unpack_from('<15I', binary, mapped(witness_hook)) == (
+        0xD51BD07F, 0xD51BD05F, 0xD0003BA0, 0x91000000, 0x8B160000,
+        0xCB170000, 0xD50041BF, 0x9100001F, 0xD0003B60, 0x91000000,
+        0x8B160000, 0xCB170000, 0xD50040BF, 0x9100001F, 0xD0002E3E)
+    symtab = subprocess.check_output(['llvm-nm', '-n', kernel], text=True)
+    assert 'fffffff007b88000 S _intstack_top\n' in symtab
+    assert 'fffffff007b90000 S _excepstack_top\n' in symtab
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -117,7 +131,11 @@ transition:
     cmp x11, #1440
     b.ne halt
     ldp x10, x11, [x0, #0x48]
+#ifdef SHENNONG_BOOTSTRAP_STACK
+    cmp x10, #550
+#else
     cmp x10, #500
+#endif
     b.lo halt
     cmp x11, #32
     b.ne halt
@@ -167,11 +185,17 @@ first_cpu_witness:
     b.ne failed
     cbnz x26, failed
 
+#ifdef SHENNONG_BOOTSTRAP_STACK
+    mov x16, #1
+#endif
     // Magenta reports the VBAR and arguments passed. Red reports a mismatch.
     mov w15, #0x00ff
     movk w15, #0xffff, lsl #16
     b draw_result
 failed:
+#ifdef SHENNONG_BOOTSTRAP_STACK
+    mov x16, #0
+#endif
     mov w15, #0
     movk w15, #0xffff, lsl #16
 draw_result:
@@ -194,13 +218,53 @@ draw_result:
     subs x14, x14, #1
     b.ne 2b
     dsb sy
+#ifdef SHENNONG_BOOTSTRAP_STACK
+    cbz x16, halt
+    // The hook replaced this original instruction. Replay it and continue
+    // at the next native instruction to avoid reentering the argument check.
+    msr TPIDRRO_EL0, xzr
+    b xnu_stack_resume
+
+.global bootstrap_stack_witness
+bootstrap_stack_witness:
+    // The native sequence writes linked virtual addresses before enabling
+    // translation. Read registers only. The diagnostic never uses either SP.
+    mrs x9, SPSel
+    cbnz x9, stack_failed
+    mov x9, sp
+    ldr x10, =xnu_intstack_top
+    cmp x9, x10
+    b.ne stack_failed
+    msr SPSel, #1
+    mov x9, sp
+    msr SPSel, #0
+    ldr x10, =xnu_excepstack_top
+    cmp x9, x10
+    b.ne stack_failed
+    mov w15, #0xffff
+    movk w15, #0xffff, lsl #16
+    b draw_stack_result
+stack_failed:
+    mov w15, #0
+    movk w15, #0xffff, lsl #16
+draw_stack_result:
+    mov x17, #0xfc400000
+    ldr x13, =(5760 * 500)
+    add x13, x17, x13
+    mov x14, #36000
+3:
+    stp w15, w15, [x13], #8
+    subs x14, x14, #1
+    b.ne 3b
+    dsb sy
+#endif
 halt:
     wfe
     b halt
 ''')
 cc = ['clang', '--target=aarch64-none-elf']
 linked_symbols = [f'--defsym=xnu_first_cpu={first:#x}']
-if args.boot_args:
+if check_boot_args:
     cc.append('-DSHENNONG_BOOT_ARGS')
     # The pinned LC_SEGMENT_64 __TEXT starts at file offset zero.
     mach_base = struct.unpack_from('<Q', binary, 56)[0]
@@ -208,6 +272,11 @@ if args.boot_args:
     assert struct.unpack_from('<Q', binary, 72)[0] == 0
     linked_symbols += [f'--defsym=xnu_virtual_base={mach_base:#x}',
                        f'--defsym=xnu_entry_offset={aligned_start - mach_base:#x}']
+if args.bootstrap_stack:
+    cc.append('-DSHENNONG_BOOTSTRAP_STACK')
+    linked_symbols += [f'--defsym=xnu_stack_resume={witness_hook + 4:#x}',
+                       '--defsym=xnu_intstack_top=0xfffffff007b88000',
+                       '--defsym=xnu_excepstack_top=0xfffffff007b90000']
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
                 out/'entry.o', '-o', out/'entry.elf'], check=True)
@@ -222,6 +291,12 @@ modified=bytearray(binary)
 modified[mapped(entry):mapped(entry)+4] = branch(entry, aligned_start)
 modified[mapped(aligned_start):mapped(aligned_start)+len(patch)] = patch
 modified[mapped(witness_hook):mapped(witness_hook)+4]=branch(witness_hook,witness)
+if args.bootstrap_stack:
+    stack_witness = next(int(line.split()[0], 16) for line in symbols.splitlines()
+                         if line.endswith(' T bootstrap_stack_witness'))
+    assert aligned_start < stack_witness < aligned_start + len(patch)
+    stack_offset = mapped(stack_hook)
+    modified[stack_offset:stack_offset + 4] = branch(stack_hook, stack_witness)
 output=out/'kernel.macho'
 output.write_bytes(modified)
 assert len(modified)==len(binary)
@@ -231,7 +306,11 @@ summary={'sha256':hashlib.sha256(modified).hexdigest(),'original_sha256':hashlib
          'modified_file_ranges': diff,
          'halt': ('after original VBAR and boot_args loads, before TPIDRRO_EL0 and bootstrap stack setup'
                   if args.boot_args else 'before original LDR of boot parameters and before installing the XNU exception vectors')}
+if args.bootstrap_stack:
+    diff.append((stack_offset, 4))
+    summary.update(stack_hook=hex(stack_hook), stack_witness=hex(stack_witness),
+                   halt='after both original SP writes and register checks, before page table clearing')
 (out/'entry.json').write_text(json.dumps(summary,indent=2)+'\n')
 with (out/'entry.dis').open('w') as log:
-    subprocess.run(['llvm-objdump','-d',f'--start-address={entry:#x}', f'--stop-address={witness_hook+4:#x}',output],stdout=log,check=True)
+    subprocess.run(['llvm-objdump','-d',f'--start-address={entry:#x}', f'--stop-address={(stack_hook if args.bootstrap_stack else witness_hook) + 4:#x}',output],stdout=log,check=True)
 print(json.dumps(summary,indent=2))
