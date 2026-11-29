@@ -26,7 +26,7 @@ H2_NATIVE_FD_SIZE = 8 * 1024 * 1024
 H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-stack",
                             "mapped-bootstrap-tables", "mapped-bootstrap-mmu", "mapped-arm-init",
                             "mapped-platform-expert", "mapped-boot-timer", "mapped-cpu-topology",
-                            "mapped-boot-cpu-data")
+                            "mapped-boot-cpu-data", "mapped-early-rtclock")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -136,6 +136,7 @@ H2_MMU_ENTRY_FIXTURE_SHA256 = ("cfced36fdf5bbeec6e411c3cf2c441f575805eb1e1993ffc
 
 # Each native profile halts at a bounded checkpoint in source-built XNU.
 H2_NATIVE_KERNEL_SHA256 = "d149ec470f596f19b40d6b538f2a0eae34819a6b0fd3dac3c9b3454f263767a9"
+H3_EARLY_RTCLOCK_KERNEL_SHA256 = "eab7ecbf7b7cf133808d62b9e035e42a88d3c68d67ad53228c998a783351ace2"
 H3_BOOT_CPU_DATA_KERNEL_SHA256 = "27ebcfc8d61bb4a4496f35a80ead02c13d69fbe07f30c4fa23c9ceb465a83451"
 H3_CPU_TOPOLOGY_SHA256 = ('0ab8c05f7e8867cafd763e92313c108e91d26e87af32efa0314c36712214a366',
                           '7298c79be138b1c1f196ed8ee2c34e874b767437974672cff3b07ad2dac9ba16')
@@ -495,6 +496,8 @@ def main():
             expected = H3_CPU_TOPOLOGY_SHA256
         elif args.h2_native_entry == "mapped-boot-cpu-data":
             expected = (H3_BOOT_CPU_DATA_KERNEL_SHA256, H3_CPU_TOPOLOGY_SHA256[1])
+        elif args.h2_native_entry == "mapped-early-rtclock":
+            expected = (H3_EARLY_RTCLOCK_KERNEL_SHA256, H3_CPU_TOPOLOGY_SHA256[1])
         if fixture_digests != expected:
             parser.error("--h2-native-entry requires the pinned source XNU checkpoint and ADT")
         darwinboot_sha256 = DARWINBOOT_NATIVE_MAPPED_SHA256

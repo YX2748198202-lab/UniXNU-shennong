@@ -30,9 +30,12 @@ modes.add_argument("--cpu-topology", type=Path, metavar="STOCK_FDT",
                    help="verify native XNU topology parsing for the measured shennong boot core")
 modes.add_argument("--boot-cpu-data", type=Path, metavar="STOCK_FDT",
                    help="verify native boot CPU data and current-thread setup")
+modes.add_argument("--early-rtclock", type=Path, metavar="STOCK_FDT",
+                   help="verify native early rtclock initialization and time conversion")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data
+stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock
+check_boot_cpu_data = args.boot_cpu_data is not None or args.early_rtclock is not None
 check_timer = args.boot_timer or stock_cpu_fdt is not None
 check_platform_expert = args.platform_expert or check_timer
 check_arm_init = args.arm_init or check_platform_expert
@@ -231,7 +234,7 @@ topology_call = 0xfffffff0079e08e4
 cpu_bootstrap_call = 0xfffffff0079e0964
 boot_cpu_data = 0xfffffff007a36860
 bootstrap_thread = 0xfffffff007b25d00
-if args.boot_cpu_data is not None:
+if check_boot_cpu_data:
     assert le_u32(binary, mapped(topology_call)) == 0x97e8ee21
     assert le_u32(binary, mapped(cpu_bootstrap_call)) == 0x97e8ab4f
     assert f'{boot_cpu_data:016x} S _percpu_slot_cpu_data\n' in symtab
@@ -239,6 +242,17 @@ if args.boot_cpu_data is not None:
     assert 'fffffff007168994 S _master_cpu\n' in symtab
     assert struct.unpack_from('<5I', binary, mapped(cpu_bootstrap_call - 20)) == (
         0x97ffe220, 0xaa0003f4, 0xa91ccc1f, 0x97e8e775, 0xb901da9f)
+
+rtclock_return_hook = 0xfffffff0079e096c
+if args.early_rtclock is not None:
+    assert struct.unpack_from('<3I', binary, mapped(cpu_bootstrap_call)) == (
+        0x97e8ab4f, 0x97e90607, 0xb0ffb4e0)
+    assert le_u32(binary, mapped(0xfffffff00740b6a0)) == 0xd65f03c0
+    assert 'fffffff0074228fc S _absolutetime_to_nanoseconds\n' in symtab
+    assert 'fffffff007422938 S _nanoseconds_to_absolutetime\n' in symtab
+    # rtclock.c:136-141 and the locked callback's stores define this layout.
+    assert struct.unpack_from('<2I', binary, mapped(0xfffffff007422264)) == (
+        0x29002568, 0xd65f03c0)
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -925,6 +939,56 @@ boot_cpu_data_witness:
     b.ne arm_init_failed
     ldr w9, [x20, #0x1d8]
     cbnz w9, arm_init_failed
+#ifdef SHENNONG_EARLY_RTCLOCK
+    // The minimal ADT has no arm-io clock properties. Supply only the
+    // architectural timebase measured at this entry, then let the original
+    // rtclock callback publish the ratio and integer divisors.
+    ldr x25, =xnu_pe_timebase_hz
+    str x27, [x25]
+    bl xnu_cpu_bootstrap
+    b xnu_resume_rtclock
+
+.global rtclock_return_witness
+rtclock_return_witness:
+    ldr x8, =xnu_rtclock_values
+    ldp w9, w10, [x8]
+    cmp x9, x27
+    b.ne arm_init_failed
+    ldr w11, =1000000
+    udiv x11, x27, x11
+    cmp x10, x11
+    b.ne arm_init_failed
+    ldp w9, w10, [x8, #8]
+    cbz w10, arm_init_failed
+    ldr w26, =1000000000
+    mul x9, x9, x27
+    mul x10, x10, x26
+    cmp x9, x10
+    b.ne arm_init_failed
+
+    // One second must round-trip exactly in the native conversion helpers.
+    sub sp, sp, #16
+    mov x0, x27
+    mov x1, sp
+    bl xnu_abs_to_ns
+    ldr x9, [sp]
+    cmp x9, x26
+    b.ne rtclock_convert_failed
+    mov x0, x26
+    mov x1, sp
+    bl xnu_ns_to_abs
+    ldr x9, [sp]
+    cmp x9, x27
+    b.ne rtclock_convert_failed
+    add sp, sp, #16
+    str xzr, [x25]
+    b rtclock_passed
+rtclock_convert_failed:
+    add sp, sp, #16
+    str xzr, [x25]
+    b arm_init_failed
+rtclock_passed:
+#endif
 #endif
     mov x16, #1
 #endif
@@ -945,7 +1009,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_BOOT_CPU_DATA)
+#if defined(SHENNONG_EARLY_RTCLOCK)
+    mov w15, #0xffff
+    movk w15, #0xff00, lsl #16
+#elif defined(SHENNONG_BOOT_CPU_DATA)
     mov w15, #0xff00
     movk w15, #0xffff, lsl #16
 #elif defined(SHENNONG_CPU_TOPOLOGY)
@@ -1114,7 +1181,7 @@ if stock_cpu_fdt is not None:
                f'-DSHENNONG_BOOT_AFFINITY={boot_affinity}'])
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                           for key, (address, _) in topology_symbols.items())
-if args.boot_cpu_data is not None:
+if check_boot_cpu_data:
     cc.append('-DSHENNONG_BOOT_CPU_DATA')
     linked_symbols.extend([
         f'--defsym=xnu_after_timer={pe_return_hook + 12:#x}',
@@ -1123,6 +1190,15 @@ if args.boot_cpu_data is not None:
         '--defsym=xnu_master_cpu=0xfffffff007168994',
         '--defsym=xnu_cpu_data_entries=0xfffffff007a8b068',
         f'--defsym=xnu_bootstrap_thread={bootstrap_thread:#x}',
+    ])
+if args.early_rtclock is not None:
+    cc.append('-DSHENNONG_EARLY_RTCLOCK')
+    linked_symbols.extend([
+        '--defsym=xnu_cpu_bootstrap=0xfffffff00740b6a0',
+        f'--defsym=xnu_resume_rtclock={cpu_bootstrap_call + 4:#x}',
+        '--defsym=xnu_rtclock_values=0xfffffff0079fd6b0',
+        '--defsym=xnu_abs_to_ns=0xfffffff0074228fc',
+        '--defsym=xnu_ns_to_abs=0xfffffff007422938',
     ])
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
@@ -1157,9 +1233,11 @@ if check_mmu:
     hooks = [(mmu_pre_hook, 'mmu_pre_witness'), post]
     if check_platform_expert:
         hooks += [(boot_copy_hook, 'boot_copy_witness'), (pe_return_hook, 'pe_return_witness')]
-    if args.boot_cpu_data is not None:
+    if check_boot_cpu_data:
         hooks += [(topology_call, 'topology_call_witness'),
                   (cpu_bootstrap_call, 'boot_cpu_data_witness')]
+    if args.early_rtclock is not None:
+        hooks.append((rtclock_return_hook, 'rtclock_return_witness'))
     for at, label in hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                       if line.endswith(f' T {label}'))
@@ -1189,6 +1267,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native rtclock and one-second conversion roundtrip'
+                         if args.early_rtclock is not None else
                          'after native current-thread setup, before cpu_bootstrap'
                          if args.boot_cpu_data is not None else
                          'after native single-core topology and boot CPU readback'
