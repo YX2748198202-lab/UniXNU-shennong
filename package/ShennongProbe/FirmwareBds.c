@@ -8,6 +8,10 @@
 #include <Protocol/SimpleFileSystem.h>
 
 #define H1_FIRMWARE_MARKER
+#ifdef FIRMWARE_MENU_WITNESS
+STATIC EFI_HANDLE mMenuParent;
+EFI_STATUS PresentBoardMenu(EFI_HANDLE Parent);
+#endif
 #ifdef FIRMWARE_H2
 #define H2_BDS_STATUS
 #endif
@@ -71,6 +75,11 @@ BoardBdsEntry(EFI_BDS_ARCH_PROTOCOL *This)
     EFI_STATUS Status = BootDarwinFromFirmwareVolume(mBoardBdsImage, ReportH2Stage);
     ReportH2Stage(mH2Stage, Status);
 #endif
+#ifdef FIRMWARE_MENU_WITNESS
+    if (Hob != NULL && GET_GUID_HOB_DATA_SIZE(Hob) == sizeof(UINT64)) {
+        PresentBoardMenu(mMenuParent);
+    }
+#endif
 Halt:
     for (;;) {
         __asm__ volatile("wfe");
@@ -83,6 +92,9 @@ EFI_STATUS EFIAPI
 FirmwareBds(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
 {
     (VOID)SystemTable;
+#ifdef FIRMWARE_MENU_WITNESS
+    mMenuParent = ImageHandle;
+#endif
 #ifdef FIRMWARE_H2
     mBoardBdsImage = ImageHandle;
 #endif

@@ -108,6 +108,17 @@ BDS_DRIVERS = (
 BDS_MODULE = "ShennongProbe/FirmwareBds.inf"
 FV_FILESYSTEM = "MdeModulePkg/Universal/FvSimpleFileSystemDxe/FvSimpleFileSystemDxe.inf"
 ENGLISH_COLLATION = "MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf"
+MENU_DRIVERS = (
+    "SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf",
+    ENGLISH_COLLATION,
+    "MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf",
+    "FatPkg/EnhancedFatDxe/Fat.inf",
+)
+MENU_APP_SHA256 = "5ff6b1c093f07ec555d488aded8acd747588399cf68199f9de0a68bf620f03ba"
+MENU_WITNESS_FILES = (
+    ("9b665204-a133-47a2-9396-9e2b370a4e25", "UniXNU.efi", "PE32"),
+    ("fc729c13-8f8b-43d3-a5fc-bc532be2a796", "menu-fat.img", "RAW"),
+)
 DARWINBOOT_SHA256 = "b2ebe9ad966d0dc50b8522d8dfd0926cb6a1a4d4cce50d604b891d62615b37f8"
 # Same pin, with patches/uefi/shennong-h2-transition.patch applied.
 DARWINBOOT_TRANSITION_SHA256 = "4bcd6038eea489a17e268f2043814360d6ad4df4fdf43d86bf0322fdcc9af886"
@@ -162,6 +173,38 @@ def prepare_h2_volume(work, inputs, expected):
     return "".join(sections)
 
 
+def make_menu_fat(destination):
+    env = dict(os.environ, MTOOLSRC="/dev/null", TZ="UTC", SOURCE_DATE_EPOCH="946684800")
+    drive = ["-i", str(destination)]
+    subprocess.run(["mformat", *drive, "-C", "-f", "1440", "-v", "SHENNONG",
+                    "-N", "53484e47", "::"], env=env, check=True)
+    subprocess.run(["mmd", *drive, "::EFI", "::EFI/UniXNU"], env=env, check=True)
+    subprocess.run(["mcopy", *drive, str(PROBE / "menu-witness.toml"),
+                    "::EFI/UniXNU/unixnu.toml"], env=env, check=True)
+
+
+def prepare_menu_volume(work, app):
+    staging = work / "ShennongProbe"
+    staging.mkdir()
+    for name in ("FirmwareBds.c", "FirmwareBds.inf", "FirmwareMenu.c", "H1Sec.c",
+                 "FirmwareCheckpoint.c", "FirmwareCheckpoint.inf"):
+        shutil.copyfile(PROBE / name, staging / name)
+    inf = staging / "FirmwareBds.inf"
+    replace(inf, "  FirmwareBds.c\n", "  FirmwareBds.c\n  FirmwareMenu.c\n")
+    replace(inf, "  HobLib\n", "  HobLib\n  BaseMemoryLib\n")
+    replace(inf, "[Protocols]\n", "[Protocols]\n"
+            "  gEfiFirmwareVolume2ProtocolGuid\n  gEfiLoadedImageProtocolGuid\n"
+            "  gEfiDevicePathProtocolGuid\n")
+
+    sections = []
+    shutil.copyfile(app, staging / "UniXNU.efi")
+    make_menu_fat(staging / "menu-fat.img")
+    for guid, name, kind in MENU_WITNESS_FILES:
+        sections.append(f"  FILE FREEFORM = {guid} {{\n"
+                        f"    SECTION {kind} = ShennongProbe/{name}\n  }}\n")
+    return "".join(sections)
+
+
 def bds_geometry(dtb):
     def cells(node, property_name):
         output = subprocess.check_output(
@@ -209,7 +252,7 @@ def configure_board_gic(work, edk, geometry):
 
 def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
               h2_files=None, heap_size=HEAP_SIZE, darwinboot_sha256=DARWINBOOT_SHA256,
-              fd_size=FD_SIZE, mapped_inputs=False):
+              fd_size=FD_SIZE, mapped_inputs=False, menu_app=None):
     stack_base = FD_BASE + fd_size
     heap_base = stack_base + STACK_SIZE
     board = work / "Platforms/Xiaomi/shennongPkg"
@@ -259,6 +302,10 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
         replace(base, "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|TRUE",
                 "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|FALSE")
     fv_files = ""
+    if menu_app:
+        fv_files = prepare_menu_volume(work, menu_app)
+        fv_components.extend(MENU_DRIVERS)
+        dsc_components.extend(MENU_DRIVERS)
     if h2_files:
         fv_files = prepare_h2_volume(work, h2_files, darwinboot_sha256)
         gop = "SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf"
@@ -276,6 +323,7 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
                    f"  *_CLANGPDB_AARCH64_CC_FLAGS = -DFIRMWARE_IMAGE_BASE={IMAGE_BASE:#x}ULL" +
                    (" -DFIRMWARE_BDS" if geometry else " -DFIRMWARE_UEFI_APP" if uefi_app else "") +
                    (" -DFIRMWARE_H2" if h2_files else "") +
+                   (" -DFIRMWARE_MENU_WITNESS" if menu_app else "") +
                    (" -DFIRMWARE_H2_MAPPED_INPUTS" if mapped_inputs else "") + "\n\n" +
                    "[Components]\n" + "".join(f"  {entry}\n" for entry in dsc_components))
 
@@ -379,6 +427,8 @@ def main():
                          help="boot an embedded UEFI application on the existing framebuffer")
     profile.add_argument("--board-bds", action="store_true",
                         help="build an isolated board BDS checkpoint with RAM-only variables")
+    profile.add_argument("--menu-witness", type=Path, metavar="UNIXNU_EFI",
+                         help="build board BDS with the pinned UniXNU application and read-only RAM menu")
     profile.add_argument("--original-checkpoint", action="store_true",
                         help="reproduce the first board test with its PCD dependency")
     parser.add_argument("--h2-inputs", nargs=3, type=Path, metavar=("DARWINBOOT", "KERNEL", "ADT"),
@@ -398,13 +448,18 @@ def main():
 
     if args.firmware_source and args.unixnu_source is None:
         parser.error("--firmware-source requires --unixnu-source")
-    if (args.board_bds or args.uefi_app) and not args.firmware_source:
+    if (args.board_bds or args.uefi_app or args.menu_witness) and not args.firmware_source:
         parser.error("the selected profile requires --firmware-source")
     if args.h2_inputs and not args.board_bds:
         parser.error("--h2-inputs requires --board-bds")
     if (args.h2_transition_trace or args.h2_sctlr_checkpoint or args.h2_sctlr_roundtrip
             or args.h2_mmu_entry_control or args.h2_native_entry) and not args.h2_inputs:
         parser.error("DarwinBoot trace profiles require --h2-inputs")
+    if args.menu_witness:
+        if hashlib.sha256(args.menu_witness.read_bytes()).hexdigest() != MENU_APP_SHA256:
+            parser.error("--menu-witness requires the reviewed UniXNU.efi input")
+        if any(shutil.which(tool) is None for tool in ("mformat", "mmd", "mcopy")):
+            parser.error("--menu-witness requires mformat, mmd and mcopy")
     darwinboot_sha256 = DARWINBOOT_SHA256
     if args.h2_transition_trace:
         darwinboot_sha256 = DARWINBOOT_TRANSITION_SHA256
@@ -445,16 +500,19 @@ def main():
     if args.h2_native_entry:
         fd_size = H2_NATIVE_FD_SIZE
         heap_size = H2_NATIVE_HEAP_SIZE[args.h2_native_entry]
+    if args.menu_witness:
+        fd_size = H2_NATIVE_FD_SIZE
+        heap_size = H2_NATIVE_HEAP_SIZE["mapped"]
     image_size = FD_OFFSET + fd_size + STACK_SIZE + heap_size
     if IMAGE_BASE + image_size > FDT_WINDOW_BASE or FDT_WINDOW_END - FDT_WINDOW_BASE < 0x200000:
         raise ValueError("firmware Image intersects the FDT window")
-    if args.h2_native_entry:
+    if args.h2_native_entry or args.menu_witness:
         auditor = runpy.run_path(str(ROOT / "scripts/audit-fd-overlap.py"))
         regions, _ = auditor["static_regions"](args.dtb)
         for name, start, end in regions:
             if max(IMAGE_BASE, start) < min(IMAGE_BASE + image_size, end):
                 raise ValueError(f"firmware Image intersects {name}")
-    geometry = bds_geometry(args.dtb) if args.board_bds else None
+    geometry = bds_geometry(args.dtb) if args.board_bds or args.menu_witness else None
     out = args.out.resolve()
     out.mkdir(mode=0o700)
     shim = build_shim(out, image_size)
@@ -492,7 +550,8 @@ def main():
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
     configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
-              heap_size, darwinboot_sha256, fd_size, args.h2_native_entry in H2_NATIVE_MAPPED_PROFILES)
+              heap_size, darwinboot_sha256, fd_size, args.h2_native_entry in H2_NATIVE_MAPPED_PROFILES,
+              args.menu_witness)
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
@@ -516,6 +575,8 @@ def main():
     result = packing["pack"](image, dtb, args.reference_v0.read_bytes())
     (out / "Image").write_bytes(image)
     suffix = "h2" if args.h2_inputs else "bds" if geometry else "app" if args.uefi_app else "h1"
+    if args.menu_witness:
+        suffix = "menu"
     path = out / f"shennong-unixnu-uefi-{suffix}.img"
     path.write_bytes(result)
     print(f"Firmware volume at {FD_BASE:#x}, Image length {len(image)}, v0 length {len(result)}")
