@@ -22,6 +22,8 @@ FD_SIZE = 0x300000
 STACK_SIZE = 0x40000
 HEAP_SIZE = 0x1000000
 H2_HEAP_SIZE = 40 * 1024 * 1024
+H2_NATIVE_FD_SIZE = 8 * 1024 * 1024
+H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024}
 FD_BASE = IMAGE_BASE + FD_OFFSET
 STACK_BASE = FD_BASE + FD_SIZE
 HEAP_BASE = STACK_BASE + STACK_SIZE
@@ -116,6 +118,11 @@ H2_MMU_ENTRY_FIXTURE_SHA256 = ("cfced36fdf5bbeec6e411c3cf2c441f575805eb1e1993ffc
                               "f1bc47056dea5ffa6f5d1df5c276ab1c0addbd12c2a09390df40d9cd7fbe9a33")
 
 
+# Both native profiles halt at the instrumented source XNU entry.
+H2_NATIVE_KERNEL_SHA256 = "d149ec470f596f19b40d6b538f2a0eae34819a6b0fd3dac3c9b3454f263767a9"
+DARWINBOOT_NATIVE_WINDOW_SHA256 = "2d0ea212902fe60d667e007a6025d08f157c3e80155ef422f681e5355295d03a"
+
+
 def prepare_h2_volume(work, inputs, expected):
     driver, kernel, adt = inputs
     if hashlib.sha256(driver.read_bytes()).hexdigest() != expected:
@@ -192,7 +199,9 @@ def configure_board_gic(work, edk, geometry):
 
 
 def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
-              h2_files=None, heap_size=HEAP_SIZE, darwinboot_sha256=DARWINBOOT_SHA256):
+              h2_files=None, heap_size=HEAP_SIZE, darwinboot_sha256=DARWINBOOT_SHA256, fd_size=FD_SIZE):
+    stack_base = FD_BASE + fd_size
+    heap_base = stack_base + STACK_SIZE
     board = work / "Platforms/Xiaomi/shennongPkg"
     dsc = board / "shennong-diagnostic.dsc"
     fdf = board / "shennong-diagnostic.fdf"
@@ -249,7 +258,7 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
     if "PcdCPUCoresStackBase|0xA760D000" not in text:
         raise ValueError("unexpected shennong DSC stack binding")
     dsc.write_text(text.replace("PcdCPUCoresStackBase|0xA760D000",
-                                f"PcdCPUCoresStackBase|{STACK_BASE:#x}") +
+                                f"PcdCPUCoresStackBase|{stack_base:#x}") +
                    "[BuildOptions]\n" +
                    f"  *_CLANGPDB_AARCH64_CC_FLAGS = -DFIRMWARE_IMAGE_BASE={IMAGE_BASE:#x}ULL" +
                    (" -DFIRMWARE_BDS" if geometry else " -DFIRMWARE_UEFI_APP" if uefi_app else "") +
@@ -270,9 +279,9 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
     map_path = board / "Library/MemoryMapLib/MemoryMapLib.c"
     rows = (
         ("ImageHeader", IMAGE_BASE, FD_OFFSET, "AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN"),
-        ("UEFI_FD", FD_BASE, FD_SIZE, "AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK"),
-        ("UEFI_Stack", STACK_BASE, STACK_SIZE, "AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN"),
-        ("DXE_Heap", HEAP_BASE, heap_size, "AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN"),
+        ("UEFI_FD", FD_BASE, fd_size, "AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK"),
+        ("UEFI_Stack", stack_base, STACK_SIZE, "AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN"),
+        ("DXE_Heap", heap_base, heap_size, "AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN"),
         ("FdtWindow", FDT_WINDOW_BASE, FDT_WINDOW_END - FDT_WINDOW_BASE,
          "NoHob, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN"),
         # Verified existing splash reservation. The marker checks the live FDT.
@@ -369,6 +378,8 @@ def main():
                             help="require the pinned DarwinBoot build with a register-only SCTLR check")
     h2_profile.add_argument("--h2-mmu-entry-control", action="store_true",
                             help="require the diagnostic-only DarwinBoot and Mach-O/ADT pair")
+    h2_profile.add_argument("--h2-native-entry", choices=H2_NATIVE_HEAP_SIZE,
+                            help="pack the pinned source XNU checkpoint with the initial or window-diagnostic layout")
     args = parser.parse_args()
 
     if args.firmware_source and args.unixnu_source is None:
@@ -378,7 +389,7 @@ def main():
     if args.h2_inputs and not args.board_bds:
         parser.error("--h2-inputs requires --board-bds")
     if (args.h2_transition_trace or args.h2_sctlr_checkpoint or args.h2_sctlr_roundtrip
-            or args.h2_mmu_entry_control) and not args.h2_inputs:
+            or args.h2_mmu_entry_control or args.h2_native_entry) and not args.h2_inputs:
         parser.error("DarwinBoot trace profiles require --h2-inputs")
     darwinboot_sha256 = DARWINBOOT_SHA256
     if args.h2_transition_trace:
@@ -392,6 +403,12 @@ def main():
         if fixture_digests != H2_MMU_ENTRY_FIXTURE_SHA256:
             parser.error("--h2-mmu-entry-control requires the pinned synthetic Mach-O and ADT")
         darwinboot_sha256 = DARWINBOOT_MMU_ENTRY_SHA256
+    elif args.h2_native_entry:
+        fixture_digests = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in args.h2_inputs[1:])
+        if fixture_digests != (H2_NATIVE_KERNEL_SHA256, H2_MMU_ENTRY_FIXTURE_SHA256[1]):
+            parser.error("--h2-native-entry requires the pinned source XNU checkpoint and ADT")
+        darwinboot_sha256 = (DARWINBOOT_NATIVE_WINDOW_SHA256 if args.h2_native_entry == "window"
+                            else DARWINBOOT_MMU_ENTRY_SHA256)
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:
@@ -400,9 +417,19 @@ def main():
     # allocations. Keep this candidate smaller than the black-screen 48 MiB
     # heap build while retaining room for the pinned loader's allocation.
     heap_size = H2_HEAP_SIZE if args.h2_inputs else HEAP_SIZE
-    image_size = HEAP_BASE + heap_size - IMAGE_BASE
+    fd_size = FD_SIZE
+    if args.h2_native_entry:
+        fd_size = H2_NATIVE_FD_SIZE
+        heap_size = H2_NATIVE_HEAP_SIZE[args.h2_native_entry]
+    image_size = FD_OFFSET + fd_size + STACK_SIZE + heap_size
     if IMAGE_BASE + image_size > FDT_WINDOW_BASE or FDT_WINDOW_END - FDT_WINDOW_BASE < 0x200000:
         raise ValueError("firmware Image intersects the FDT window")
+    if args.h2_native_entry:
+        auditor = runpy.run_path(str(ROOT / "scripts/audit-fd-overlap.py"))
+        regions, _ = auditor["static_regions"](args.dtb)
+        for name, start, end in regions:
+            if max(IMAGE_BASE, start) < min(IMAGE_BASE + image_size, end):
+                raise ValueError(f"firmware Image intersects {name}")
     geometry = bds_geometry(args.dtb) if args.board_bds else None
     out = args.out.resolve()
     out.mkdir(mode=0o700)
@@ -437,11 +464,11 @@ def main():
                    "-b", "RELEASE", "-t", "CLANGPDB", "-n", "4",
                    "--pcd", "gQcomPkgTokenSpaceGuid.PcdBuildXblHobs=FALSE",
                    "-D", "ENABLE_SECUREBOOT=0", "-D", f"FD_BASE={FD_BASE:#x}",
-                   "-D", f"FD_SIZE={FD_SIZE:#x}", "-D", f"FD_BLOCKS={FD_SIZE // 4096:#x}",
+                   "-D", f"FD_SIZE={fd_size:#x}", "-D", f"FD_BLOCKS={fd_size // 4096:#x}",
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
     configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
-              heap_size, darwinboot_sha256)
+              heap_size, darwinboot_sha256, fd_size)
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
@@ -459,7 +486,7 @@ def main():
             raise ValueError(f"unexpected board BDS dependency: {bds_depex.hex()}")
     fd_path = build_dir / "FV/SILICIUM_UEFI.fd"
     fd = fd_path.read_bytes()
-    if len(fd) != FD_SIZE or fd[40:44] != b"_FVH":
+    if len(fd) != fd_size or fd[40:44] != b"_FVH":
         raise ValueError("unexpected firmware volume header or length")
     image = (shim.ljust(FD_OFFSET, b"\0") + fd).ljust(image_size, b"\0")
     result = packing["pack"](image, dtb, args.reference_v0.read_bytes())

@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. Hardware verified SEC, DXE, EFI GOP output, board BDS and DarwinBoot after ExitBootServices. Payload entry remains unverified. Native iPhone iOS 27 userland is the goal."
+summary = "Xiaomi 14 Pro 23116PN5BC. Hardware verified SEC, DXE, EFI GOP output, board BDS and DarwinBoot after ExitBootServices. The synthetic handoff passed. The real ARM64 XNU candidate stopped at the loader memory allocation. Native iPhone iOS 27 userland is the goal."
 
 [[area]]
 id = "configuration"
@@ -120,14 +120,28 @@ result = "2026-11-29. Both QEMU controls used identical inputs and reached the s
 id = "firmware"
 status = "device-verified"
 components = ["DarwinBoot"]
-paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-darwinboot-host.sh", "scripts/build-h1-sec.py", "scripts/test-h1-sec.py", "docs/h1-fastboot.md", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py", "scripts/build-shennong-uefi-h1.py", "patches/uefi/*", "scripts/build-shennong-h2-fixture.py"]
+paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-darwinboot-host.sh", "scripts/build-h1-sec.py", "scripts/test-h1-sec.py", "docs/h1-fastboot.md", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py", "scripts/build-shennong-uefi-h1.py", "patches/uefi/*", "scripts/build-shennong-h2-fixture.py", "scripts/build-shennong-xnu-entry.py"]
 inputs = ["Pinned Mu Basecore, DarwinBoot, and the matched shennong slot-B merged FDT", "Pinned uefi-sheng 874f830a, Mu Basecore cfb93724 and Android 16 slot-B ABL/merged FDT."]
 configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place ARM64 SEC in an Android v0 envelope", "AArch64 RELEASE SEC/DXE volume with Image-backed FD, stack and heap. No storage modules in this candidate.", "H2 embeds pinned DarwinBoot, a synthetic Mach-O and matching ADT in a read-only FV. The tested retry uses an Image-backed 40 MiB DXE heap and RAM variables."]
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Record real device evidence for SEC, DXE, GOP and BDS (H1). Confirm the first post-firmware payload instructions separately, then verify DarwinBoot to real XNU (L6)."]
-limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. XNU entry awaits a separate device run."]
-next_action = ["Establish a bounded load window and a visible entry marker for a real XNU hardware candidate."]
+limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The native entry is pending hardware verification."]
+next_action = ["Test the 118 MiB DXE heap candidate. Observe the native entry markers or capture the aligned fit and AllocatePages diagnostics."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "92f3a847683478b0e626132ffb3872f1fbb7959d"
+command = "Authorized adb reboot bootloader and fastboot boot of the initial native ARM64 candidate. Read the device framebuffer and check stock Android over ADB."
+result = "2026-11-29. Image SHA-256 6741ab309118a48eead12ead621a264b00c94718c9c350273619952a295ec7f5. Fastboot download and Booting OKAY, exit 0. The operator photo showed P 05, EFI_OUT_OF_RESOURCES and NO WINDOW 10000000 HEAD 3240000. DarwinBoot stopped before ExitBootServices and before jumping to XNU. ADB confirmed stock Android up on slot B."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "92f3a847683478b0e626132ffb3872f1fbb7959d"
+command = "Build and decode the native entry candidate with the 118 MiB heap and allocator diagnostics."
+result = "2026-11-29, L3/L4. Image SHA-256 a91ad0f0c67d7117f6badf730f0bb832c3e6792c3dd7633e9ec66b71d62119b4. Recovered the pinned Mach-O and ADT from the nested firmware volume. Image projection avoided 41 explicit reserved ranges. Device retry and runtime ownership are pending."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -532,7 +546,7 @@ procedure = ["Build generic EFI, inspect hashes; run XNU preflight separately"]
 findings = ["Six AArch64 EFI outputs; XNU archive input preflight passed but compilation stopped at missing toolchain", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT.", "The fourth H2 candidate changes only the pinned DarwinBoot entry in the nested FV.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 for the standalone board firmware container. Payload assembly with DarwinBoot and iPhone kernel/userland remains unverified."]
-next_action = ["Measure the real XNU load geometry before building the board candidate."]
+next_action = ["Retest the 118 MiB DXE heap candidate and record the native entry or the allocator diagnostics."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
@@ -579,7 +593,7 @@ procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/h
 findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open.", "Fourth H2 run shows yellow within green. The USB window and the later successful stock Android recovery are separate observations.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
-next_action = ["Capture a marker from the real XNU entry and independently check stock recovery."]
+next_action = ["Retest the 118 MiB DXE heap candidate and record the native entry or the allocator diagnostics."]
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"

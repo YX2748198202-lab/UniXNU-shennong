@@ -2,7 +2,7 @@
 
 Xiaomi 14 Pro（23116PN5BC / shennong，SM8650）设备移植。目标是在实机运行 iPhone iOS 27 arm64e 原生用户态。默认主机基线为 iPadOS 17.7.11 21H461，iPhone 27.0.1 24A446 为独立候选。
 
-截至 2026-11-29，小米 14 Pro 已通过 **H1/L5** 真机验收，覆盖 SEC → DXE、EFI 应用的 GOP 输出和板级 BDS。第七版通过 **H2/L6 的合成载荷交接子项**。实机照片确认 DarwinBoot 进入 EL1 合成 Mach-O、切换代码同址映射、关闭 MMU 后继续执行并通过夹具的 boot_args 检查。真实 XNU 入口是下一验收点。
+截至 2026-11-29，小米 14 Pro 已通过 **H1/L5** 真机验收，覆盖 SEC → DXE、EFI 应用的 GOP 输出和板级 BDS。第七版通过 **H2/L6 的合成载荷交接子项**。实机照片确认 DarwinBoot 进入 EL1 合成 Mach-O、切换代码同址映射、关闭 MMU 后继续执行并通过夹具的 boot_args 检查。真实 ARM64 XNU 首测在 DarwinBoot 的连续内存分配失败处停止。118 MiB 堆候选已构建，真实 XNU 入口待复验。
 
 - [子系统状态与 Host/Device 证据](porting.toml)
 - [工程进度、发布与接手入口](docs/engineering-state.md)

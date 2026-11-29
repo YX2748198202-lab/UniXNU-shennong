@@ -1,0 +1,43 @@
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -610,6 +610,8 @@
+   UINT64                Usable;
+   UINT64                SkipUsable;
+   UINT64                SkipAddress;
++  UINTN                 Attempts = 0;
++  EFI_STATUS            LastAllocation = EFI_NOT_STARTED;
+   CHAR16                Line[96];
+
+   *Address = 0;
+@@ -625,12 +627,31 @@
+     if (Candidate == 0) { Status = EFI_OUT_OF_RESOURCES; break; }
+     SkipUsable = Usable;
+     SkipAddress = Candidate;
++    ++Attempts;
+     Status = gBS->AllocatePages (AllocateAddress, EfiLoaderCode, EFI_SIZE_TO_PAGES (HeadSize), &Candidate);
++    LastAllocation = Status;
+     if (!EFI_ERROR (Status)) { *Address = Candidate; break; }
+   }
+   if (EFI_ERROR (Status)) {
++    UINT64 Best = 0, BestAddress = 0;
++    UINT64 Start, End, RunEnd, Aligned;
++    UINT64 KernelOffset = Kernel->Base & (BLOCK_SIZE - 1);
++    UINTN Index;
++
++    for (Index = 0; Index + Stride <= Size; Index += Stride) {
++      if (!DarwinDescriptorRange ((EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Index), TRUE, &Start, &End) ||
++          (Start > MAX_UINT64 - 2 * BLOCK_SIZE)) { continue; }
++      Aligned = ALIGN_VALUE (Start, BLOCK_SIZE) + KernelOffset;
++      if (Aligned >= End) { continue; }
++      RunEnd = DarwinRunEnd (Map, Size, Stride, TRUE, Aligned, MAX_UINT64);
++      if (RunEnd - Aligned > Best) { Best = RunEnd - Aligned; BestAddress = Aligned; }
++    }
+     UnicodeSPrint (Line, sizeof (Line), L"NO WINDOW %lx HEAD %lx", WindowSize, HeadSize);
+     DiagDraw (Line, 0);
++    UnicodeSPrint (Line, sizeof (Line), L"FIT %lx AT %lx", Best, BestAddress);
++    DiagDraw (Line, 1);
++    UnicodeSPrint (Line, sizeof (Line), L"TRY %u LAST %lx", Attempts, (UINT64)LastAllocation);
++    DiagDraw (Line, 2);
+   }
+   FreePool (Map);
+   return Status;
