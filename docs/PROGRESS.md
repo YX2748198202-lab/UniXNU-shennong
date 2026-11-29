@@ -2,8 +2,11 @@
 
 ## 当前接力点（2026-11-30）
 
+- **XNU 早期时钟通过真机验收（2026-11-30 00:26，中国时间，H3/L7）。** 照片显示蓝带下方青带及 `F0124F800`、`A0000000081000000`。原始 timebase 回调、时钟比例与除数读回和一秒计数值的双向换算通过。00:29 只读 ADB 确认恢复原厂 Android。[实机证据](engineering-state.md#h3-早期时钟实机验收2026-11-30)
+- **下一项。** 继续执行原始 `kernel_startup_bootstrap`，核验启动条目初始化达到 `STARTUP_SUB_LOCKS`，然后验证定时器调用队列。SMP、定时器中断及完整 L7 待验证。
+- **启动核数据节点已交付。** PR #10 合入 GitHub `main`，远端 SHA 为 `5df8b2ab43d851feffb385a9abcb685f0304811e`，七个交付文件以及 Porting Record、Ubuntu 和 macOS CI 均已核验。
+
 - **启动核数据与当前线程通过真机验收（2026-11-30 00:20，中国时间，H3/L7）。** 蓝带下方出现黄带并显示 F/A。原始 `arm_init` 写入的 `BootCpuData`、`CpuDataEntries`、启动线程和 `TPIDR_EL1` 读回一致。00:22 只读 ADB 确认恢复原厂 Android。[实机证据](engineering-state.md#h3-启动核数据与当前线程实机验收2026-11-30)
-- **下一项。** 在原始 `rtclock_early_init` 路径以实测 `CNTFRQ_EL0` 驱动时间基回调，验证计数器与纳秒换算。SMP、定时器中断及完整 L7 待验证。
 - **拓扑节点已交付。** PR #9 合入 GitHub `main`，远端 SHA 为 `45ceb60f4f347cbdf25e42bf4e272e9970e207d1`，7 个交付文件及 Ubuntu/macOS 和 Porting Record CI 均通过核验。
 
 - **XNU 单启动核拓扑通过真机验收（2026-11-30 00:14，中国时间，H3/L7）。** 蓝带下方出现紫带并显示 F/A。原始拓扑解析返回 1 核和 1 簇，启动核编号与 MPIDR 查找均为 0。00:16 只读 ADB 确认已恢复原厂 Android。[实机证据](engineering-state.md#h3-单启动核拓扑实机验收2026-11-30)
