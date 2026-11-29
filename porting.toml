@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. SEC, DXE, GOP and board BDS ran on hardware. A diagnostic FV booted source-built ARM64 XNU through DarwinBoot and passed original VBAR setup, boot_args checks, both stack-pointer readbacks, initial table descriptor readbacks, original MMU enable, high virtual address execution, the native _arm_init prologue, early Platform Expert with a bounded diagnostic ADT, bounded native WFE timer setup, native boot-core topology parsing, native boot CPU data and current-thread setup, native early rtclock conversion, and native startup locks and the long-term timer queue. The UniXNU Boot Manager displayed the single diagnostic action from a read-only RAM FAT on hardware. Menu input, normal Payload, full kernel initialization, storage and native iPhone iOS 27 userland remain pending."
+summary = "Xiaomi 14 Pro 23116PN5BC. SEC, DXE, GOP and board BDS ran on hardware. A diagnostic FV booted source-built ARM64 XNU through DarwinBoot and passed original VBAR setup, boot_args checks, both stack-pointer readbacks, initial table descriptor readbacks, original MMU enable, high virtual address execution, the native _arm_init prologue, early Platform Expert with a bounded diagnostic ADT, bounded native WFE timer setup, native boot-core topology parsing, native boot CPU data and current-thread setup, native early rtclock conversion, native startup locks and the long-term timer queue, and native boot CPU and processor-set initialization. The UniXNU Boot Manager displayed the single diagnostic action from a read-only RAM FAT on hardware. Menu input, normal Payload, full kernel initialization, storage and native iPhone iOS 27 userland remain pending."
 
 [[area]]
 id = "configuration"
@@ -126,8 +126,15 @@ configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place AR
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Verify diagnostic SEC, DXE, GOP, board BDS and DarwinBoot-to-XNU on the target. Separately verify the normal UniXNU menu, expected boot entries, visible volumes and full Payload handoff."]
-limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup, single-core CPU topology parsing, boot CPU data publication, current-thread setup and early rtclock conversion passed on the boot core. The native startup table reached STARTUP_SUB_LOCKS and the long-term timer queue readbacks passed. Timer IRQ delivery, SMP and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
-next_action = ["Verify native cpu_init and processor_bootstrap on the boot core. Extend the separately verified menu to input and normal entries."]
+limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup, single-core CPU topology parsing, boot CPU data publication, current-thread setup and early rtclock conversion passed on the boot core. The native startup table reached STARTUP_SUB_LOCKS and the long-term timer queue readbacks passed. The boot CPU running flag, local timer deadline, processor publication and processor-set linkage passed. Timer IRQ delivery, SMP and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
+next_action = ["Validate the owned RAM span and advance native arm_vm_init. Extend the separately verified menu to input and normal entries."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "c0f63ce0455d8b6aa60ad43e2e750176a4c27ea5"
+command = "Authorized adb reboot bootloader and fastboot boot of mapped-processor-init. Observe the stripe below blue."
+result = "2026-11-30 00:52 China time, H3/L7 checkpoint. SHA-256 df9950ecdae071d27ca895c2c08659452565bcb13ad1691f61664166c5537d97. Fastboot download and Booting OKAY, exit 0. Operator saw purple below blue after cpu_init and processor_bootstrap. Read-only ADB verified stock Android at 00:54."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -468,7 +475,14 @@ procedure = ["Compile the DTS and test ADT affinity, PSCI, register pairs and re
 findings = ["GIC location and stride agree across sources; the fourth timer PPI differs between source trees", "XNU EL1 measured a 19.2 MHz counter and verified native WFE setup on the boot core"]
 completion = ["Measure timer frequency and IRQs at UEFI handoff; prove PSCI and GIC operation"]
 limits = ["Android CPU capability and source constants do not establish firmware or XNU behavior"]
-next_action = ["Verify native boot CPU and processor initialization. Measure timer IRQ delivery and PSCI separately."]
+next_action = ["Verify memory initialization next. Measure timer IRQ delivery and PSCI separately."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "c0f63ce0455d8b6aa60ad43e2e750176a4c27ea5"
+command = "Read back boot CPU running state, timer deadline, native processor array and processor-set linkage."
+result = "2026-11-30. The native boot-core state, local timer deadline, processor_array[0] and pset0 linkage matched after the original calls. Secondary cores, dispatch and timer IRQ delivery remain pending."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -708,6 +722,13 @@ findings = ["The 5,627,904-byte mapped-bootstrap-mmu Android v0 image retained t
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 covers the diagnostic container and mapped Mach-O/ADT readback. Normal Payload, board release inputs and redistributable deliverables remain unqualified."]
 next_action = ["Qualify board release inputs in an operator-controlled checkout and validate the menu and normal Payload volume."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "c0f63ce0455d8b6aa60ad43e2e750176a4c27ea5"
+command = "Build with --processor-init STOCK_FDT and mapped-processor-init. Reproduce the Mach-O and ADT and read back both FVs."
+result = "2026-11-30 L3/L4. SHA-256 df9950ecdae071d27ca895c2c08659452565bcb13ad1691f61664166c5537d97, 5627904 bytes. Only the Mach-O in the inner FV changed. The ADT and Mach-O reproduce byte for byte, and the startup-init control is unchanged."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
