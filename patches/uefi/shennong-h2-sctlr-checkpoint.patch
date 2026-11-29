@@ -1,0 +1,16 @@
+--- a/DarwinBootPkg/Driver/Entry.S
++++ b/DarwinBootPkg/Driver/Entry.S
+@@ -95,9 +95,11 @@
+   bic x4, x4, #0x1000
+   msr sctlr_el1, x4
+   isb
++  // Rows 100-149: orange after SCTLR synchronization, before TLBI.
++  ShennongHandoffStripe 2250, 0x8000, 0xffff
+   tlbi vmalle1
+   dsb sy
+   isb
+-  // Rows 100–149: blue after the SCTLR/TLBI sequence and before the branch.
+-  ShennongHandoffStripe 2250, 0x00ff, 0xff00
++  // Rows 150–199: blue after the SCTLR/TLBI sequence and before the branch.
++  ShennongHandoffStripe 3375, 0x00ff, 0xff00
+   br x1

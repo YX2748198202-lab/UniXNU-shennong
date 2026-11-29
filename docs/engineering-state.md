@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-11-29）
 
+- **H2 第五版真机（2026-11-29，6fa1c34 加候选源码）。** 用户再次看到绿带和黄带。橙带和蓝带未观察到，仍无法区分 MMU 关闭后的执行与显示故障。只读 ADB 核实恢复原厂 Android、槽 B、boot_completed=1。H2/L6 待验收。[实机命令与结果](#h2-第五版实机2026-11-29)
+- **下一项。** 在同一 DarwinEnter 内加入不访问内存的 SCTLR 关闭与恢复序列，恢复原 SCTLR 后才画检查点，用实机结果区分 CPU 执行与关 MMU 后的显示可见性。
+- **H2 第五版主机验收（L3/L4，2026-11-29，6fa1c34 加候选源码）。** Android v0 镜像为 1,413,120 字节，SHA-256 9ee7706d516a48596b02eb8a58660a62b9ca4258c387e7842958ce6600d8c6db。解压后 ARM64 Image 仍为 45,416,448 字节，BootShim 与 FDT 逐字节不变。最终镜像解出两层固件卷，内层 23 个条目仅 DarwinBoot 不同。橙带在 SCTLR_EL1 写入及 ISB 后、TLBI VMALLE1 前。蓝带在 TLBI 和屏障后。到达橙带可确认切换后继续执行，未观察到橙带时还需区分执行中断与显示写入失败。候选已真机临时启动。
+- 第四版证据已同步至 GitHub 功能分支 codex/shennong-h2-sctlr。远端核验 SHA 6fa1c34769c4bca665a47f460a7054b4bdff2587。主机 27 项单测和 14 个 Porting Record 领域通过。默认分支 main 核验为 c5a8916b8039d25e31c0c04979e2be5d09cf41af。
 - **H2 第四版实机。** 绿带中间出现黄带，最后确认的位置在写入 `SCTLR_EL1` 前。已核验恢复原厂 Android。下轮区分 MMU 切换与 TLB 操作。[命令、摘要与结果](#h2-第四版实机2026-11-29)
 - **P0 / H1 已验收，L5 通过至 DXE 驱动分派。** 最小 SEC 标记和 E/I/D/N 测量均在真机通过。板级候选首版为两条白带，修正版为三条。只读 ADB 确认恢复原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 B、boot_completed=1。
 - **本轮构建与修复。** 首版 DXE 标记驱动的 DEPEX 依赖镜像未提供的 PCD 协议。修正版仅调整该驱动的 PcdLib。已从固定源码复现首版原始摘要，两个修正构建逐字节一致。合成 FDT 的 QEMU EL1 A/B 分别回读两条、三条白带，防护区完整。[候选摘要与复现](h1-fastboot.md)
@@ -26,6 +30,19 @@
 - **实机。** 经授权执行 `adb reboot bootloader`，退出 0。只读确认 Bootloader Fastboot、shennong、解锁、槽 B 可启动且标记成功、重试计数 6。执行 `fastboot boot shennong-unixnu-uefi-h2.img`，下载及启动均返回 `OKAY`，退出 0，总计 0.122 秒。用户目视报告「绿带中间显示了黄带」。蓝、青、品红未获确认。最后确认的位置在 SCTLR 写入前，具体中断指令、载荷入口和复位原因均待确认，H2/L6 尚未验收。
 - **恢复。** 60 秒 USB 观察期间只出现一次身份未知的短暂 Fastboot 枚举。随后独立只读 ADB 核对 shennong / 23116PN5BC、Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b` 及 `sys.boot_completed=1`，Fastboot 枚举 0 台。重启原因属性为 `bootloader`。仓库外证据 `h2-entry.aotc_75x/hardware-transition-20261129-160229-CST.log`、`transition-readback.txt`、`transition-darwin-enter.dis`。
 
+
+
+### H2 第五版构建（2026-11-29）
+
+- 第四版使用的 Silicium MemoryInitPei.c:139–142 将启用区域的 VirtualBase 和 PhysicalBase 设为同一个描述符地址。生成工作区的 shennongPkg/Library/MemoryMapLib/MemoryMapLib.c:4–9 保留 Image 内堆及 Display_Reserved 映射。这是初始化映射的源码依据。DarwinEnter 切换瞬间的实际页表内容和 MMU 关闭后的显示可见性仍未知。
+- 在固定 UniXNU 的 drivers/DarwinBoot（5243c68e）上依次应用 [第四版补丁](../patches/uefi/shennong-h2-transition.patch) 与 [第五版补丁](../patches/uefi/shennong-h2-sctlr-checkpoint.patch)。构建沿用 AARCH64 RELEASE CLANGPDB 和 Mu Basecore 的固定输入。板级构建使用原板级和参考 FDT 参数及 --board-bds --h2-inputs DARWINBOOT KERNEL ADT --h2-sctlr-checkpoint，可用第四版 Android v0 镜像提供头部模板。仓库外 post-sctlr-dm1qdhij/readback.txt 与 darwin-enter.dis 保存本次回读。
+
+
+### H2 第五版实机（2026-11-29）
+
+- 16:16（上海时间），基线 6fa1c34769c4bca665a47f460a7054b4bdff2587 加本节构建源码。经授权执行 adb reboot bootloader，退出 0。主机的 UNC 脚本执行受 PowerShell 签名策略限制，改在 Windows 本地运行。首次 Fastboot 文本解析把换行当作普通字符串，身份校验退出 1，未发送镜像。修正解析后从同一 Bootloader 会话继续。
+- 只读核对 shennong、Bootloader Fastboot、已解锁、槽 B 可启动且标记成功、重试计数 6。fastboot boot 下载和 boot 均返回 OKAY，退出 0，耗时 0.137 秒。用户观察到「绿带中有黄带」。橙带、蓝带、青带和品红带未观察到。最后确认的位置仍在写入 SCTLR_EL1 前，本次未证明该写入失败，也未证实载荷入口。
+- 约 64 秒后 ADB 和 Fastboot 均无枚举，约 82 秒后 ADB 重新枚举。随后只读核实 shennong / 23116PN5BC、原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 _b 和 sys.boot_completed=1。ro.boot.bootreason 为 bootloader。具体复位原因 UNKNOWN。两段原始日志保存在仓库外 post-sctlr-dm1qdhij/hardware-sctlr-20261129T081613150Z.log 与 hardware-sctlr-20261129T081642424Z.log。
 
 ## 已归档的供体和验证记录
 

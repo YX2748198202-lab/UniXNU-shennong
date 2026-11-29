@@ -106,11 +106,12 @@ ENGLISH_COLLATION = "MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/Eng
 DARWINBOOT_SHA256 = "b2ebe9ad966d0dc50b8522d8dfd0926cb6a1a4d4cce50d604b891d62615b37f8"
 # Same pin, with patches/uefi/shennong-h2-transition.patch applied.
 DARWINBOOT_TRANSITION_SHA256 = "4bcd6038eea489a17e268f2043814360d6ad4df4fdf43d86bf0322fdcc9af886"
+# Same pin, with the transition patch and patches/uefi/shennong-h2-sctlr-checkpoint.patch applied.
+DARWINBOOT_SCTLR_CHECKPOINT_SHA256 = "fc69de74527f46c1c5e0cac83b8acb545ef6aa2e5552f366ff3312516b621cac"
 
 
-def prepare_h2_volume(work, inputs, transition_trace):
+def prepare_h2_volume(work, inputs, expected):
     driver, kernel, adt = inputs
-    expected = DARWINBOOT_TRANSITION_SHA256 if transition_trace else DARWINBOOT_SHA256
     if hashlib.sha256(driver.read_bytes()).hexdigest() != expected:
         raise ValueError("DarwinBoot binary does not match the pinned AArch64 RELEASE build")
     staging = work / "ShennongProbe"
@@ -185,7 +186,7 @@ def configure_board_gic(work, edk, geometry):
 
 
 def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
-              h2_files=None, heap_size=HEAP_SIZE, h2_transition_trace=False):
+              h2_files=None, heap_size=HEAP_SIZE, darwinboot_sha256=DARWINBOOT_SHA256):
     board = work / "Platforms/Xiaomi/shennongPkg"
     dsc = board / "shennong-diagnostic.dsc"
     fdf = board / "shennong-diagnostic.fdf"
@@ -234,7 +235,7 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
                 "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|FALSE")
     fv_files = ""
     if h2_files:
-        fv_files = prepare_h2_volume(work, h2_files, h2_transition_trace)
+        fv_files = prepare_h2_volume(work, h2_files, darwinboot_sha256)
         gop = "SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf"
         fv_components += [gop, ENGLISH_COLLATION, FV_FILESYSTEM]
         dsc_components += [gop + checkpoint_component[len(checkpoint):], ENGLISH_COLLATION, FV_FILESYSTEM]
@@ -353,8 +354,11 @@ def main():
                         help="reproduce the first board test with its PCD dependency")
     parser.add_argument("--h2-inputs", nargs=3, type=Path, metavar=("DARWINBOOT", "KERNEL", "ADT"),
                         help="add the pinned DarwinBoot, Mach-O and ADT to a board BDS build")
-    parser.add_argument("--h2-transition-trace", action="store_true",
-                        help="require the pinned shennong DarwinBoot transition-trace build")
+    h2_profile = parser.add_mutually_exclusive_group()
+    h2_profile.add_argument("--h2-transition-trace", action="store_true",
+                            help="require the pinned shennong DarwinBoot transition-trace build")
+    h2_profile.add_argument("--h2-sctlr-checkpoint", action="store_true",
+                            help="require the pinned DarwinBoot build with a pre-TLBI stripe")
     args = parser.parse_args()
 
     if args.firmware_source and args.unixnu_source is None:
@@ -363,8 +367,13 @@ def main():
         parser.error("the selected profile requires --firmware-source")
     if args.h2_inputs and not args.board_bds:
         parser.error("--h2-inputs requires --board-bds")
-    if args.h2_transition_trace and not args.h2_inputs:
-        parser.error("--h2-transition-trace requires --h2-inputs")
+    if (args.h2_transition_trace or args.h2_sctlr_checkpoint) and not args.h2_inputs:
+        parser.error("DarwinBoot trace profiles require --h2-inputs")
+    darwinboot_sha256 = DARWINBOOT_SHA256
+    if args.h2_transition_trace:
+        darwinboot_sha256 = DARWINBOOT_TRANSITION_SHA256
+    elif args.h2_sctlr_checkpoint:
+        darwinboot_sha256 = DARWINBOOT_SCTLR_CHECKPOINT_SHA256
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:
@@ -414,7 +423,7 @@ def main():
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
     configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
-              heap_size, args.h2_transition_trace)
+              heap_size, darwinboot_sha256)
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
