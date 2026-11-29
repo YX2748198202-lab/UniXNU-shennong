@@ -32,10 +32,13 @@ modes.add_argument("--boot-cpu-data", type=Path, metavar="STOCK_FDT",
                    help="verify native boot CPU data and current-thread setup")
 modes.add_argument("--early-rtclock", type=Path, metavar="STOCK_FDT",
                    help="verify native early rtclock initialization and time conversion")
+modes.add_argument("--startup-init", type=Path, metavar="STOCK_FDT",
+                   help="verify native startup entries through locks and the long-term timer queue")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock
-check_boot_cpu_data = args.boot_cpu_data is not None or args.early_rtclock is not None
+stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock or args.startup_init
+check_rtclock = args.early_rtclock is not None or args.startup_init is not None
+check_boot_cpu_data = args.boot_cpu_data is not None or check_rtclock
 check_timer = args.boot_timer or stock_cpu_fdt is not None
 check_platform_expert = args.platform_expert or check_timer
 check_arm_init = args.arm_init or check_platform_expert
@@ -244,7 +247,7 @@ if check_boot_cpu_data:
         0x97ffe220, 0xaa0003f4, 0xa91ccc1f, 0x97e8e775, 0xb901da9f)
 
 rtclock_return_hook = 0xfffffff0079e096c
-if args.early_rtclock is not None:
+if check_rtclock:
     assert struct.unpack_from('<3I', binary, mapped(cpu_bootstrap_call)) == (
         0x97e8ab4f, 0x97e90607, 0xb0ffb4e0)
     assert le_u32(binary, mapped(0xfffffff00740b6a0)) == 0xd65f03c0
@@ -253,6 +256,35 @@ if args.early_rtclock is not None:
     # rtclock.c:136-141 and the locked callback's stores define this layout.
     assert struct.unpack_from('<2I', binary, mapped(0xfffffff007422264)) == (
         0x29002568, 0xd65f03c0)
+
+timer_return_hook = 0xfffffff0079e0980
+if args.startup_init is not None:
+    assert struct.unpack_from('<6I', binary, mapped(rtclock_return_hook)) == (
+        0xb0ffb4e0, 0x91147000, 0x97f429e0, 0x97ffe10e, 0x97e42d0d, 0x97e8acab)
+    startup_symbols = {
+        "startup_phase": (0xfffffff007169280, "s _startup_phase"),
+        "startup_entry_cur": (0xfffffff007b259e8, "s _startup_entry_cur"),
+        "longterm": (0xfffffff0079fa828, "D _timer_longterm"),
+        "longterm_queue": (0xfffffff007af08d0, "b _timer_longterm_queue"),
+        "scan_limit_us": (0xfffffff0079fa808, "D _timer_scan_limit_us"),
+        "scan_interval_us": (0xfffffff0079fa810, "D _timer_scan_interval_us"),
+        "scan_limit_abs": (0xfffffff007af08e0, "b _timer_scan_limit_abs"),
+        "scan_interval_abs": (0xfffffff007af08e8, "b _timer_scan_interval_abs"),
+    }
+    for address, name in startup_symbols.values():
+        assert f"{address:016x} {name}\n" in symtab
+    first_entry = 0xfffffff007b0c000
+    end_entries = 0xfffffff007b23790
+    for segment_vm, _, file_start, file_length in segments.values():
+        if segment_vm <= first_entry < end_entries <= segment_vm + file_length:
+            start = file_start + first_entry - segment_vm
+            end = start + end_entries - first_entry
+            entries = list(struct.iter_unpack("<IIQQ", binary[start:end]))
+            first_unrun = first_entry + sum(subsystem <= 3 for subsystem, *_ in entries) * 24
+            assert first_entry < first_unrun < end_entries
+            break
+    else:
+        parser.error("locked XNU startup entry table missing")
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -981,13 +1013,77 @@ rtclock_return_witness:
     cmp x9, x27
     b.ne rtclock_convert_failed
     add sp, sp, #16
+#ifdef SHENNONG_STARTUP_INIT
+    // Replay the displaced ADRP before resuming the original debug and
+    // startup calls. Both timebase and native conversion remain available.
+    ldr x0, =xnu_startup_message_page
+    b xnu_startup_resume
+#else
     str xzr, [x25]
     b rtclock_passed
+#endif
 rtclock_convert_failed:
     add sp, sp, #16
     str xzr, [x25]
     b arm_init_failed
 rtclock_passed:
+#ifdef SHENNONG_STARTUP_INIT
+.global timer_return_witness
+timer_return_witness:
+    // The original startup walker must reach LOCKS and leave its cursor at
+    // the first sorted entry beyond that phase.
+    ldr x8, =xnu_startup_phase
+    ldr w9, [x8]
+    cmp w9, #3
+    b.ne arm_init_failed
+    ldr x8, =xnu_startup_entry_cur
+    ldr x9, [x8]
+    ldr x10, =xnu_first_unrun
+    cmp x9, x10
+    b.ne arm_init_failed
+    ldr w9, [x9]
+    cmp w9, #3
+    b.ls arm_init_failed
+
+    // The original timer call setup publishes the empty long-term queue
+    // and converts both scan parameters with the measured timebase.
+    ldr x8, =xnu_longterm
+    ldr x9, =xnu_longterm_queue
+    ldr x9, [x9]
+    cmp x8, x9
+    b.ne arm_init_failed
+    ldp x9, x10, [x8]
+    cmp x8, x9
+    b.ne arm_init_failed
+    cmp x8, x10
+    b.ne arm_init_failed
+    ldr x8, =xnu_scan_limit_us
+    ldr x9, =xnu_scan_limit_abs
+    bl startup_verify_scan
+    cbz w0, arm_init_failed
+    ldr x8, =xnu_scan_interval_us
+    ldr x9, =xnu_scan_interval_abs
+    bl startup_verify_scan
+    cbz w0, arm_init_failed
+    str xzr, [x25]
+    b startup_passed
+
+startup_verify_scan:
+    ldr x8, [x8]
+    ldr x9, [x9]
+    cbz x8, startup_scan_bad
+    cbz x9, startup_scan_bad
+    mul x8, x8, x27
+    ldr w10, =1000000
+    udiv x8, x8, x10
+    cmp x8, x9
+    cset w0, eq
+    ret
+startup_scan_bad:
+    mov w0, #0
+    ret
+startup_passed:
+#endif
 #endif
 #endif
     mov x16, #1
@@ -1009,7 +1105,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_EARLY_RTCLOCK)
+#if defined(SHENNONG_STARTUP_INIT)
+    mov w15, #0x8000
+    movk w15, #0xffff, lsl #16
+#elif defined(SHENNONG_EARLY_RTCLOCK)
     mov w15, #0xffff
     movk w15, #0xff00, lsl #16
 #elif defined(SHENNONG_BOOT_CPU_DATA)
@@ -1033,7 +1132,7 @@ mmu_identity_return:
     movk w15, #0xff00, lsl #16
 #endif
     bl draw_mmu_result
-#ifdef SHENNONG_BOOT_TIMER
+#if defined(SHENNONG_BOOT_TIMER) && !defined(SHENNONG_STARTUP_INIT)
     // Print F (CNTFRQ_EL0) and A (raw MPIDR_EL1) after the success band.
     mov x0, x27
     mov w1, #8
@@ -1064,7 +1163,7 @@ draw_mmu_result:
     b.ne 5b
     dsb sy
     ret
-#ifdef SHENNONG_BOOT_TIMER
+#if defined(SHENNONG_BOOT_TIMER) && !defined(SHENNONG_STARTUP_INIT)
 draw_timer_hex:
     // x0=value, w1=digits, w2=label glyph, w3=first row.
     mov x4, #5760
@@ -1191,7 +1290,7 @@ if check_boot_cpu_data:
         '--defsym=xnu_cpu_data_entries=0xfffffff007a8b068',
         f'--defsym=xnu_bootstrap_thread={bootstrap_thread:#x}',
     ])
-if args.early_rtclock is not None:
+if check_rtclock:
     cc.append('-DSHENNONG_EARLY_RTCLOCK')
     linked_symbols.extend([
         '--defsym=xnu_cpu_bootstrap=0xfffffff00740b6a0',
@@ -1199,6 +1298,15 @@ if args.early_rtclock is not None:
         '--defsym=xnu_rtclock_values=0xfffffff0079fd6b0',
         '--defsym=xnu_abs_to_ns=0xfffffff0074228fc',
         '--defsym=xnu_ns_to_abs=0xfffffff007422938',
+    ])
+if args.startup_init is not None:
+    cc.append('-DSHENNONG_STARTUP_INIT')
+    linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
+                          for key, (address, _) in startup_symbols.items())
+    linked_symbols.extend([
+        '--defsym=xnu_startup_message_page=0xfffffff00707d000',
+        f'--defsym=xnu_startup_resume={rtclock_return_hook + 4:#x}',
+        f'--defsym=xnu_first_unrun={first_unrun:#x}',
     ])
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
@@ -1236,8 +1344,10 @@ if check_mmu:
     if check_boot_cpu_data:
         hooks += [(topology_call, 'topology_call_witness'),
                   (cpu_bootstrap_call, 'boot_cpu_data_witness')]
-    if args.early_rtclock is not None:
+    if check_rtclock:
         hooks.append((rtclock_return_hook, 'rtclock_return_witness'))
+    if args.startup_init is not None:
+        hooks.append((timer_return_hook, 'timer_return_witness'))
     for at, label in hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                       if line.endswith(f' T {label}'))
@@ -1267,6 +1377,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native startup locks and timer call queue, before cpu_init'
+                         if args.startup_init is not None else
                          'after native rtclock and one-second conversion roundtrip'
                          if args.early_rtclock is not None else
                          'after native current-thread setup, before cpu_bootstrap'

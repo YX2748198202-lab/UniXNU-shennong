@@ -2,8 +2,11 @@
 
 ## 当前接力点（2026-11-30）
 
+- **启动锁与长期定时器队列通过真机验收（2026-11-30 00:40，中国时间，H3/L7）。** 操作者看到蓝带下方橙带。启动表达到 `STARTUP_SUB_LOCKS`，游标和空队列读回一致，两项扫描参数换算通过。停点在 `cpu_init` 前。00:44 已核验恢复原厂 Android。[实机证据](engineering-state.md#h3-启动锁与定时器队列实机验收2026-11-30)
+- **下一项。** 验证原始 `cpu_init` 和 `processor_bootstrap` 的启动核状态。SMP、定时器中断和完整 L7 待验证。
+- **早期时钟已交付。** PR #11 合入 GitHub `main`，远端 SHA 为 `fd63ea65917fd22a0c7d9ae5a021b57e848c4e41`。七个交付文件、Porting Record 及 Ubuntu/macOS CI 均已核验。
+
 - **XNU 早期时钟通过真机验收（2026-11-30 00:26，中国时间，H3/L7）。** 照片显示蓝带下方青带及 `F0124F800`、`A0000000081000000`。原始 timebase 回调、时钟比例与除数读回和一秒计数值的双向换算通过。00:29 只读 ADB 确认恢复原厂 Android。[实机证据](engineering-state.md#h3-早期时钟实机验收2026-11-30)
-- **下一项。** 继续执行原始 `kernel_startup_bootstrap`，核验启动条目初始化达到 `STARTUP_SUB_LOCKS`，然后验证定时器调用队列。SMP、定时器中断及完整 L7 待验证。
 - **启动核数据节点已交付。** PR #10 合入 GitHub `main`，远端 SHA 为 `5df8b2ab43d851feffb385a9abcb685f0304811e`，七个交付文件以及 Porting Record、Ubuntu 和 macOS CI 均已核验。
 
 - **启动核数据与当前线程通过真机验收（2026-11-30 00:20，中国时间，H3/L7）。** 蓝带下方出现黄带并显示 F/A。原始 `arm_init` 写入的 `BootCpuData`、`CpuDataEntries`、启动线程和 `TPIDR_EL1` 读回一致。00:22 只读 ADB 确认恢复原厂 Android。[实机证据](engineering-state.md#h3-启动核数据与当前线程实机验收2026-11-30)
