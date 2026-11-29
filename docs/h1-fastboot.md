@@ -28,7 +28,27 @@
 
 - `E` 是 `CurrentEL` 解码后的异常级别。`I` 是加载后的 Image 基址。`D` 是入口 `x0` 指向的 FDT 基址。`N` 是 FDT 头的 `totalsize`，单位为字节。屏幕以十六进制显示各值。
 - QEMU 的 EL1 和 EL2 正对照均通过。预期加载地址取自模拟器的 `info roms`，FDT 长度取自模拟内存头部。两组对照的完整像素内容和前后各 4 KiB 防护区逐字节一致。错误 splash 基址对照保持全零。测量沿用 H1 的 552,960 字节显示写入边界和镜像内栈。
-- 入口 `I` 所示的是解压后的 Image 基址。SEC 指令入口可另由封装分支偏移从它推得。固件挑选 DXE 分配区间仍需真机地址和内存边界。测量镜像待独立授权临时启动，真机数值为 `UNKNOWN`。
+- 入口 `I` 所示的是解压后的 Image 基址。SEC 指令入口可另由封装分支偏移从它推得。固件挑选 DXE 分配区间仍需真机地址和内存边界。真机测量见下节。
+
+## SEC 入口四项实机测量（2026-11-29）
+
+设备仓库基线 `79532c54a3e0d59880aaf5624aab94b4b201240a`。镜像 `shennong-h1-measure.img` 为 1,245,184 字节，SHA-256 为 `7fcb1cfbbff345f8883ba9a4ae2f8b92e1e94334e9f01088ff6e5e33babd9f6b`。测试前核对 Xiaomi 14 Pro `23116PN5BC / shennong`、原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。
+
+| 证据 | 结果 |
+| --- | --- |
+| `adb reboot bootloader` | 经本次授权执行，退出 0。Bootloader Fastboot 核对 `product=shennong`、`is-userspace=no`、`unlocked=yes`、槽 `b`、`slot-unbootable:b=no`、`slot-successful:b=yes`、重试计数 6。 |
+| `fastboot boot shennong-h1-measure.img` | 经本次授权执行，退出 0。发送耗时 0.033 秒，Booting 耗时 0.083 秒，均为 `OKAY`，总计 0.118 秒。未发送刷写、擦除或切槽命令。 |
+| 用户拍摄的设备屏幕 | `E 1`，`I 00000000A8080000`，`D 00000000B7DFE000`，`N 0012F964`。原图在仓库外。 |
+| 启动后恢复 | 单台 ADB，`scripts/probe-device.py adb --tool adb.exe` 与 `adb shell getprop sys.boot_completed` 均退出 0，核对同机型、代号、原厂版本和槽 `_b`，`sys.boot_completed=1`。 |
+
+**L5 的 SEC 入口与测量通过。** `E 1` 表示入口在 EL1。Image 解压长度 12,352 字节，由同摘要容器的 gzip 回读确认，占用 `[0xa8080000, 0xa8083040)`。ARM64 头第二条指令的分支偏移为 `0x1400`，对应 SEC 目标 `0xa8081400`。入口 FDT 大小为 1,243,492 字节，范围为 `[0xb7dfe000, 0xb7f2d964)`。它与 Image 不相交。附加于 gzip 后的输入 FDT 为 1,239,087 字节，不能用其长度代替实机读数。
+
+### 按实测坐标复核较大固件
+
+- 沿用已验收的 192 字节 BootShim、3 MiB FD 和 16 MiB DXE 堆。以本次测量镜像的 Image 基址和 FDT 范围作为对照输入，`audit-shim-layout.py` 退出 0。一次从 `[0xa80800c0, 0xa83800c0)` 到 `[0xa7c00000, 0xa7f00000)` 的假定复制不与 shim、FDT、SEC 栈或 DXE 堆相交。完整预检还核对栈与活跃 FD、FDT 以及堆与 FD、栈、FDT。用探针采用的 2 MiB FDT 窗口保守计算，其上界 `0xb7ffe000` 距夹具堆起点 `0xb8000000` 仅 8 KiB。
+- 固定 shim、FD 和原仿真树摘要通过 3/3。QEMU 10.2.1 的 EL1 无屏对照按 `I/D` 加载，使用总长为 `N` 的合成 FDT。SEC 回读完整 FD 和 FDT 后交接 DXE，安装 13/13 个架构协议并进入诊断 BDS。无 GOP 返回预期的 `EFI_NOT_FOUND`，到达终止循环。FDT 的 1,243,492 字节及旧 FD 区间的 3,145,728 字节全部保留。
+- 仓库外 `h1-observed-geometry-2026-11-29.j2rkYoqk/` 内的 `verify-geometry.py`、`verify-geometry-pass.txt` 可复核以上过程。首次 QEMU 启动缺解包目录的 `libpmem.so.1`，恢复既有 `LD_LIBRARY_PATH` 后到达 BDS。随后新增的 FDT 回读被夹具内同名变量遮蔽，改传明确的 FDT 基址并复跑完整检查，退出 0。
+- 较大负载的实机 ABL 放置地址、交接时内存所有权及真实 SEC → DXE 仍待验证。上述 FD 与堆地址来自 QEMU 夹具。后续先用隔离诊断负载测量较大镜像的放置，并核对板级候选的内存访问，再决定真机 DXE 测试。DarwinBoot、XNU 与用户态仍待真机验证。
 
 ## SEC 到 DXE 的布局预检（2026-11-29）
 

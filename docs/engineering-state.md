@@ -7,7 +7,7 @@
 | iPhone 16 Pro `iPhone17,1/d93ap` | iOS 27.0.1 `24A446` 为首选。Format 2 在隔离上游通过 `defconfig`、`status --json`、`ipsw info`，解析为 arm64e、4 KiB、SM8650，得到 72 条补丁路径与独立供体摘要。已通过 L1 配置解析与 L3 原生 ARM64e XNU 构建子项。已核验 OS 和 SystemOS 的 APFS UUID 及镜像摘要。 | 严格 prelink 已读入 fileset 重定位，因 147 处未解析引用拒绝输出。源 XNU 已在 QEMU 到达 _machine_startup。BSD、挂载和认证待核验。 |
 | iOS 27.2.1 `24B156` | Erase/Update 清单八项资源匹配。解压 KernelCache 同为 ARM64e，305 个 fileset 条目，摘要与 `24A446` 不同。 | 升级仍需独立核验组件与 ABI。 |
 | iPadOS 17.7.11 `21H461` | 默认主机基线。QEMU 上原厂 APFS 按 UUID 挂载返回 0，阶段内 167 次读成功。 | `FSIOC_KERNEL_ROOTAUTH` 返回 `EAUTH (80)`，未到用户进程。 |
-| Xiaomi 14 Pro `shennong` | 原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B。H1 真机临时启动通过，L5 的 SEC 入口和屏幕标记已实测。 | 标记后已核验返回槽 B 原厂 Android。PEI/DXE/BDS、L6、绝对入口、FDT 范围和 ARM64e 条件待测。 |
+| Xiaomi 14 Pro `shennong` | H1 达到 L5 的 SEC 入口与屏幕输出。测量版在 EL1 执行，Image 基址 `0xa8080000`、FDT 范围 `[0xb7dfe000, 0xb7f2d964)`。已核验回到原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B。 | 较大负载的真机放置和内存所有权、PEI/DXE/BDS、L6 与 ARM64e 条件待测。 |
 
 ## 供体证据
 
@@ -21,7 +21,7 @@
 
 ## 交付分支（2026-11-29）
 
-GitHub 默认分支 `main` 是已验收里程碑的交付目标。此次交付包含 H1 真机标记 `5c686f3`、原厂 Android 恢复 `69c6492`、SEC 测量镜像主机验收 `a7444cd` 和交接布局预检 `5309631`。下一项真机测量候选的入口 EL、镜像基址及 FDT 范围。
+GitHub 默认分支 `main` 是已验收里程碑的交付目标。此次交付包含 H1 真机标记 `5c686f3`、原厂 Android 恢复 `69c6492`、SEC 测量镜像主机验收 `a7444cd` 和交接布局预检 `5309631`。测量候选的真机结果见下文。
 
 ## P0 实机路径
 
@@ -32,6 +32,10 @@ GitHub 默认分支 `main` 是已验收里程碑的交付目标。此次交付�
 ### SEC 入口测量镜像（2026-11-29）
 
 设备基线 `69c64921423e5b9db50cd9b434134ca1b3c5721f` 加本次提交源码。测量版构建与 QEMU 验收通过。EL1 和 EL2 均显示正确的异常级别、加载后 Image 基址、FDT 基址及长度。默认 H1 镜像逐字节不变。[构建与证据](h1-fastboot.md#sec-入口测量镜像的主机验收2026-11-29)
+
+### SEC 测量镜像真机验收（2026-11-29）
+
+基线 `79532c54a3e0d59880aaf5624aab94b4b201240a`。Fastboot 下载和启动均成功，照片确认 EL1、Image 基址 `0xa8080000`、FDT 基址 `0xb7dfe000`、大小 `0x0012f964`。之后 ADB 核验恢复槽 B 原厂 Android。以实测坐标和合成 FDT 在 QEMU EL1 复测较大固件，布局预检退出 0，SEC 交接 DXE，诊断 BDS 的 13 个架构协议齐备，FDT 与旧 FD 保护区逐字节保留。较大负载实机放置及内存所有权仍待测。[H1 实测与内存区间](h1-fastboot.md#sec-入口四项实机测量2026-11-29)
 
 ### 交接布局预检（2026-11-29）
 
@@ -60,7 +64,7 @@ GitHub 默认分支 `main` 是已验收里程碑的交付目标。此次交付�
 - 在同一布局的构建命令加入 `--pcd gQcomPkgTokenSpaceGuid.PcdBuildXblHobs=FALSE`。重建退出 0，库的生成头文件值变为 `0`。从生成的 `Sec.efi` 反汇编重新定位 `BLR X22`（RVA `0x2698`），再由 QEMU 回读指令、HOB 和 DXE 入口字节，确认 `SEC → DXE` 交接。
 - QEMU EL2 有屏、EL1 有屏、EL2 无屏三组均退出 0，安装 13/13 个 DXE 架构协议并进入诊断 BDS。有屏两组屏幕输出与原 16 MiB 堆基线逐字节一致，共 887 个非黑像素。无屏对照返回预期的 `EFI_NOT_FOUND`。三组开始和结束的旧 FD 区 `[0xa7100000,0xa7400000)` 保护图样全部 3,145,728 字节一致。
 
-复现用既有 16 MiB 夹具的 `build-board-fv.sh` 和 `trace-shim-gop.py`。模拟机器为 `virt-10.2,gic-version=3`，分别设 `virtualization=on/off`，无屏组移除 `ramfb`。仓库外实验目录 `p0-dxe-rebase-2026-11-29.sBBZPfCP` 保留构建命令、首错、QEMU 输入摘要与运行记录。此阶段验收范围为主机构建与 QEMU 诊断 BDS。实机 FD 地址、SEC 栈和 DXE 堆所有权及对应负载的 ABL 交接仍待测。下一项真机输入继续用已验收的 SEC 测量镜像取得。
+复现用既有 16 MiB 夹具的 `build-board-fv.sh` 和 `trace-shim-gop.py`。模拟机器为 `virt-10.2,gic-version=3`，分别设 `virtualization=on/off`，无屏组移除 `ramfb`。仓库外实验目录 `p0-dxe-rebase-2026-11-29.sBBZPfCP` 保留构建命令、首错、QEMU 输入摘要与运行记录。此阶段验收范围为主机构建与 QEMU 诊断 BDS。实机 FD 地址、SEC 栈和 DXE 堆所有权及对应负载的 ABL 交接仍待测。实机小镜像测量已完成，较大负载的交接条件见上节。
 
 ### 原厂 UEFI 的外部 EFI 探针（2026-11-29，H1 前）
 
@@ -77,7 +81,7 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 
 1. 按目标聚合严格未解析引用，定位匹配遗漏、地址推导缺口及可能的 ABI 差异。独立核验源构建入口和早期运行。
 2. 用已核验的 iPhone 镜像和对应 UUID 分别检查挂载、文件系统返回值和根卷认证。
-3. 在真机临时启动已通过主机验收的测量镜像，读取四项值后再验证 SEC 到 DXE 的交接。
+3. 先验证与较大负载等规模的隔离测量镜像，并核对板级内存访问。取得本次专项授权后，再测该负载的 ABL 放置。
 
 ## 2026-11-29
 
