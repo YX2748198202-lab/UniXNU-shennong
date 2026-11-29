@@ -2,8 +2,10 @@
 
 ## 当前接力点（2026-11-29）
 
+- **原始 XNU WFE 定时器检查点通过（2026-11-29 23:50，中国时间，H3/L7）。** 白带下方读到频率 19,200,000 Hz 和启动核 `MPIDR_EL1=0x0000000081000000`。原始 WFE 事件配置、控制寄存器写入及恢复读回和虚拟计数器前进均通过。23:54 通过只读 ADB 确认恢复原厂 Android。[实机证据](#h3-原始-wfe-定时器实机验收2026-11-29)
+- **下一项。** 用原厂 FDT 与实测启动核 affinity 准备单启动核诊断 ADT，运行原始 XNU 拓扑解析并读取启动核编号。 定时器中断投递、SMP 和完整 L7 待验证。
+
 - **早期 Platform Expert 通过真机检查（2026-11-29 23:41，中国时间）。** 操作者看到蓝带下方出现橙带。原始 1152 字节启动参数复制、`PE_init_platform(FALSE, args)` 返回和 `SecureDT` 边界读回通过。停点位于计时器初始化前。 [实机记录](#h3-早期-platform-expert-实机验收2026-11-29)
-- **下一项。** 关联真机计数器与启动核证据，准备 XNU 的计时器频率和 `/cpus` 输入，随后验证原始计时器与 CPU 拓扑初始化。
 
 - **UniXNU 启动管理器的菜单显示与单条目枚举通过真机验证（23:32，中国时间）。** 操作者看到菜单和 Shennong RAM menu witness。范围为只读 RAM FAT 和诊断动作条目。菜单输入、正常 Payload 和磁盘启动仍待测。 [实机记录](#unixnu-只读-ram-菜单实机验收2026-11-29)
 
@@ -183,7 +185,15 @@
 
 - 交付基线为 `7889371c0204133570eabc73d7343862d905b700`。在已验收的 ARM 初始化序言上推进原始启动参数复制和 `PE_init_platform(FALSE, args)`。先以 `--platform-expert` 构建锁定 XNU Mach-O，再用 `--h2-native-entry mapped-platform-expert` 封装。构建脚本 blob 为 `a328fada6e4ca40485f05bf2656a2bd6342d3247` 与 `5beb045f9281c0fb1d66c2fdd79fb93bfa09a7d5`。新增 Mach-O 与上轮 `--arm-init` 控制一并复现，SHA-256 分别为 `0bc1e3722d8812b11277b66fae8e0eed0476f1aa5b8fcafb27d9276943a2c73c` 和 `8abcbccda52e275a1f36b3c6a291d59f0059447905d60f358939bed65429bbb0`。
 - Android v0 镜像 5,619,712 字节，SHA-256 `8735ba4a219b238b73f9f331b1e46580384b4aa3c06bb1f6435531434121976d`。以 ARM 初始化镜像为对照，BootShim 与 21 个内层 FFS 中 20 个逐字节一致。41 个可解析静态 FDT 区间无交叠，17 个未解析。诊断 ADT 仅含根和 `/chosen`，无 `arm-io`。固定 XNU 的 `pexpert/arm/pe_identify_machine.c:45–47,163–182` 因此提前返回，无平台时钟或中断覆盖。
-- 23:41:42，经 `adb reboot bootloader` 和 `fastboot boot` 临时启动，Fastboot 下载与 Booting 均为 `OKAY`，退出 0，耗时 0.262 秒。蓝下橙带要求原始 1152 字节复制逐字相符，早期 Platform Expert 返回，`BootArgs`、`PE_state` 与 `SecureDT` 的 ADT 边界读回相符。红带为检查门失败，停点在 `configure_timer_apple_regs` 之前。操作者确认蓝带正下方出现橙带，满足上述判据。23:44 的只读 ADB 查询返回 `no devices/emulators found`，恢复待复核。
+- 23:41:42，经 `adb reboot bootloader` 和 `fastboot boot` 临时启动，Fastboot 下载与 Booting 均为 `OKAY`，退出 0，耗时 0.262 秒。蓝下橙带要求原始 1152 字节复制逐字相符，早期 Platform Expert 返回，`BootArgs`、`PE_state` 与 `SecureDT` 的 ADT 边界读回相符。红带为检查门失败，停点在 `configure_timer_apple_regs` 之前。操作者确认蓝带正下方出现橙带，满足上述判据。23:44 的只读 ADB 查询返回 `no devices/emulators found`。23:45:54 的只读 ADB 复核确认原厂 Android `OS3.0.310.0.WNBCNXM`、槽 `_b` 和 `sys.boot_completed=1`。
+
+### H3 原始 WFE 定时器实机验收（2026-11-29）
+
+- XNU 固定在 `d8b80295118ef25ac3a784134bcf95cd8e88109f`。交付基线 `3e73a6a6e927143f52e97baa514b93d8bd4adb45`。用 `--boot-timer` 构建诊断 Mach-O，用 `--h2-native-entry mapped-boot-timer` 封装。实测 XNU 与封装脚本 blob 分别为 `7ab428c271537cfb01f24254b42d77c2398efae3` 和 `1d4c1850d7da6927bda1d0934a1a0535d3f17686`。定时器 Mach-O `1d14cd9a56521f42d954382518ac0e2914eecfc739df50dd0c1b5a58a465492e` 与上轮 Platform Expert 对照均逐字节复现。
+- Android v0 镜像为 5,627,904 字节，SHA-256 `510fdf74359107bbeac6115e099d7801f761e8867fc0c371a790c9a4984a9ced`。两层固件卷及固定 DarwinBoot、Mach-O、诊断 ADT 均通过回读。交付工作树重新封装的完整镜像与实测镜像逐字节一致。BootShim 和 21 个内层 FFS 中的其余 20 个与平台对照一致。41 个可解析的 FDT 静态区间无交叠，另有 17 个区间未解析。
+- 中国时间 23:50:50，`adb reboot bootloader` 后执行 `fastboot boot shennong-unixnu-uefi-h2.img`。下载与 Booting 均返回 `OKAY`，退出 0，总耗时 0.268 秒。照片显示蓝带下方白带及 `F0124F800`、`A0000000081000000`。EL1 读出 `CNTFRQ_EL0=19,200,000 Hz`，启动核原始 `MPIDR_EL1=0x0000000081000000`。白带要求原始 WFE 函数计算的事件位与预期一致，`CNTKCTL_EL1` 的写入与恢复均通过读回，且 `CNTVCT_EL0` 前进。诊断代码临时填入 XNU timebase，随后恢复 timebase 和控制寄存器，并在 CPU 拓扑解析前停住。
+- 23:52:35 的只读 ADB 查询暂未发现设备。23:54 再查返回 `device`，产品 `shennong`、型号 `23116PN5BC`、原厂版本 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。原始照片、镜像和日志保存在仓库外。
+- 本次覆盖启动核的计数器和 WFE 事件寄存器。定时器中断投递、其他 CPU 状态与 Android 逻辑编号待核验。原厂合并 FDT 的 `/cpus` 使用两个地址单元和零个尺寸单元。`cpu@0/reg` 为 `<0 0>`，可供下一候选和启动核 affinity 交叉核对。该 FDT 取自已核对 SHA-256 的 `reference.dtb`，不是 Apple 诊断 ADT。
 
 ## 交付分支（2026-11-29）
 

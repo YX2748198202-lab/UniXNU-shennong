@@ -25,7 +25,7 @@ H2_HEAP_SIZE = 40 * 1024 * 1024
 H2_NATIVE_FD_SIZE = 8 * 1024 * 1024
 H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-stack",
                             "mapped-bootstrap-tables", "mapped-bootstrap-mmu", "mapped-arm-init",
-                            "mapped-platform-expert")
+                            "mapped-platform-expert", "mapped-boot-timer")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -135,6 +135,7 @@ H2_MMU_ENTRY_FIXTURE_SHA256 = ("cfced36fdf5bbeec6e411c3cf2c441f575805eb1e1993ffc
 
 # Each native profile halts at a bounded checkpoint in source-built XNU.
 H2_NATIVE_KERNEL_SHA256 = "d149ec470f596f19b40d6b538f2a0eae34819a6b0fd3dac3c9b3454f263767a9"
+H3_BOOT_TIMER_KERNEL_SHA256 = "1d14cd9a56521f42d954382518ac0e2914eecfc739df50dd0c1b5a58a465492e"
 H3_PLATFORM_EXPERT_KERNEL_SHA256 = "0bc1e3722d8812b11277b66fae8e0eed0476f1aa5b8fcafb27d9276943a2c73c"
 H3_ARM_INIT_KERNEL_SHA256 = "8abcbccda52e275a1f36b3c6a291d59f0059447905d60f358939bed65429bbb0"
 H3_BOOTSTRAP_MMU_KERNEL_SHA256 = "28f0df632579a702e1c25c9dec9b26dfece854a45eb2858ece81521bc279859a"
@@ -483,6 +484,7 @@ def main():
             "mapped-bootstrap-mmu": H3_BOOTSTRAP_MMU_KERNEL_SHA256,
             "mapped-arm-init": H3_ARM_INIT_KERNEL_SHA256,
             "mapped-platform-expert": H3_PLATFORM_EXPERT_KERNEL_SHA256,
+            "mapped-boot-timer": H3_BOOT_TIMER_KERNEL_SHA256,
         }.get(args.h2_native_entry, H2_NATIVE_KERNEL_SHA256)
         if fixture_digests != (kernel_sha256, H2_MMU_ENTRY_FIXTURE_SHA256[1]):
             parser.error("--h2-native-entry requires the pinned source XNU checkpoint and ADT")
