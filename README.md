@@ -1,14 +1,13 @@
 # UniXNU-shennong
 
-Xiaomi 14 Pro (`23116PN5BC` / `shennong`) 的 UniXNU 设备移植；平台为 SM8650 / `pineapple`。
-当前只有主机配置、静态检查和单项 EFI 构建（L2），**没有可启动的板级固件或 Android 启动镜像**。
-手机已观察到运行原厂 Android；不要将任何本仓库构建产物用于手机启动或刷写。
+Xiaomi 14 Pro（23116PN5BC / shennong，SM8650）设备移植。目标是在实机运行 iPhone iOS 27 arm64e 原生用户态。默认主机基线为 iPadOS 17.7.11 21H461，iPhone 27.0.1 24A446 为独立候选。
 
-- [构建、环境与测试](docs/build-and-test.md)
-- [实测硬件与固件来源](docs/hardware-inventory.md)
-- [启动架构与 ABI 选型](docs/architecture.md)
-- [L0–L10 验证记录](docs/bringup.md)
-- [设备操作和恢复边界](docs/recovery.md)
+截至 2026-11-29，板级 UEFI 候选经临时启动，在真机完成 **SEC 固件卷解压（L5 子阶段）**。已只读确认手机回到原厂 Android。DXE 标记依赖修复已重建并通过主机对照，待真机复验。BDS、DarwinBoot 交接、UFS 根卷与 iOS 用户态均待本候选实测。
 
-主机检查使用 Git、Bash、Python 3.11+、`dtc`，和 `upstream.rev` 固定的递归 UniXNU 源码。
-在设备仓库根目录执行 `bash scripts/check-host.sh "$UNIXNU_SOURCE" "$OUTPUT_DIR"`；参数应为上游 checkout 和独立构建目录。XNU 与通用 EFI 所需工具不同，见构建文档。
+- [子系统状态与 Host/Device 证据](porting.toml)
+- [工程进度、发布与接手入口](docs/engineering-state.md)
+- [H1 实机结果、候选 SHA-256 与复现](docs/h1-fastboot.md)
+- [验证等级](docs/bringup.md) · [主机构建](docs/build-and-test.md) · [恢复说明](docs/recovery.md)
+
+主机回归在设备仓库根目录运行 `bash scripts/check-host.sh "$UNIXNU_SOURCE" "$OUTPUT_DIR"`。
+固定的上游版本见 `upstream.rev`。设备操作遵循 `AGENTS.md` 与恢复说明。

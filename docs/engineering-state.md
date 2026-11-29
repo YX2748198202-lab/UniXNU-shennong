@@ -1,5 +1,15 @@
 # UniXNU-shennong 工程状态
 
+## 当前接力点（2026-11-29）
+
+- **P0 / H1，L5 子阶段。** 最小 SEC 标记和 E/I/D/N 测量均在真机通过。首个板级 UEFI 候选 Fastboot 退出 0，用户照片的两条白带确认 SEC 完成固件卷解压。只读 ADB 确认原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 B、boot_completed=1。L6–L10 待本路径验证。
+- **本轮构建与修复。** 首版 DXE 标记驱动的 DEPEX 依赖镜像未提供的 PCD 协议。修正版仅调整该驱动的 PcdLib。已从固定源码复现首版原始摘要，两个修正构建逐字节一致。合成 FDT 的 QEMU EL1 A/B 分别回读两条、三条白带，防护区完整。[候选摘要与复现](h1-fastboot.md)
+- **下一项。** 试机观察修正版第三条白带，回到 Android 后用 ADB 复核。第三条确认 DXE 驱动分派后进入板级 BDS 与 DarwinBoot，仍为两条时继续定位 SEC→DXE 与 DXE 初始化的首个缺失检查点。
+- **Git 同步。** 上一验收节点的默认分支 SHA 已核对为 02271e5edcb12504f142b7b6559566e8945ebe8d。SEC 测量证据提交 74d1dd1 已在该历史内。本节点的发布提交由当前文件对应的 Git 历史定位，发布结果以远端 main 引用为准。
+- **记录入口。** [porting.toml](../porting.toml) 维护子系统范围和 Host/Device 证据。UniXNU [设备页](https://unixnu.com/zh/devices/shennong) 此轮查看时引用官方目录的历史快照 acea8aa。官网目录独立更新，该快照的旧镜像和供体不能作为当前候选的实测结果。
+
+## 已归档的供体和验证记录
+
 2026-11-28。设备基线 `eef46b6a0b19d3ae724f4223a9b78c34dbc1f2c5` 加本轮改动，上游 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。最终目标为 Xiaomi 14 Pro 真机运行 iPhone iOS 27 arm64e 原生用户态。
 
 | 路径 | 已验证 | 阻塞 |
@@ -27,7 +37,7 @@ GitHub 默认分支 `main` 是已验收里程碑的交付目标。此次交付�
 
 ### H1 最小 SEC 真机标记（2026-11-29）
 
-设备基线 `984a034d788f7e2da9bcf590b26cc76bced501e4` 加本提交中的 H1 源码。Bootloader Fastboot 的 `boot` 返回 0，用户在 Xiaomi 14 Pro 上拍到探针的两条亮带和暗带。H1 通过，证实 L5 的最小 SEC 和显示交接。该镜像在 ABL 装载区原地执行，解压占用 8,256 字节。原始照片和镜像保存在仓库外。复现、摘要、退出码及测试范围见 [H1 实测](h1-fastboot.md)。
+设备基线 `984a034d788f7e2da9bcf590b26cc76bced501e4` 加本提交中的 H1 源码。Bootloader Fastboot 的 `boot` 返回 0，用户在 Xiaomi 14 Pro 上拍到探针的两条亮带和暗带。最小探针验收通过，证实 L5 的 SEC 入口和屏幕显示。该镜像在 ABL 装载区原地执行，解压占用 8,256 字节。原始照片和镜像保存在仓库外。复现、摘要、退出码及测试范围见 [H1 实测](h1-fastboot.md)。
 
 ### SEC 入口测量镜像（2026-11-29）
 

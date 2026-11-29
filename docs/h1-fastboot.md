@@ -1,6 +1,6 @@
 # H1 真机临时启动
 
-2026-11-29。设备 Xiaomi 14 Pro `23116PN5BC / shennong`，测试前为原厂 Android 16 `OS3.0.310.0.WNBCNXM`、活动槽 B。测试基线为 `984a034d788f7e2da9bcf590b26cc76bced501e4` 加本提交的 H1 源码。**H1 通过，验证范围为 L5 的 SEC 入口和可见输出。** PEI、DXE、BDS 与 L6 DarwinBoot 交接待测。
+2026-11-29。设备 Xiaomi 14 Pro `23116PN5BC / shennong`，测试前为原厂 Android 16 `OS3.0.310.0.WNBCNXM`、活动槽 B。测试基线为 `984a034d788f7e2da9bcf590b26cc76bced501e4` 加本提交的 H1 源码。**本次最小探针验收通过，覆盖 L5 的 SEC 入口和可见输出。** 板级候选与 DXE 的进展见后续独立记录。
 
 | 操作 | 结果 |
 | --- | --- |
@@ -56,6 +56,29 @@
 
 - 解压后的两份 Image 均为 3,145,920 字节。探针和参考固件的 v0 内核字段分别为 1,396,737 和 1,399,880 字节，按 4 KiB 对齐后均为 1,400,832 字节。探针的 SHA-256 为 `d0157e8e18a22d8f8e414d00f10f481208f533d50d089a1d4560af7ffcadb959`，与先前隔离构建的 `shennong-sec-placement-3m.img` 逐字节一致。两种原有小镜像也分别重建并通过逐字节比较。
 - `test-h1-sec.py --measure` 的 QEMU EL1、EL2 与错误 splash 三项通过。正对照逐字节核对屏幕和边界，错误 splash 保持全零。真机测试将用四项屏幕读数核对较大负载的放置。现场内存所有权和板级 DXE 交接仍待验证。
+
+## 正式 UEFI H1 候选首次临时启动（2026-11-29）
+
+设备基线 `02271e5edcb12504f142b7b6559566e8945ebe8d` 加本地候选源码。基于已实测的 EL1 入口、Image 与 FDT 坐标改为原地执行。在解压 Image `[0xa8080000, 0xa93d0000)` 内放置 FD `[0xa8090000, 0xa8390000)`、SEC 栈 `[0xa8390000, 0xa83d0000)` 和 DXE 堆 `[0xa83d0000, 0xa93d0000)`。地址来源为上节实测 Image 基址、同版 `xbl_config` 的 Kernel 窗口和 `scripts/build-shennong-uefi-h1.py` 中的镜像内偏移。与输入 FDT 的静态保留区无重叠。入口在使用板级 FD 前核对 Image 基址、EL1、SCTLR 和 FDT 窗口。
+
+- **L3 固件、L4 容器。** RELEASE 构建成功。实际固件卷含 SEC、DXE Core、固件标记驱动。原厂 XBL HOB 扫描与平台 SEC 初始化禁用。固件的写入路径为镜像内 RAM 与经 FDT 验证的 splash RAM，组件清单没有存储或持久变量驱动。Android v0 容器 1,331,200 字节，ramdisk 与 second 均为空，gzip Image 与附加 FDT 回读通过。SHA-256 为 `99c453a79e7356385d9a197b57bed16ca8bab9714e7ee1b6e3c98fe0d27f4c69`。
+- **真机临时启动。** 单台 `shennong / 23116PN5BC` 从原厂 `OS3.0.310.0.WNBCNXM` 槽 B 进入 Bootloader Fastboot，`adb reboot bootloader` 退出 0。只读查询确认解锁、B 槽可启动且已标记成功。`fastboot boot shennong-unixnu-uefi-h1.img` 退出 0。下载用时 0.035 秒，Booting 用时 0.083 秒，均返回 `OKAY`。随后 ADB 与 Fastboot 均未枚举目标。
+- **L5 子阶段实证。** 2026-11-29 用户照片显示两条白带。按该镜像源码，第一条由入口绘制，第二条在 SEC 的 `DecompressFirstFv` 成功后、`LoadDxeCoreFromFv` 前绘制，第三条由 DXE 标记驱动绘制。两条白带确认板级候选在真机执行到 SEC 解压成功点。DXE 执行仍待设备证据。后续只读 ADB 查询匹配 23116PN5BC / shennong，Android 16 OS3.0.310.0.WNBCNXM、槽 _b，`sys.boot_completed=1`。原始记录在仓库外 `uefi-h1-board-2026-11-29.XZojMdNX/candidate/` 中的 `hardware-fastboot.txt`、`layout-check.txt`、`volinfo.txt` 和 `build.log`。
+
+## DXE 标记驱动的依赖修复（2026-11-29）
+
+首版构建报告及实际 FFS 中的 DEPEX 都要求 `gEfiPcdProtocolGuid`，但该镜像只装入 SEC、DXE Core 和标记驱动。固定 Mu Basecore 的 `DxePcdLib` 将此依赖传给标记驱动。标记驱动只读取 FDT 的 GUID HOB 并绘制，修正版为该模块单独绑定 `BasePcdLibNull`。打包前核对 DEPEX 必须为 TRUE、END。两个候选保持相同的板级 Image、FD、SEC 栈和 DXE 堆布局。
+
+- **L3/L4 主机验证。** 使用保留的实验 overlay 和从固定源码生成的 overlay 各构建一次，修正版镜像逐字节一致。SHA-256 为 **5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858**，1,331,200 字节。用 `--original-checkpoint` 重建首版，逐字节匹配已上机的 99c453a7… 镜像。生成的卷只包含原来的三个可执行模块，未引入存储或变量运行时驱动。
+- **QEMU 对照。** 基于同一 EL1 装载坐标和合成 FDT，首版及修正版分别输出两条、三条白带。两次都逐字节匹配 552,960 字节的预期像素，并且帧缓冲前后各 4 KiB 保持原值。脚本与输出保存在仓库外 `uefi-h1-dxe-checkpoint.7YERNSxS/`。修正版的三带照片及恢复仍待真机复验。
+- **复现。** 从已安装的固定 UniXNU、uefi-sheng 及其 Common 子模块和预建 Mu Basecore BaseTools 出发。下列命令只在新的输出目录写文件。DTB 必须匹配槽 B 合并树的固定 SHA-256。REFERENCE_V0 是此前通过检查的 Android v0 参考镜像，脚本只使用头部，并重算镜像 ID。DTB、镜像及原始照片保留在仓库外。
+
+```bash
+python3 scripts/build-shennong-uefi-h1.py \
+  --firmware-source "$UEFI_SHENG" --unixnu-source "$UNIXNU_SOURCE" \
+  --edk "$MU_BASECORE" --dtb "$STOCK_SLOT_B_DTB" \
+  --reference-v0 "$REFERENCE_V0" --out "$OUTPUT_DIR"
+```
 
 ## SEC 到 DXE 的布局预检（2026-11-29）
 

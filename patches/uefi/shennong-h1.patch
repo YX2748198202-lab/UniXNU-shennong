@@ -1,0 +1,451 @@
+--- a/Silicon/Qualcomm/LanaiPkg/LanaiPkg.dsc.inc
++++ b/Silicon/Qualcomm/LanaiPkg/LanaiPkg.dsc.inc
+@@ -74,8 +74,3 @@
+   #
+   PlatformSecLib|LanaiPkg/Library/PlatformSecLib/PlatformSecLib.inf
+ 
+-[Components]
+-  #
+-  # Custom Drivers
+-  #
+-  QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
+--- a/Silicon/Qualcomm/QcomPkg/QcomPkg.dsc.inc
++++ b/Silicon/Qualcomm/QcomPkg/QcomPkg.dsc.inc
+@@ -48,13 +48,3 @@
+   ConfigurationMapHelperLib|QcomPkg/Library/ConfigurationMapHelperLib/ConfigurationMapHelperLib.inf
+   ArmSmmuDetachLib|QcomPkg/Library/ArmSmmuDetachLib/ArmSmmuDetachLib.inf
+ 
+-[Components]
+-  #
+-  # Custom Drivers
+-  #
+-  QcomPkg/Drivers/DisplayReEnablerDxe/DisplayReEnablerDxe.inf
+-
+-  #
+-  # Custom Apps
+-  #
+-  QcomPkg/Applications/MassStorage/MassStorage.inf
+--- a/Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc
++++ b/Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc
+@@ -8,10 +8,10 @@
+ ##
+ 
+ [BuildOptions]
+-  RELEASE_CLANGPDB_*_CC_FLAGS = -D MDEPKG_NDEBUG
++  RELEASE_CLANGPDB_*_CC_FLAGS = -DMDEPKG_NDEBUG
+   *_CLANGPDB_*_CC_FLAGS       = -Wno-unused-const-variable -Wno-sometimes-uninitialized -Wno-unaligned-access -Wno-deprecated-non-prototype
+-  *_CLANGPDB_*_CC_FLAGS       = -D CLANG -D ENABLE_SECUREBOOT=$(ENABLE_SECUREBOOT)
+-  *_CLANGPDB_AARCH64_CC_FLAGS = -D __DEPRECATED_AARCH64_4K_RUNTIME_GRANULARITY
++  *_CLANGPDB_*_CC_FLAGS       = -DCLANG -DENABLE_SECUREBOOT=$(ENABLE_SECUREBOOT)
++  *_CLANGPDB_AARCH64_CC_FLAGS = -D__DEPRECATED_AARCH64_4K_RUNTIME_GRANULARITY
+ 
+ [BuildOptions.common.EDKII.SEC,BuildOptions.common.EDKII.MM_CORE_STANDALONE]
+   *_CLANGPDB_*_DLINK_FLAGS = /ALIGN:0x1000 /FILEALIGN:0x1000
+@@ -102,7 +102,6 @@
+   gEfiMdeModulePkgTokenSpaceGuid.PcdConInConnectOnDemand|TRUE
+ 
+ [PcdsDynamicExDefault]
+-  gMsGraphicsPkgTokenSpaceGuid.PcdPostBackgroundColoringSkipCount|0
+ 
+ [PcdsDynamicDefault]
+   gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution|0
+@@ -377,132 +376,11 @@
+   VariablePolicyLib|MdeModulePkg/Library/VariablePolicyLib/VariablePolicyLibRuntimeDxe.inf
+ 
+ [Components]
+-  #
+-  # SEC
+-  #
+   SiliciumPkg/Sec/Sec.inf {
+     <LibraryClasses>
++      PlatformSecLib|SiliciumNullPkg/Library/PlatformSecLibNull/PlatformSecLibNull.inf
+       NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
++    <PcdsFixedAtBuild>
++      gQcomPkgTokenSpaceGuid.PcdBuildXblHobs|FALSE
+   }
+ 
+-  #
+-  # DXE Core
+-  #
+-  MdeModulePkg/Core/Dxe/DxeMain.inf
+-
+-  #
+-  # PCD Database
+-  #
+-  MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+-
+-  #
+-  # Processor Core Services
+-  #
+-  ArmPkg/Drivers/CpuDxe/CpuDxe.inf
+-  ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+-  ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+-
+-  #
+-  # Runtime Services
+-  #
+-  MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
+-  MdeModulePkg/Universal/ReportStatusCodeRouter/RuntimeDxe/ReportStatusCodeRouterRuntimeDxe.inf {
+-    <PcdsFixedAtBuild>
+-      gEfiMdePkgTokenSpaceGuid.PcdDebugPropertyMask|0x00
+-  }
+-  MdeModulePkg/Universal/StatusCodeHandler/RuntimeDxe/StatusCodeHandlerRuntimeDxe.inf
+-  MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
+-  MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
+-  EmbeddedPkg/SimpleTextInOutSerial/SimpleTextInOutSerial.inf
+-  EmbeddedPkg/EmbeddedMonotonicCounter/EmbeddedMonotonicCounter.inf
+-  EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
+-  EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf
+-
+-  #
+-  # DXE
+-  #
+-  MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
+-  MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf {
+-    <LibraryClasses>
+-!if $(ENABLE_SECUREBOOT) == 1
+-      NULL|SecurityPkg/Library/DxeImageVerificationLib/DxeImageVerificationLib.inf
+-!endif
+-  }
+-  MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
+-  MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
+-
+-  #
+-  # Disk
+-  #
+-  MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
+-  MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
+-  MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
+-
+-  #
+-  # Storage
+-  #
+-  MdeModulePkg/Bus/Sd/EmmcDxe/EmmcDxe.inf
+-  MdeModulePkg/Bus/Sd/SdDxe/SdDxe.inf
+-
+-  #
+-  # File System
+-  #
+-  FatPkg/EnhancedFatDxe/Fat.inf
+-
+-  #
+-  # USB
+-  #
+-  MdeModulePkg/Bus/Usb/UsbBusDxe/UsbBusDxe.inf
+-  MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf
+-  MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf
+-
+-  #
+-  # Graphics
+-  #
+-  MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf
+-!if $(USE_CUSTOM_DISPLAY_DRIVER) == 0
+-  SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
+-!endif
+-
+-  #
+-  # BDS
+-  #
+-  MdeModulePkg/Universal/BdsDxe/BdsDxe.inf {
+-    <LibraryClasses>
+-      NULL|SiliciumPkg/Library/KernelErrataPatcherLib/KernelErrataPatcherLib.inf
+-  }
+-  PcBdsPkg/MsBootPolicy/MsBootPolicy.inf
+-  MdeModulePkg/Universal/PrintDxe/PrintDxe.inf
+-  MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
+-  MdeModulePkg/Universal/HiiDatabaseDxe/HiiDatabaseDxe.inf
+-  MdeModulePkg/Universal/Console/ConPlatformDxe/ConPlatformDxe.inf
+-  MdeModulePkg/Universal/Console/ConSplitterDxe/ConSplitterDxe.inf
+-
+-  #
+-  # RAM Manager
+-  #
+-  SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
+-
+-  #
+-  # SMBIOS
+-  #
+-  MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+-  SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf
+-
+-  #
+-  # ACPI
+-  #
+-  MdeModulePkg/Universal/Acpi/AcpiPlatformDxe/AcpiPlatformDxe.inf
+-  MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
+-  MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
+-
+-  #
+-  # Device Tree
+-  #
+-  EmbeddedPkg/Drivers/DtPlatformDxe/DtPlatformDxe.inf
+-
+-  #
+-  # UEFI Applications
+-  #
+-  MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf
+-  SiliciumPkg/Applications/UFPLoader/UFPLoader.inf
+--- a/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
++++ b/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
+@@ -26,7 +26,9 @@
+ // Helper.S: clean and invalidate every data cache level by set/way (see there).
+ extern VOID SecCleanInvalidateDataCacheAll (VOID);
+ 
++#ifndef MDEPKG_NDEBUG
+ extern RETURN_STATUS EFIAPI BaseDebugLibSerialPortConstructor (VOID);
++#endif
+ extern RETURN_STATUS EFIAPI ExtractGuidedSectionLibConstructor (VOID);
+ extern RETURN_STATUS EFIAPI ArmMmuBaseLibConstructor (VOID);
+ extern RETURN_STATUS EFIAPI LzmaDecompressLibConstructor (VOID);
+@@ -175,13 +177,17 @@
+     UINT64  EntryArg = gSecEntryArg0;
+ 
+     BuildGuidDataHob (&gSiliciumEntryArgHobGuid, &EntryArg, sizeof (EntryArg));
++    // QEMU fixture: the loader supplies a verified synthetic DTB.
++    BuildGuidDataHob (&gFdtHobGuid, &EntryArg, sizeof (EntryArg));
+   }
+ 
+   CheckHobList ();
+ 
+   // Run Library Cconstructors
+   DEBUG ((EFI_D_WARN, "SEC: constructor debug\n"));
++#ifndef MDEPKG_NDEBUG
+   BaseDebugLibSerialPortConstructor ();
++#endif
+   DEBUG ((EFI_D_WARN, "SEC: constructor guided-section\n"));
+   ExtractGuidedSectionLibConstructor ();
+   DEBUG ((EFI_D_WARN, "SEC: constructor mmu\n"));
+--- a/Silicon/Silicium/SiliciumPkg/Sec/Sec.inf
++++ b/Silicon/Silicium/SiliciumPkg/Sec/Sec.inf
+@@ -53,6 +53,7 @@
+ [Guids]
+   gArmMpCoreInfoGuid
+   gSiliciumEntryArgHobGuid
++  gFdtHobGuid
+ 
+ [Pcd]
+   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString
+--- /dev/null
++++ b/Platforms/Xiaomi/shennongPkg/shennong-diagnostic.dsc
+@@ -0,0 +1,105 @@
++##
++#
++#  Copyright (c) 2011 - 2022, ARM Limited. All rights reserved.
++#  Copyright (c) 2014, Linaro Limited. All rights reserved.
++#  Copyright (c) 2015 - 2020, Intel Corporation. All rights reserved.
++#  Copyright (c) 2018, Bingxing Wang. All rights reserved.
++#  Copyright (c) Microsoft Corporation.
++#
++#  SPDX-License-Identifier: BSD-2-Clause-Patent
++#
++##
++
++################################################################################
++#
++# Defines Section - statements that will be processed to create a Makefile.
++#
++################################################################################
++[Defines]
++  PLATFORM_NAME                  = shennong
++  PLATFORM_GUID                  = 53A6C961-53A3-55AE-97FA-8D4FE6E966D6
++  FLASH_DEFINITION               = shennongPkg/shennong-diagnostic.fdf
++  PLATFORM_VERSION               = 0.1
++  DSC_SPECIFICATION              = 0x00010005
++  OUTPUT_DIRECTORY               = Build/shennongPkg
++  SUPPORTED_ARCHITECTURES        = AARCH64
++  BUILD_TARGETS                  = RELEASE|DEBUG
++  SKUID_IDENTIFIER               = DEFAULT
++  USE_CUSTOM_DISPLAY_DRIVER      = 0
++
++  #
++  # 0 = SM8650-AA
++  # 1 = SM8650-Q-AA
++  # 2 = SM8650-AB
++  # 3 = SM8650-Q-AB
++  # 4 = SM8650-AC
++  #
++  SOC_TYPE                       = 2
++
++!include LanaiPkg/LanaiPkg.dsc.inc
++
++[PcdsFixedAtBuild]
++  gEfiMdeModulePkgTokenSpaceGuid.PcdSerialRegisterBase|0x9000000
++  gArmPlatformTokenSpaceGuid.PL011UartClkInHz|24000000
++  gArmTokenSpaceGuid.PcdFdBaseAddress|$(FD_BASE)
++  gArmTokenSpaceGuid.PcdFdSize|$(FD_SIZE)
++  gArmTokenSpaceGuid.PcdFvBaseAddress|$(FD_BASE)
++  gArmTokenSpaceGuid.PcdFvSize|$(FD_SIZE)
++  #
++  # DDR Memory
++  #
++  gArmTokenSpaceGuid.PcdSystemMemoryBase|0x80000000
++
++  #
++  # UEFI Stack
++  #
++  gArmPlatformTokenSpaceGuid.PcdCPUCoresStackBase|0xA760D000
++  gArmPlatformTokenSpaceGuid.PcdCPUCorePrimaryStackSize|0x40000
++
++  #
++  # Framebuffer console: a smaller glyph scale gives three times the rows, which
++  # is what lets a ~70 line exception dump and the lines before it share one
++  # screen.  shengPkg uses scale 3 for readability; bringup needs the rows.
++  #
++  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferFontScale|8
++  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferDelay|30000
++
++  #
++  # SMBIOS
++  #
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemManufacturer|"Xiaomi"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailModel|"shennong"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemModel|"Xiaomi 14 Pro"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailSku|"23116PN5BC"
++  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemBoardModel|"shennong"
++
++  #
++  # Simple Frame Buffer
++  #
++  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferWidth|1440
++  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferHeight|3200
++  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferColorDepth|32
++
++  #
++  # Platform PEI
++  #
++  gQcomPkgTokenSpaceGuid.PcdPlatformType|"LA"
++
++[LibraryClasses]
++  UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf
++  AdvancedLoggerAccessLib|AdvLoggerPkg/Library/AdvancedLoggerAccessLib/AdvancedLoggerAccessLib.inf
++  QrEncoderLib|MsGraphicsPkg/Library/QrEncoderLib/QrEncoderLib.inf
++  HobLib|MdePkg/Library/DxeHobLib/DxeHobLib.inf
++  FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf
++  #
++  # Memory Libraries
++  #
++  MemoryMapLib|shennongPkg/Library/MemoryMapLib/MemoryMapLib.inf
++
++  #
++  # QCOM Libraries
++  #
++  ConfigurationMapLib|shennongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
++
++
++[Components]
+--- /dev/null
++++ b/Platforms/Xiaomi/shennongPkg/shennong-diagnostic.fdf
+@@ -0,0 +1,113 @@
++## @file
++#
++#  Copyright (c) 2018, Linaro Limited. All rights reserved.
++#
++#  SPDX-License-Identifier: BSD-2-Clause-Patent
++#
++##
++
++################################################################################
++#
++# FD Section
++# The [FD] Section is made up of the definition statements and a
++# description of what goes into  the Flash Device Image.  Each FD section
++# defines one flash "device" image.  A flash device image may be one of
++# the following: Removable media bootable image (like a boot floppy
++# image,) an Option ROM image (that would be "flashed" into an add-in
++# card,) a System "Flash"  image (that would be burned into a system's
++# flash) or an Update ("Capsule") image that will be used to update and
++# existing system flash.
++#
++################################################################################
++
++[FD.SILICIUM_UEFI]
++BaseAddress   = $(FD_BASE)|gArmTokenSpaceGuid.PcdFdBaseAddress # The base address of the FLASH Device.
++Size          = $(FD_SIZE)|gArmTokenSpaceGuid.PcdFdSize        # The size in bytes of the FLASH Device
++ErasePolarity = 1
++
++# This one is tricky, it must be: BlockSize * NumBlocks = Size
++BlockSize     = 0x1000
++NumBlocks     = $(FD_BLOCKS)
++
++################################################################################
++#
++# Following are lists of FD Region layout which correspond to the locations of different
++# images within the flash device.
++#
++# Regions must be defined in ascending order and may not overlap.
++#
++# A Layout Region start with a eight digit hex offset (leading "0x" required) followed by
++# the pipe "|" character, followed by the size of the region, also in hex with the leading
++# "0x" characters. Like:
++# Offset|Size
++# PcdOffsetCName|PcdSizeCName
++# RegionType <FV, DATA, or FILE>
++#
++################################################################################
++
++0x00000000|$(FD_SIZE)
++gArmTokenSpaceGuid.PcdFvBaseAddress|gArmTokenSpaceGuid.PcdFvSize
++FV = FVMAIN_COMPACT
++
++################################################################################
++#
++# FV Section
++#
++# [FV] section is used to define what components or modules are placed within a flash
++# device file.  This section also defines order the components and modules are positioned
++# within the image.  The [FV] section consists of define statements, set statements and
++# module statements.
++#
++################################################################################
++
++[FV.FvMain]
++FvNameGuid         = CD8D4C84-20AD-4073-8A28-3400FAE05941
++BlockSize          = 0x1000
++NumBlocks          = 0        # This FV gets compressed so make it just big enough
++FvAlignment        = 8        # FV alignment and FV attributes setting.
++ERASE_POLARITY     = 1
++MEMORY_MAPPED      = TRUE
++STICKY_WRITE       = TRUE
++LOCK_CAP           = TRUE
++LOCK_STATUS        = TRUE
++WRITE_DISABLED_CAP = TRUE
++WRITE_ENABLED_CAP  = TRUE
++WRITE_STATUS       = TRUE
++WRITE_LOCK_CAP     = TRUE
++WRITE_LOCK_STATUS  = TRUE
++READ_DISABLED_CAP  = TRUE
++READ_ENABLED_CAP   = TRUE
++READ_STATUS        = TRUE
++READ_LOCK_CAP      = TRUE
++READ_LOCK_STATUS   = TRUE
++
++  APRIORI DXE {
++  }
++
++[FV.FVMAIN_COMPACT]
++FvAlignment        = 8
++ERASE_POLARITY     = 1
++MEMORY_MAPPED      = TRUE
++STICKY_WRITE       = TRUE
++LOCK_CAP           = TRUE
++LOCK_STATUS        = TRUE
++WRITE_DISABLED_CAP = TRUE
++WRITE_ENABLED_CAP  = TRUE
++WRITE_STATUS       = TRUE
++WRITE_LOCK_CAP     = TRUE
++WRITE_LOCK_STATUS  = TRUE
++READ_DISABLED_CAP  = TRUE
++READ_ENABLED_CAP   = TRUE
++READ_STATUS        = TRUE
++READ_LOCK_CAP      = TRUE
++READ_LOCK_STATUS   = TRUE
++
++  INF SiliciumPkg/Sec/Sec.inf
++
++  FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
++    SECTION GUIDED EE4E5898-3914-4259-9D6E-DC7BD79403CF PROCESSING_REQUIRED = TRUE {
++      SECTION FV_IMAGE = FVMAIN
++    }
++  }
++
++  !include SiliciumPkg/Common.fdf.inc

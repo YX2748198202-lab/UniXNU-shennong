@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC: pinned host bring-up. No board firmware, Android boot image, or runtime verification."
+summary = "Xiaomi 14 Pro 23116PN5BC. The board UEFI candidate reached SEC firmware-volume decompression on hardware and returned to stock Android. The DXE marker fix is host-verified and awaits hardware retest. Native iPhone iOS 27 userland remains the goal."
 
 [[area]]
 id = "configuration"
@@ -118,16 +118,16 @@ result = "2026-11-29. Both QEMU controls used identical inputs and reached the s
 
 [[area]]
 id = "firmware"
-status = "host-verified"
+status = "device-verified"
 components = ["DarwinBoot"]
-paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-darwinboot-host.sh", "scripts/build-h1-sec.py", "scripts/test-h1-sec.py", "docs/h1-fastboot.md", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py"]
-inputs = ["Pinned Mu Basecore, DarwinBoot, and the matched shennong slot-B merged FDT"]
-configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place ARM64 SEC in an Android v0 envelope"]
-procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan"]
-findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands."]
-completion = ["Boot board UEFI and demonstrate a separately authorized, proven DarwinBoot handoff"]
-limits = ["H1 confirms the board SEC and framebuffer entry. The numeric entry EL, full DXE/BDS and XNU transfer remain unverified."]
-next_action = ["Verify the ABL placement for a larger diagnostic load and check board memory ownership before testing SEC-to-DXE on the device."]
+paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-darwinboot-host.sh", "scripts/build-h1-sec.py", "scripts/test-h1-sec.py", "docs/h1-fastboot.md", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py", "scripts/build-shennong-uefi-h1.py", "patches/uefi/*"]
+inputs = ["Pinned Mu Basecore, DarwinBoot, and the matched shennong slot-B merged FDT", "Pinned uefi-sheng 874f830a, Mu Basecore cfb93724 and Android 16 slot-B ABL/merged FDT."]
+configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place ARM64 SEC in an Android v0 envelope", "AArch64 RELEASE SEC/DXE volume with Image-backed FD, stack and heap. No storage modules in this candidate."]
+procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
+findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END."]
+completion = ["Show three bands on hardware for H1 DXE dispatch and confirm return to stock Android. Track BDS and DarwinBoot handoff separately."]
+limits = ["L5 confirmed through SEC volume decompression on the board candidate. Fixed DXE marker passed host A/B. Board DXE dispatch, BDS and DarwinBoot are open."]
+next_action = ["Temporarily boot the repaired candidate, capture band count and verify stock Android recovery. Use the last visible checkpoint to select the next fix."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/build-and-test.md"
@@ -198,6 +198,20 @@ revision = "c699d8be69e1de07c1a0f33a31df87ed013c08d6"
 command = "Rebase the isolated 16 MiB fixture FD and BootShim. Build with --pcd gQcomPkgTokenSpaceGuid.PcdBuildXblHobs=FALSE. Trace EL1 and EL2 framebuffer and EL2 headless cases in QEMU."
 result = "2026-11-29. The first SEC run faulted in the XBL scan because the generated PlatformPeiLib value was 1 even though the module build report showed 0. The explicit override set the library value to 0. Three QEMU cases reached diagnostic BDS with 13 of 13 DXE protocols and identical before/after canaries across the original 3 MiB FD region. Physical memory ownership awaits measurement."
 
+[[area.evidence]]
+kind = "device"
+reference = "docs/h1-fastboot.md"
+revision = "02271e5edcb12504f142b7b6559566e8945ebe8d"
+command = "adb reboot bootloader; fastboot boot shennong-unixnu-uefi-h1.img; ADB recheck"
+result = "2026-11-29, L5 SEC decompression. Fastboot exited 0 and the user photo showed two bands. Stock Android boot_completed=1 on slot B. Image SHA-256 99c453a79e7356385d9a197b57bed16ca8bab9714e7ee1b6e3c98fe0d27f4c69. Baseline plus the reproduced original-checkpoint build."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/h1-fastboot.md"
+revision = "02271e5edcb12504f142b7b6559566e8945ebe8d"
+command = "python3 scripts/build-shennong-uefi-h1.py --firmware-source <pinned-source> ... ; QEMU EL1 A/B check"
+result = "2026-11-29, L3/L4. Two independent builds matched SHA-256 5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858. Original/fixed QEMU framebuffer checks passed at two/three bands with intact guards. Fixed hardware retest pending."
+
 [[area]]
 id = "cpu"
 status = "host-verified"
@@ -232,10 +246,10 @@ paths = ["dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py", "scripts/audit
 inputs = ["Board DTB reservations and EFI memory map not yet available"]
 configuration = ["No board RAM node; SMMU disabled"]
 procedure = ["Verify refusal for real input without DRAM; then verify refusal with only synthetic DRAM"]
-findings = ["The pinned ADT path refuses production DTS without RAM and refuses synthetic RAM without timebase-frequency"]
+findings = ["The pinned ADT path refuses production DTS without RAM and refuses synthetic RAM without timebase-frequency", "The first in-place board firmware reached the SEC volume-decompression checkpoint using guarded Image-backed memory."]
 completion = ["Validate reserved regions and DMA ownership alongside the handoff memory map"]
-limits = ["Fixture addresses and frequency are arbitrary and must not reach production"]
-next_action = ["Acquire and match original board DTB/DTBO before defining RAM and reservations"]
+limits = ["L5 SEC-only evidence concerns this payload. DXE memory-map handoff, other RAM and DMA ownership remain unverified."]
+next_action = ["Verify DXE dispatch with the same in-place layout before extending the memory map."]
 [[area.evidence]]
 kind = "host"
 reference = "tests/test_devicetree.py"
@@ -264,7 +278,6 @@ revision = "a7444cd5b26edbc7ffbdf35c870d905507299af0"
 command = "Run both layout audit tools and 12 unit tests using the pinned shim and stock merged FDT."
 result = "2026-11-29. The 3 MiB candidate FD fully overlaps the static slot-B ramoops region. The shim audit rejects missing runtime placement with exit 2. Twelve fixture tests passed. Real placement and ownership remain to be measured."
 
-
 [[area]]
 id = "storage"
 status = "planned"
@@ -284,17 +297,23 @@ result = "Source-backed resources and observed Android mappings are recorded sep
 
 [[area]]
 id = "display"
-status = "planned"
-evidence = []
+status = "device-verified"
 components = []
-paths = ["docs/hardware-inventory.md", "drivers/display/*"]
+paths = ["docs/hardware-inventory.md", "drivers/display/*", "package/ShennongProbe/H1Sec.*", "package/ShennongProbe/FirmwareCheckpoint.*"]
 inputs = ["Panel, controller and handoff framebuffer description pending"]
 configuration = ["No board display component selected"]
 procedure = ["Identify board panel and firmware display interface from matched sources"]
-findings = ["UEFI ConOut in the diagnostic is not display bring-up evidence"]
+findings = ["UEFI ConOut in the diagnostic is not display bring-up evidence", "The board screenshot confirms the retained ABL splash can display the early firmware marker."]
 completion = ["Validate framebuffer and board display initialization on hardware"]
-limits = ["No framebuffer or panel test"]
-next_action = ["Identify panel and required rails from board DTBO"]
+limits = ["On-device splash output only. GOP, panel initialization, display driver and GPU remain unverified."]
+next_action = ["Observe DXE's third band in the repaired image before qualifying GOP."]
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/h1-fastboot.md"
+revision = "02271e5edcb12504f142b7b6559566e8945ebe8d"
+command = "fastboot boot shennong-unixnu-uefi-h1.img; inspect user photo"
+result = "2026-11-29. Two white stripes match the firmware SEC-success marker on the retained framebuffer."
 
 [[area]]
 id = "input"
@@ -373,14 +392,14 @@ next_action = ["Compare board DTBO regulators and platform clocks with vendor so
 id = "packaging"
 status = "host-verified"
 components = ["SoftwareAES", "XnuPrelink"]
-paths = [".gitignore", "package/README.md", "proprietary-files.txt"]
+paths = [".gitignore", "package/README.md", "proprietary-files.txt", "scripts/build-shennong-uefi-h1.py", "patches/uefi/*"]
 inputs = ["Pinned iPadOS 17.7.11 (21H461) profile, public XNU source and Mu Basecore"]
 configuration = ["Keep prelink and crypto components in the config; no proprietary asset or image in Git"]
 procedure = ["Build generic EFI, inspect hashes; run XNU preflight separately"]
-findings = ["Six AArch64 EFI outputs; XNU archive input preflight passed but compilation stopped at missing toolchain"]
+findings = ["Six AArch64 EFI outputs; XNU archive input preflight passed but compilation stopped at missing toolchain", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs."]
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
-limits = ["Observed EFI build does not test SoftwareAES or XnuPrelink on target or qualify IPSW/KernelCache inputs"]
-next_action = ["Qualify the cross toolchain and exact Board/BuildManifest identity"]
+limits = ["L4 for the standalone board firmware container. Payload assembly with DarwinBoot and iPhone kernel/userland remains unverified."]
+next_action = ["Keep the exact H1 digest for real retest and use separately qualified inputs for XNU payload assembly."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/bringup.md"
@@ -395,18 +414,25 @@ revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "audit-iphone-donor.py 24A446/24B156; isolated unixnu defconfig, status --json and ipsw info"
 result = "2026-11-28. Both iPhone17,1 donor audits passed and produced distinct ARM64e KernelCache hashes. The isolated 24A446 Format 2 profile resolved the local SM8650 layer, the pinned public XNU baseline and 72 patch paths. XNU patch application, iPhone prelink, APFS and device startup await validation."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/h1-fastboot.md"
+revision = "02271e5edcb12504f142b7b6559566e8945ebe8d"
+command = "build-shennong-uefi-h1.py with and without --original-checkpoint; cmp; sha256sum"
+result = "2026-11-29, L4. Original 99c453a79e7356385d9a197b57bed16ca8bab9714e7ee1b6e3c98fe0d27f4c69 and repaired 5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858 verified in Android v0 containers."
+
 [[area]]
 id = "diagnostics"
-status = "host-verified"
+status = "device-verified"
 components = []
 paths = ["scripts/invoke-wsl.py", "scripts/probe-device.py", "tests/test_probe_device.py", "package/ShennongProbe/*", "scripts/build-handoff.sh"]
 inputs = ["Windows Platform Tools, actual WSL registration and pinned Mu Basecore"]
 configuration = ["Checked argv-based WSL launcher; allowlisted read-only ADB/Fastboot; console-only EFI probe"]
 procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/headers"]
-findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence"]
+findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
-limits = ["No PII, no partition writes; probe register accesses may trap and are not verified on-device"]
-next_action = ["Capture real Fastboot variables when the user manually enters Bootloader Fastboot"]
+limits = ["On-device verified for the SEC screen path only. No board DXE log, serial channel or PAC measurements qualified."]
+next_action = ["Record the repaired candidate's last visible marker and stock recovery."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/bringup.md"
@@ -427,3 +453,29 @@ reference = "docs/h1-fastboot.md"
 revision = "69c64921423e5b9db50cd9b434134ca1b3c5721f"
 command = "Build both SEC modes and run test-h1-sec.py with and without --measure"
 result = "2026-11-29. The measurement image shows CurrentEL, loaded Image base, FDT base and FDT size in EL1 and EL2 QEMU controls. Exact 552960-byte raster, 8192-byte guards and a no-write wrong-base control passed. The default H1 image is byte-identical to the hardware-tested image. Measurements on the phone await the next test."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/h1-fastboot.md"
+revision = "74d1dd1fd1c812d92a56986d57862551ee0ada4a"
+command = "fastboot boot shennong-h1-measure.img; read E/I/D/N from screen; adb shell getprop sys.boot_completed"
+result = "2026-11-29. Independent SEC measurement showed EL1, Image 0xa8080000, FDT 0xb7dfe000, size 0x0012f964 and confirmed Android recovery."
+
+[[area]]
+id = "ios27-iphone-userland"
+status = "host-verified"
+components = []
+paths = ["profiles/os/ios-27*", "donors/*", "scripts/check-iphone-prelink.py", "scripts/build-iphone-kernel.sh"]
+inputs = ["iPhone17,1 d93ap iOS 27.0.1 24A446 with pinned public XNU sources and matching donor metadata."]
+configuration = ["Independent arm64e profile with 4 KiB page target. The default iPadOS profile is a separate host baseline."]
+procedure = ["Resolve the named profile in isolated UniXNU, build the source kernel and inspect prelink inputs against the selected donor."]
+findings = ["Source XNU host build and standalone QEMU checkpoints are recorded. Strict prelink rejected unresolved references."]
+completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
+limits = ["Status applies to host profile and source-kernel checks only. No iPhone userland execution observed on this candidate."]
+next_action = ["Keep the unresolved prelink inputs isolated and resume device work at H1 DXE before DarwinBoot handoff."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
+command = "Resolve the isolated iPhone profile and run the pinned ARM64e source kernel build and prelink inspection"
+result = "2026-11-28/29. L1 profile resolution and L3 source-kernel build passed. The 2026-11-29 strict prelink pass stopped at 147 unresolved references."

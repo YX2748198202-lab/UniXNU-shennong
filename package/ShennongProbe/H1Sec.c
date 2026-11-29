@@ -209,3 +209,31 @@ H1Draw(const unsigned char *fdt, const unsigned char *image
 #endif
     __asm__ volatile("dsb sy" ::: "memory");
 }
+
+#ifdef H1_FIRMWARE_MARKER
+int
+H1FirmwareMarker(const unsigned char *fdt, const unsigned char *image, unsigned phase)
+{
+    if (phase < 1 || phase > 3 || !FindSplash(fdt, image)) {
+        return 0;
+    }
+
+    volatile uint32_t *pixel = (volatile uint32_t *)(uintptr_t)DisplayBase;
+    for (unsigned band = 0; band < 6; ++band) {
+        const uint32_t color = band % 2 == 0 && band / 2 < phase ? 0xffffffffu : 0xff202020u;
+        for (unsigned i = 0; i < DisplayPixels * BandRows; ++i) {
+            *pixel++ = color;
+        }
+    }
+
+    uintptr_t ctr;
+    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    const uintptr_t line = 4ull << ((ctr >> 16) & 15);
+    for (uintptr_t address = DisplayBase & ~(line - 1);
+         address < DisplayBase + MarkerPixels * sizeof(uint32_t); address += line) {
+        __asm__ volatile("dc cvac, %0" :: "r"(address) : "memory");
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+    return 1;
+}
+#endif
