@@ -17,9 +17,12 @@ modes.add_argument("--bootstrap-stack", action="store_true",
                    help="set and read back both original stack pointers before clearing tables")
 modes.add_argument("--bootstrap-tables", action="store_true",
                    help="build and read back bounded native tables before programming the MMU")
+modes.add_argument("--bootstrap-mmu", action="store_true",
+                   help="run the native MMU switch and verify execution at both aliases")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-check_stack = args.bootstrap_stack or args.bootstrap_tables
+check_tables = args.bootstrap_tables or args.bootstrap_mmu
+check_stack = args.bootstrap_stack or check_tables
 check_boot_args = args.boot_args or check_stack
 kernel = args.kernel
 out = args.output
@@ -31,8 +34,10 @@ entry = 0xfffffff007418488
 vector = 0xfffffff007419000
 first = 0xfffffff00741a05c
 witness_hook = first + (48 if check_boot_args else 12)
-stack_hook = first + (0x78 if args.bootstrap_tables else 0x68)
+stack_hook = first + (0x78 if check_tables else 0x68)
 tables_hook = first + 0x230
+mmu_pre_hook = 0xfffffff00741a340
+mmu_post_hook = 0xfffffff00741a358
 aligned_start = (entry + 63) & ~63
 
 def le_u32(data, off):
@@ -47,12 +52,16 @@ count=le_u32(binary,16)
 offset=32
 exec_segment=None
 thread_entry=None
+segments = {}
 for _ in range(count):
     command,length=struct.unpack_from('<II',binary,offset)
     assert length>=8 and offset+length<=32+le_u32(binary,20)
-    if command==0x19 and binary[offset+8:offset+24].rstrip(b'\0')==b'__TEXT_EXEC':
-        assert le_u32(binary,offset+60)&4
-        exec_segment=struct.unpack_from('<4Q',binary,offset+24)
+    if command == 0x19:
+        name = binary[offset + 8:offset + 24].rstrip(b'\0')
+        segments[name] = struct.unpack_from('<4Q', binary, offset + 24)
+        if name == b'__TEXT_EXEC':
+            assert le_u32(binary,offset+60)&4
+            exec_segment = segments[name]
     if command==5:
         assert thread_entry is None and length==288
         thread_entry,=struct.unpack_from('<Q',binary,offset+272)
@@ -82,12 +91,25 @@ if check_stack:
     symtab = subprocess.check_output(['llvm-nm', '-n', kernel], text=True)
     assert 'fffffff007b88000 S _intstack_top\n' in symtab
     assert 'fffffff007b90000 S _excepstack_top\n' in symtab
-if args.bootstrap_tables:
+if check_tables:
     assert 'fffffff007172000 S _bootstrap_pagetables\n' in symtab
     assert struct.unpack_from('<9I', binary, mapped(first + 0x68)) == (
         0xD0002E3E, 0x910A63DE, 0x8B1603DE, 0xCB1703DE, 0xD2800000,
         0xAA1903E1, 0xD2800202, 0xD377D842, 0xF8008420)
     assert struct.unpack_from('<2I', binary, mapped(tables_hook - 4)) == (0xD5033B9F, 0x14000001)
+if args.bootstrap_mmu:
+    # Preserve the native SCTLR write and ISB, and pin both replaced instructions.
+    assert struct.unpack_from('<7I', binary, mapped(mmu_pre_hook)) == (
+        0xF2E00000, 0xF2C00000, 0xF2A68A80, 0xF28B27A0,
+        0xD5181000, 0xD5033FDF, 0xF2E00001)
+    const_vm, _, const_file, const_size = segments[b'__DATA_CONST']
+    tcr_offset = 0xfffffff00716fca0 - const_vm
+    assert 0 <= tcr_offset <= const_size - 8
+    assert struct.unpack_from('<Q', binary, const_file + tcr_offset) == (0x22A51A251A,)
+    # The live x23 check pins the same low 21 bits as this Mach-O base.
+    # All instructions fetched with translation enabled and the installed
+    # vector table are inside the executable block checked by read_mapping.
+    assert entry >> 21 == mmu_post_hook >> 21 == (0xfffffff007414000 + 0x7ff) >> 21
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -141,7 +163,9 @@ transition:
     cmp x11, #1440
     b.ne halt
     ldp x10, x11, [x0, #0x48]
-#if defined(SHENNONG_BOOTSTRAP_TABLES)
+#if defined(SHENNONG_BOOTSTRAP_MMU)
+    cmp x10, #650
+#elif defined(SHENNONG_BOOTSTRAP_TABLES)
     cmp x10, #600
 #elif defined(SHENNONG_BOOTSTRAP_STACK)
     cmp x10, #550
@@ -305,8 +329,13 @@ draw_stack_result:
 
 .global bootstrap_tables_witness
 bootstrap_tables_witness:
-    // The original code has built the tables and executed DSB ISH. Read
-    // both mappings without installing translation registers or using SP.
+    // The original code has built the tables and executed DSB ISH.
+#ifdef SHENNONG_BOOTSTRAP_MMU
+    mov x6, x30
+    eor x10, x22, x23
+    tst x10, #0x1fffff
+    b.ne tables_failed
+#endif
     adr x14, _start
     mov x13, x14
     mov x9, x25
@@ -321,14 +350,24 @@ bootstrap_tables_witness:
     add x14, x14, x23
     add x9, x25, #1, lsl #12
     bl read_mapping
+#ifdef SHENNONG_BOOTSTRAP_MMU
+    mov x30, x6
+    mov x16, #1
+#endif
     mov w15, #0xff
     movk w15, #0xff00, lsl #16
     b draw_tables_result
 tables_guard_failed:
+#ifdef SHENNONG_BOOTSTRAP_MMU
+    mov x16, #0
+#endif
     mov w15, #0x8000
     movk w15, #0xffff, lsl #16
     b draw_tables_result
 tables_failed:
+#ifdef SHENNONG_BOOTSTRAP_MMU
+    mov x16, #0
+#endif
     mov w15, #0
     movk w15, #0xffff, lsl #16
 draw_tables_result:
@@ -341,13 +380,21 @@ draw_tables_result:
     subs x14, x14, #1
     b.ne 4b
     dsb sy
+#ifdef SHENNONG_BOOTSTRAP_MMU
+    cbnz x16, xnu_common_start
+#endif
     b halt
 
 // x9 is the L1 root, x13 the address to translate, x14 the expected PA.
 read_mapping:
     ubfx x10, x13, #30, #8
     ldr x11, [x9, x10, lsl #3]
+#ifdef SHENNONG_BOOTSTRAP_MMU
+    // Only accept the exact table attributes emitted by the pinned build.
+    bic x10, x11, #0xfffffffff000
+#else
     and x10, x11, #0xfff
+#endif
     cmp x10, #3
     b.ne tables_failed
     and x12, x11, #0xfffffffff000
@@ -359,7 +406,11 @@ read_mapping:
     b.hs tables_failed
     ubfx x10, x13, #21, #9
     ldr x11, [x12, x10, lsl #3]
+#ifdef SHENNONG_BOOTSTRAP_MMU
+    bic x10, x11, #0xffffffe00000
+#else
     and x10, x11, #0x7ff
+#endif
     cmp x10, #0x601
     b.ne tables_failed
     and x11, x11, #0xffffffe00000
@@ -368,6 +419,90 @@ read_mapping:
     cmp x11, x14
     b.ne tables_failed
     ret
+#ifdef SHENNONG_BOOTSTRAP_MMU
+.global mmu_pre_witness, mmu_post_witness
+mmu_pre_witness:
+    // Read back the native register writes while the old physical display
+    // path is still usable. No load or store uses either bootstrap SP.
+    mrs x9, tcr_el1
+    ldr x10, =0x22a51a251a
+    cmp x9, x10
+    b.ne mmu_failed
+    mrs x9, ttbr0_el1
+    cmp x9, x25
+    b.ne mmu_failed
+    mrs x9, ttbr1_el1
+    add x10, x25, #1, lsl #12
+    cmp x9, x10
+    b.ne mmu_failed
+    mrs x9, mair_el1
+    ldr x10, =0x0c0804ff00bb44ff
+    cmp x9, x10
+    b.ne mmu_failed
+    mov w15, #0xff00
+    movk w15, #0xffff, lsl #16
+    bl draw_mmu_result
+    // The call only uses scratch registers. Restore the native return target.
+    mov x30, x19
+    movk x0, #0, lsl #48
+    b xnu_mmu_resume
+
+mmu_post_witness:
+    // This branch runs after the original SCTLR write and ISB. Use only
+    // registers until back at the identity alias with translation off.
+    mrs x9, sctlr_el1
+    mov x10, #0x1005
+    and x11, x9, x10
+    cmp x11, x10
+    b.ne mmu_post_failed
+    adr x7, mmu_virtual_entry
+    sub x7, x7, x23
+    add x7, x7, x22
+    adr x8, mmu_identity_return
+    br x7
+mmu_virtual_entry:
+    adr x11, mmu_virtual_entry
+    cmp x11, x7
+    cset x16, eq
+    br x8
+mmu_post_failed:
+    mov x16, #0
+mmu_identity_return:
+    bic x9, x9, #1
+    bic x9, x9, #4
+    bic x9, x9, #0x1000
+    dsb sy
+    msr sctlr_el1, x9
+    isb
+    tlbi vmalle1
+    dsb sy
+    isb
+    mrs x9, sctlr_el1
+    mov x10, #0x1005
+    tst x9, x10
+    b.ne halt
+    cbz x16, mmu_failed
+    mov w15, #0xff00
+    movk w15, #0xff00, lsl #16
+    bl draw_mmu_result
+    b halt
+mmu_failed:
+    mov w15, #0
+    movk w15, #0xffff, lsl #16
+    bl draw_mmu_result
+    b halt
+draw_mmu_result:
+    mov x17, #0xfc400000
+    ldr x13, =(5760 * 600)
+    add x13, x17, x13
+    mov x14, #36000
+5:
+    stp w15, w15, [x13], #8
+    subs x14, x14, #1
+    b.ne 5b
+    dsb sy
+    ret
+#endif
 #endif
 #endif
 halt:
@@ -389,9 +524,13 @@ if check_stack:
     linked_symbols += [f'--defsym=xnu_stack_resume={witness_hook + 4:#x}',
                        '--defsym=xnu_intstack_top=0xfffffff007b88000',
                        '--defsym=xnu_excepstack_top=0xfffffff007b90000']
-if args.bootstrap_tables:
+if check_tables:
     cc.append('-DSHENNONG_BOOTSTRAP_TABLES')
     linked_symbols.append(f'--defsym=xnu_tables_resume={stack_hook + 4:#x}')
+if args.bootstrap_mmu:
+    cc.append('-DSHENNONG_BOOTSTRAP_MMU')
+    linked_symbols += [f'--defsym=xnu_common_start={tables_hook + 4:#x}',
+                       f'--defsym=xnu_mmu_resume={mmu_pre_hook + 4:#x}']
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
                 out/'entry.o', '-o', out/'entry.elf'], check=True)
@@ -412,12 +551,22 @@ if check_stack:
     assert aligned_start < stack_witness < aligned_start + len(patch)
     stack_offset = mapped(stack_hook)
     modified[stack_offset:stack_offset + 4] = branch(stack_hook, stack_witness)
-if args.bootstrap_tables:
+if check_tables:
     tables_witness = next(int(line.split()[0],16) for line in symbols.splitlines()
                           if line.endswith(' T bootstrap_tables_witness'))
     assert aligned_start < tables_witness < aligned_start + len(patch)
     tables_offset = mapped(tables_hook)
     modified[tables_offset:tables_offset + 4] = branch(tables_hook, tables_witness)
+if args.bootstrap_mmu:
+    assert entry >> 21 == (aligned_start + len(patch) - 1) >> 21
+    mmu_hooks = {}
+    for at, label in ((mmu_pre_hook, 'mmu_pre_witness'), (mmu_post_hook, 'mmu_post_witness')):
+        target = next(int(line.split()[0], 16) for line in symbols.splitlines()
+                      if line.endswith(f' T {label}'))
+        assert aligned_start <= target < aligned_start + len(patch)
+        offset = mapped(at)
+        modified[offset:offset + 4] = branch(at, target)
+        mmu_hooks[at] = target
 output=out/'kernel.macho'
 output.write_bytes(modified)
 assert len(modified)==len(binary)
@@ -431,11 +580,17 @@ if check_stack:
     diff.append((stack_offset, 4))
     summary.update(stack_hook=hex(stack_hook), stack_witness=hex(stack_witness),
                    halt='after both original SP writes and register checks, before page table clearing')
-if args.bootstrap_tables:
+if check_tables:
     diff.append((tables_offset, 4))
     summary.update(tables_hook=hex(tables_hook), tables_witness=hex(tables_witness),
                    halt='after original bootstrap table writes and descriptor checks, before programming the MMU')
+if args.bootstrap_mmu:
+    diff.extend((mapped(at), 4) for at in mmu_hooks)
+    summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
+                   halt='after native MMU enable and a high-alias execution check, with translation off')
 (out/'entry.json').write_text(json.dumps(summary,indent=2)+'\n')
 with (out/'entry.dis').open('w') as log:
-    subprocess.run(['llvm-objdump','-d',f'--start-address={entry:#x}', f'--stop-address={(tables_hook if args.bootstrap_tables else stack_hook if check_stack else witness_hook) + 4:#x}',output],stdout=log,check=True)
+    last_hook = mmu_post_hook if args.bootstrap_mmu else tables_hook if check_tables else stack_hook if check_stack else witness_hook
+    subprocess.run(['llvm-objdump', '-d', f'--start-address={entry:#x}',
+                    f'--stop-address={last_hook + 4:#x}', output], stdout=log, check=True)
 print(json.dumps(summary,indent=2))

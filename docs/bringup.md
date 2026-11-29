@@ -10,7 +10,7 @@
 | 2 UniXNU | H2/H3 由 `FirmwareBds.c` 触发诊断交接。正常 Boot Manager、菜单、配置解析与启动项枚举待真机验证。 |
 | 3 Payload | 主机回读诊断 FV 中的 ARM64 Mach-O 与精简 ADT。正常 `unixnu.toml`、`xnu` 菜单项、ADT sidecar 与适用信任缓存待验收。 |
 | 4 DarwinBoot | H2/L6 验证 `ExitBootServices` 后交接真实 ARM64 XNU。正常 Payload、信任缓存及拒绝后返回菜单待核验。 |
-| 5 Kernel Entry | H3 验证 `VBAR_EL1` 和四次原始 `boot_args` 读取。两组启动栈寄存器与初始页表描述符读回通过。MMU、完整 ADT 和 Platform Expert 待验证。 |
+| 5 Kernel Entry | H3 验证 `VBAR_EL1` 和四次原始 `boot_args` 读取。两组启动栈寄存器与初始页表描述符读回通过。原始 MMU 切换和高虚址执行已通过诊断检查点。`_arm_init`、完整 ADT 和 Platform Expert 待验证。 |
 | 6 Storage & Root Volume | UFS、OS/SystemOS、根卷与由此启动 `launchd` 待验收。现有 Android userdata 作为设备数据区管理。 |
 | 7 Userland | iPhone iOS 27 `launchd`、Data 卷与可见用户态待验收。 |
 
@@ -25,7 +25,7 @@
 | L4 Payload / 启动镜像 | 诊断 BootShim、FD 与 Android v0 通过离线回读，已核对内嵌的 ARM64 XNU 与诊断 ADT。完整系统镜像待验证。 |
 | L5 实机 UEFI | H1 通过。覆盖 SEC → DXE、EFI 应用 GOP 输出与板级 BDS，已核验原厂 Android 恢复。见 [H1 证据](h1-fastboot.md)。 |
 | L6 DarwinBoot → XNU | 真机交接通过。真实 ARM64 XNU 执行到前三条原始 CPU 入口指令。见 [实机证据](engineering-state.md#h2-真实-xnu-入口交接验收2026-11-29)。 |
-| L7 实机内核初始化 | H3 首个检查点通过。已核验真实 XNU 的异常向量设置和启动参数读取，两组启动栈寄存器与初始页表描述符读回通过。启用 MMU 待验证。 |
+| L7 实机内核初始化 | H3 首个检查点通过。已核验真实 XNU 的异常向量设置和启动参数读取，两组启动栈寄存器与初始页表描述符读回通过。已在真机验证原始 MMU 开启和高虚址执行。`_arm_init` 待验证。见 [MMU 实机证据](engineering-state.md#h3-原始-mmu-切换实机验收2026-11-29)。 |
 | L8 UFS / 根卷 | 未测试。 |
 | L9 BSD / iOS 用户态 | 未测试。 |
 | L10 设备功能 | 未测试。 |
