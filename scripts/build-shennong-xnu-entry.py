@@ -21,9 +21,12 @@ modes.add_argument("--bootstrap-mmu", action="store_true",
                    help="run the native MMU switch and verify execution at both aliases")
 modes.add_argument("--arm-init", action="store_true",
                    help="follow the native MMU path into the original arm_init stack prologue")
+modes.add_argument("--platform-expert", action="store_true",
+                   help="verify the original boot argument copy and early Platform Expert")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-check_mmu = args.bootstrap_mmu or args.arm_init
+check_arm_init = args.arm_init or args.platform_expert
+check_mmu = args.bootstrap_mmu or check_arm_init
 check_tables = args.bootstrap_tables or check_mmu
 check_stack = args.bootstrap_stack or check_tables
 check_boot_args = args.boot_args or check_stack
@@ -44,6 +47,12 @@ mmu_post_hook = 0xfffffff00741a358
 arm_init = 0xfffffff0079e0298
 arm_init_post_hook = arm_init + 0x3c
 arm_init_guard = 0xfffffff007acc828
+boot_copy_hook = 0xfffffff0079e0828
+pe_return_hook = 0xfffffff0079e0850
+const_boot_args = 0xfffffff00716fcf0
+boot_args_pointer = 0xfffffff007170170
+pe_state = 0xfffffff007201c40
+dt_root = 0xfffffff007201868
 aligned_start = (entry + 63) & ~63
 
 def le_u32(data, off):
@@ -117,7 +126,7 @@ if check_mmu:
     # vector table are inside the executable block checked by read_mapping.
     assert entry >> 21 == mmu_post_hook >> 21 == (0xfffffff007414000 + 0x7ff) >> 21
 
-if args.arm_init:
+if check_arm_init:
     assert f'{arm_init:016x} s _arm_init\n' in symtab
     assert f'{arm_init_guard:016x} S ___stack_chk_guard\n'.lower() in symtab.lower()
     # Pin the return into C and every native instruction executed there.
@@ -133,6 +142,20 @@ if args.arm_init:
     assert data_vm + data_size <= arm_init_guard <= data_vm + data_span - 8
     stack_vm, stack_span, _, _ = segments[b'__BOOTDATA']
     assert stack_vm <= 0xfffffff007b88000 - 0xd0 < 0xfffffff007b88000 <= stack_vm + stack_span
+
+if args.platform_expert:
+    # The locked executable is not a fileset. This build has no rebase
+    # entries on the native arm_init path before the boot_args copy.
+    assert le_u32(binary, 12) == 2 and not (le_u32(binary, 24) & 0x80000000)
+    assert struct.unpack_from('<6I', binary, mapped(arm_init_post_hook + 0x14)) == (
+        0xf0ffbbe9, 0x91317d29, 0xf0ffbbea, 0x91317d4a, 0xeb09015f, 0x1a9f07eb)
+    assert le_u32(binary, mapped(0xfffffff0074101b0)) == 0xd65f03c0
+    assert struct.unpack_from('<11I', binary, mapped(boot_copy_hook)) == (
+        0x940019d2, 0x90ffbc88, 0xf900b914, 0x102b0173, 0xd503201f, 0xaa1303e0,
+        0x97e8adc3, 0x52800000, 0xaa1403e1, 0x97ff1508, 0x97e8f9e4)
+    for addr, name in ((const_boot_args, '_const_boot_args'), (boot_args_pointer, '_BootArgs'),
+                       (pe_state, '_PE_state'), (dt_root, '_DTRootNode')):
+        assert f'{addr:016x} S {name}\n' in symtab
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -547,8 +570,14 @@ arm_init_witness:
     b.ne arm_init_failed
     cmp x11, x23
     b.ne arm_init_failed
+#ifdef SHENNONG_PLATFORM_EXPERT
+    // Replay the displaced call. The pinned TBI routine consists of RET.
+    bl xnu_set_kernel_tbi
+    b xnu_arm_init_resume
+#else
     mov x16, #1
     b arm_init_return
+#endif
 arm_init_failed:
     mov x16, #0
 arm_init_return:
@@ -557,6 +586,100 @@ arm_init_return:
     sub x8, x8, x22
     add x8, x8, x23
     br x8
+#ifdef SHENNONG_PLATFORM_EXPERT
+.global boot_copy_witness, pe_return_witness
+boot_copy_witness:
+    // The original memmove reads the ABI-sized object from DarwinBoot.
+    ldr x8, =xnu_const_boot_args
+    cmp x0, x8
+    b.ne arm_init_failed
+    cmp x1, x19
+    b.ne arm_init_failed
+    cmp x2, #0x480
+    b.ne arm_init_failed
+    ldp x8, x9, [x19, #8]
+    cmp x8, x22
+    b.ne arm_init_failed
+    cmp x9, x23
+    b.ne arm_init_failed
+    ldr w8, [x19, #0x68]
+    cmp w8, #656
+    b.ne arm_init_failed
+    ldr x8, [x19, #0x60]
+    add x9, x19, #1, lsl #12
+    cmp x8, x9
+    b.ne arm_init_failed
+    sub x10, x8, x22
+    add x10, x10, #656
+    ldr x11, [x19, #0x18]
+    cmp x10, x11
+    b.hi arm_init_failed
+    mrs x9, cpacr_el1
+    tbz x9, #20, arm_init_failed
+    // The ADT is on the page after args. The first word is the root
+    // property count, followed by the child count (one /chosen node).
+    at s1e1r, x8
+    isb
+    mrs x9, par_el1
+    tbnz x9, #0, arm_init_failed
+    ubfx x9, x9, #12, #40
+    sub x10, x8, x22
+    add x10, x10, x23
+    cmp x9, x10, lsr #12
+    b.ne arm_init_failed
+    ldr x9, [x8]
+    mov x10, #1
+    orr x10, x10, #0x100000000
+    cmp x9, x10
+    b.ne arm_init_failed
+    bl xnu_copy_boot_args
+    // Compare the full native copy before the original _BootArgs store.
+    mov x10, #0
+1:
+    ldr x8, [x19, x10]
+    ldr x9, [x20, x10]
+    cmp x8, x9
+    b.ne arm_init_failed
+    add x10, x10, #8
+    cmp x10, #0x480
+    b.lo 1b
+    b xnu_copy_resume
+
+pe_return_witness:
+    // This gate runs after PE_init_platform(FALSE, args) returns.
+    ldr x8, =xnu_boot_args_pointer
+    ldr x8, [x8]
+    cmp x8, x20
+    b.ne arm_init_failed
+    ldr x9, =xnu_pe_state
+    ldr w10, [x9]
+    cmp w10, #1
+    b.ne arm_init_failed
+    ldp x11, x12, [x9, #0x98]
+    ldr x13, [x20, #0x60]
+    cmp x11, x13
+    b.ne arm_init_failed
+    cmp x12, x20
+    b.ne arm_init_failed
+    ldr x10, [x9, #0xa8]
+    cmp x10, #656
+    b.ne arm_init_failed
+    ldr x9, =xnu_dt_root
+    ldp x11, x12, [x9]
+    cmp x11, x13
+    b.ne arm_init_failed
+    cmp x12, x10
+    b.ne arm_init_failed
+    ldr x11, [x9, #0x10]
+    add x12, x13, x10
+    cmp x11, x12
+    b.ne arm_init_failed
+    ldr w10, [x9, #0x18]
+    cmp w10, #1
+    b.ne arm_init_failed
+    mov x16, #1
+    b arm_init_return
+#endif
 #else
 .global mmu_post_witness
 mmu_post_witness:
@@ -595,12 +718,17 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
+#ifdef SHENNONG_PLATFORM_EXPERT
+    mov w15, #0x8000
+    movk w15, #0xffff, lsl #16
+#else
 #ifdef SHENNONG_ARM_INIT
     mov w15, #0xffff
 #else
     mov w15, #0xff00
 #endif
     movk w15, #0xff00, lsl #16
+#endif
     bl draw_mmu_result
     b halt
 mmu_failed:
@@ -648,12 +776,24 @@ if check_mmu:
     cc.append('-DSHENNONG_BOOTSTRAP_MMU')
     linked_symbols += [f'--defsym=xnu_common_start={tables_hook + 4:#x}',
                        f'--defsym=xnu_mmu_resume={mmu_pre_hook + 4:#x}']
-if args.arm_init:
+if check_arm_init:
     cc.append('-DSHENNONG_ARM_INIT')
     linked_symbols += [f'--defsym=xnu_arm_init={arm_init:#x}',
                        f'--defsym=xnu_arm_init_post={arm_init_post_hook:#x}',
                        f'--defsym=xnu_arm_init_guard={arm_init_guard:#x}',
                        '--defsym=xnu_exception_vectors=0xfffffff007414000']
+if args.platform_expert:
+    cc.append('-DSHENNONG_PLATFORM_EXPERT')
+    linked_symbols += [
+        '--defsym=xnu_set_kernel_tbi=0xfffffff0074101b0',
+        f'--defsym=xnu_arm_init_resume={arm_init_post_hook+4:#x}',
+        '--defsym=xnu_copy_boot_args=0xfffffff0079e6f70',
+        f'--defsym=xnu_copy_resume={boot_copy_hook+4:#x}',
+        f'--defsym=xnu_const_boot_args={const_boot_args:#x}',
+        f'--defsym=xnu_boot_args_pointer={boot_args_pointer:#x}',
+        f'--defsym=xnu_pe_state={pe_state:#x}',
+        f'--defsym=xnu_dt_root={dt_root:#x}',
+    ]
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
                 out/'entry.o', '-o', out/'entry.elf'], check=True)
@@ -683,8 +823,11 @@ if check_tables:
 if check_mmu:
     assert entry >> 21 == (aligned_start + len(patch) - 1) >> 21
     mmu_hooks = {}
-    post = (arm_init_post_hook, 'arm_init_witness') if args.arm_init else (mmu_post_hook, 'mmu_post_witness')
-    for at, label in ((mmu_pre_hook, 'mmu_pre_witness'), post):
+    post = (arm_init_post_hook, 'arm_init_witness') if check_arm_init else (mmu_post_hook, 'mmu_post_witness')
+    hooks = [(mmu_pre_hook, 'mmu_pre_witness'), post]
+    if args.platform_expert:
+        hooks += [(boot_copy_hook, 'boot_copy_witness'), (pe_return_hook, 'pe_return_witness')]
+    for at, label in hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                       if line.endswith(f' T {label}'))
         assert aligned_start <= target < aligned_start + len(patch)
@@ -713,6 +856,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native PE_init_platform(FALSE, args) and SecureDT state readbacks'
+                         if args.platform_expert else
                          'after native MMU enable and a high-alias execution check, with translation off'))
 (out/'entry.json').write_text(json.dumps(summary,indent=2)+'\n')
 with (out/'entry.dis').open('w') as log:
@@ -726,9 +871,10 @@ with (out/'entry.dis').open('w') as log:
         last_hook = witness_hook
     subprocess.run(['llvm-objdump', '-d', f'--start-address={entry:#x}',
                     f'--stop-address={last_hook + 4:#x}', output], stdout=log, check=True)
-if args.arm_init:
+if check_arm_init:
     with (out/'arm-init.dis').open('w') as log:
-        for start, end in ((mmu_post_hook, 0xfffffff00741a3a0), (arm_init, arm_init_post_hook + 4)):
+        last = pe_return_hook if args.platform_expert else arm_init_post_hook
+        for start, end in ((mmu_post_hook, 0xfffffff00741a3a0), (arm_init, last + 4)):
             subprocess.run(['llvm-objdump', '-d', f'--start-address={start:#x}',
                             f'--stop-address={end:#x}', output], stdout=log, check=True)
 print(json.dumps(summary,indent=2))
