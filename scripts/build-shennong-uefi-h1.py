@@ -23,8 +23,10 @@ STACK_SIZE = 0x40000
 HEAP_SIZE = 0x1000000
 H2_HEAP_SIZE = 40 * 1024 * 1024
 H2_NATIVE_FD_SIZE = 8 * 1024 * 1024
+H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-stack",
+                            "mapped-bootstrap-tables", "mapped-bootstrap-mmu")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
-                       "mapped": 118 * 1024 * 1024, "mapped-boot-args": 118 * 1024 * 1024, "mapped-bootstrap-stack": 118 * 1024 * 1024, "mapped-bootstrap-tables": 118 * 1024 * 1024}
+                       **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
 STACK_BASE = FD_BASE + FD_SIZE
 HEAP_BASE = STACK_BASE + STACK_SIZE
@@ -119,8 +121,9 @@ H2_MMU_ENTRY_FIXTURE_SHA256 = ("cfced36fdf5bbeec6e411c3cf2c441f575805eb1e1993ffc
                               "f1bc47056dea5ffa6f5d1df5c276ab1c0addbd12c2a09390df40d9cd7fbe9a33")
 
 
-# Both native profiles halt at the instrumented source XNU entry.
+# Each native profile halts at a bounded checkpoint in source-built XNU.
 H2_NATIVE_KERNEL_SHA256 = "d149ec470f596f19b40d6b538f2a0eae34819a6b0fd3dac3c9b3454f263767a9"
+H3_BOOTSTRAP_MMU_KERNEL_SHA256 = "28f0df632579a702e1c25c9dec9b26dfece854a45eb2858ece81521bc279859a"
 H3_BOOTSTRAP_TABLES_KERNEL_SHA256 = "5c85e48e973045b261c7a7bdffc62f3fe557714ac7c426c5d269e1b55c551d5e"
 H3_BOOTSTRAP_STACK_KERNEL_SHA256 = "ab0079ee65518c4cdac9a223c246611193ca107d868303f5e48ff4dda864956b"
 H3_BOOT_ARGS_KERNEL_SHA256 = "e5296dda1f65274da225bd1dfc3f2f5d306b063da9a2d224c6773707739c48a8"
@@ -419,17 +422,15 @@ def main():
             "mapped-boot-args": H3_BOOT_ARGS_KERNEL_SHA256,
             "mapped-bootstrap-stack": H3_BOOTSTRAP_STACK_KERNEL_SHA256,
             "mapped-bootstrap-tables": H3_BOOTSTRAP_TABLES_KERNEL_SHA256,
+            "mapped-bootstrap-mmu": H3_BOOTSTRAP_MMU_KERNEL_SHA256,
         }.get(args.h2_native_entry, H2_NATIVE_KERNEL_SHA256)
         if fixture_digests != (kernel_sha256, H2_MMU_ENTRY_FIXTURE_SHA256[1]):
             parser.error("--h2-native-entry requires the pinned source XNU checkpoint and ADT")
-        darwinboot_sha256 = {
-            "initial": DARWINBOOT_MMU_ENTRY_SHA256,
-            "window": DARWINBOOT_NATIVE_WINDOW_SHA256,
-            "mapped": DARWINBOOT_NATIVE_MAPPED_SHA256,
-            "mapped-boot-args": DARWINBOOT_NATIVE_MAPPED_SHA256,
-            "mapped-bootstrap-stack": DARWINBOOT_NATIVE_MAPPED_SHA256,
-            "mapped-bootstrap-tables": DARWINBOOT_NATIVE_MAPPED_SHA256,
-        }[args.h2_native_entry]
+        darwinboot_sha256 = DARWINBOOT_NATIVE_MAPPED_SHA256
+        if args.h2_native_entry == "initial":
+            darwinboot_sha256 = DARWINBOOT_MMU_ENTRY_SHA256
+        elif args.h2_native_entry == "window":
+            darwinboot_sha256 = DARWINBOOT_NATIVE_WINDOW_SHA256
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:
@@ -489,7 +490,7 @@ def main():
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
     configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
-              heap_size, darwinboot_sha256, fd_size, args.h2_native_entry in ("mapped", "mapped-boot-args", "mapped-bootstrap-stack", "mapped-bootstrap-tables"))
+              heap_size, darwinboot_sha256, fd_size, args.h2_native_entry in H2_NATIVE_MAPPED_PROFILES)
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)

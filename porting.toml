@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. SEC, DXE, GOP and board BDS ran on hardware. A diagnostic FV booted source-built ARM64 XNU through DarwinBoot and passed original VBAR setup, boot_args checks, both stack-pointer readbacks and initial table descriptor readbacks. Normal UniXNU menu, Payload, full kernel initialization, storage and native iPhone iOS 27 userland remain pending."
+summary = "Xiaomi 14 Pro 23116PN5BC. SEC, DXE, GOP and board BDS ran on hardware. A diagnostic FV booted source-built ARM64 XNU through DarwinBoot and passed original VBAR setup, boot_args checks, both stack-pointer readbacks initial table descriptor readbacks, original MMU enable and high virtual address execution. Normal UniXNU menu, Payload, full kernel initialization, storage and native iPhone iOS 27 userland remain pending."
 
 [[area]]
 id = "configuration"
@@ -126,8 +126,22 @@ configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place AR
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Verify diagnostic SEC, DXE, GOP, board BDS and DarwinBoot-to-XNU on the target. Separately verify the normal UniXNU menu, expected boot entries, visible volumes and full Payload handoff."]
-limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. Translation registers and MMU enable remain unverified. The diagnostic BDS calls DarwinBoot directly. The normal UniXNU Boot Manager, menu, config enumeration and Payload volume are pending."]
-next_action = ["Verify native translation-register setup, controlled MMU enable and instruction execution after the transition."]
+limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. Entry into _arm_init with translation active and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The normal UniXNU Boot Manager, menu, config enumeration and Payload volume are pending."]
+next_action = ["Keep the native MMU enabled into _arm_init and check the translated boot_args, startup stack and vectors. Verify the normal menu separately."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "f6a060993acbb3821cf1f39c40c4b939a7a152b2"
+command = "build-shennong-xnu-entry.py --bootstrap-mmu. build-shennong-uefi-h1.py --h2-native-entry mapped-bootstrap-mmu. Disassemble the witness and decode the packed image."
+result = "2026-11-29. The candidate retains the native SCTLR write and following ISB. It checks the original translation registers, probes executable low and high aliases, then returns to physical framebuffer output. Three prior checkpoint Mach-O files reproduced byte for byte."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "f6a060993acbb3821cf1f39c40c4b939a7a152b2"
+command = "Authorized adb reboot bootloader and fastboot boot of mapped-bootstrap-mmu. Observe the band immediately below blue and verify stock recovery with adb."
+result = "2026-11-29 22:25 China time, H3/L7 checkpoint. SHA-256 8010fc36c2b9f8e035db78884fb3c1ff50126dd801f653bf6a64be0af209db7d. Download and Booting OKAY, exit 0. The operator saw green below blue. Native translation-register readbacks, the original SCTLR write and ISB, high virtual address execution and return to the identity alias passed. The witness disabled translation for the marker and halted before _arm_init. Stock Android recovery verified through read-only ADB."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -592,7 +606,7 @@ paths = [".gitignore", "package/README.md", "proprietary-files.txt", "scripts/bu
 inputs = ["Pinned iPadOS 17.7.11 (21H461) profile, public XNU source and Mu Basecore"]
 configuration = ["Keep prelink and crypto components in the config; no proprietary asset or image in Git"]
 procedure = ["Build generic EFI, inspect hashes; run XNU preflight separately"]
-findings = ["Generic EFI and source-only ARM64 XNU built. The upstream packaging entry point is available. Public CI runs its structural preflight only", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT.", "The fourth H2 candidate changes only the pinned DarwinBoot entry in the nested FV.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed.", "The public action runs the official packaging entry point with --no-deps --check to validate the release plan. The local 21H461 plan resolves 59 ordered patches.", "The bootstrap-table candidate preserved the Android v0 shim and 20 of 21 firmware files. Decoder readback matched the pinned Mach-O and unchanged ADT and loader."]
+findings = ["The 5,627,904-byte mapped-bootstrap-mmu Android v0 image retained the previous BootShim and changed only the Mach-O among 21 inner FFS files. The nested volumes, pinned DarwinBoot and ADT passed readback. The image SHA-256 and device result are in docs/engineering-state.md.", "Generic EFI and source-only ARM64 XNU built. The upstream packaging entry point is available. Public CI runs its structural preflight only", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT.", "The fourth H2 candidate changes only the pinned DarwinBoot entry in the nested FV.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed.", "The public action runs the official packaging entry point with --no-deps --check to validate the release plan. The local 21H461 plan resolves 59 ordered patches.", "The bootstrap-table candidate preserved the Android v0 shim and 20 of 21 firmware files. Decoder readback matched the pinned Mach-O and unchanged ADT and loader."]
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 covers the diagnostic container and mapped Mach-O/ADT readback. Normal Payload, board release inputs and redistributable deliverables remain unqualified."]
 next_action = ["Qualify board release inputs in an operator-controlled checkout and validate the menu and normal Payload volume."]
@@ -642,7 +656,7 @@ procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/h
 findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open.", "Fourth H2 run shows yellow within green. The USB window and the later successful stock Android recovery are separate observations.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
-next_action = ["Use the verified mapped layout to check original XNU bootstrap stack setup and page table construction before enabling the MMU."]
+next_action = ["Instrument the native transition into _arm_init using the verified mapped layout and framebuffer."]
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
