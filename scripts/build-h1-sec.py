@@ -4,6 +4,7 @@ import argparse
 import gzip
 import hashlib
 from pathlib import Path
+import random
 import struct
 import subprocess
 import uuid
@@ -104,6 +105,37 @@ def pack(payload, dtb, reference):
     return image
 
 
+def match_placement(payload, firmware, dtb):
+    """Match the raw Image length and the page-rounded v0 kernel field."""
+    require(len(firmware) > len(payload), "firmware must be larger than the SEC probe")
+    require(firmware[56:60] == b"ARM\x64" and struct.unpack_from("<Q", firmware, 16)[0] == len(firmware),
+            "expected a complete ARM64 Image with a matching declared length")
+    goal = align(len(gzip.compress(firmware, mtime=0)) + len(dtb), PAGE)
+    prefix = bytearray(payload)
+    struct.pack_into("<Q", prefix, 16, len(firmware))
+    tail_size = len(firmware) - len(prefix)
+    noise = random.Random(0).randbytes(tail_size)
+    zeros = bytes(tail_size)
+
+    def candidate(noise_size):
+        return prefix + noise[:noise_size] + zeros[noise_size:]
+
+    # The measured SEC and its in-image stack are unchanged. Vary the amount
+    # of compressible data after the firmware volume and check the final size.
+    low, high = 0, tail_size
+    while low < high:
+        mid = (low + high) // 2
+        size = len(gzip.compress(candidate(mid), mtime=0)) + len(dtb)
+        if align(size, PAGE) < goal:
+            low = mid + 1
+        else:
+            high = mid
+    padded = candidate(low)
+    require(align(len(gzip.compress(padded, mtime=0)) + len(dtb), PAGE) == goal,
+            "could not match the firmware's page-rounded kernel field")
+    return padded
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dtb", required=True, type=Path)
@@ -112,7 +144,11 @@ def main():
     parser.add_argument("--clang", default="clang-21")
     parser.add_argument("--link", default="lld-link-21")
     parser.add_argument("--measure", action="store_true", help="display entry EL, image base, FDT base and FDT size")
+    parser.add_argument("--match-payload", type=Path, metavar="ARM64_IMAGE",
+                        help="with --measure, match the placement dimensions of a raw BootShim + FD")
     args = parser.parse_args()
+    if args.match_payload and not args.measure:
+        parser.error("--match-payload requires --measure")
 
     dtb = args.dtb.read_bytes()
     require(hashlib.sha256(dtb).hexdigest() == STOCK_DTB_SHA256, "wrong stock slot-B merged FDT")
@@ -134,12 +170,20 @@ def main():
                     "/timestamp:0", "/out:sec.efi", "entry.obj", "draw.obj"],
                    cwd=args.out, check=True)
     payload = make_payload((args.out / "sec.efi").read_bytes())
-    (args.out / "Image").write_bytes(payload)
-    (args.out / "H1.fv").write_bytes(payload[64:])
+    volume = payload[64:]
+    if args.match_payload:
+        payload = match_placement(payload, args.match_payload.read_bytes(), dtb)
     image = pack(payload, dtb, args.reference_v0.read_bytes())
-    name = "shennong-h1-measure.img" if args.measure else "shennong-h1-sec.img"
+    if args.match_payload:
+        name = "shennong-sec-placement.img"
+        kernel_size, = struct.unpack_from("<I", image, 8)
+        print(f"v0 kernel field: {kernel_size} bytes, {align(kernel_size, PAGE)} bytes page-rounded")
+    else:
+        name = "shennong-h1-measure.img" if args.measure else "shennong-h1-sec.img"
+    (args.out / "Image").write_bytes(payload)
+    (args.out / "H1.fv").write_bytes(volume)
     (args.out / name).write_bytes(image)
-    print(f"ARM64 Image: {len(payload)} bytes; FV: {len(payload) - 64} bytes")
+    print(f"ARM64 Image: {len(payload)} bytes; FV: {len(volume)} bytes")
     print(f"Android v0 image: {len(image)} bytes; SHA-256 {hashlib.sha256(image).hexdigest()}")
 
 
