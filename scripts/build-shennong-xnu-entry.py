@@ -34,10 +34,13 @@ modes.add_argument("--early-rtclock", type=Path, metavar="STOCK_FDT",
                    help="verify native early rtclock initialization and time conversion")
 modes.add_argument("--startup-init", type=Path, metavar="STOCK_FDT",
                    help="verify native startup entries through locks and the long-term timer queue")
+modes.add_argument("--processor-init", type=Path, metavar="STOCK_FDT",
+                   help="verify native boot-CPU and boot processor-set initialization")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock or args.startup_init
-check_rtclock = args.early_rtclock is not None or args.startup_init is not None
+startup_fdt = args.startup_init or args.processor_init
+stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock or startup_fdt
+check_rtclock = args.early_rtclock is not None or startup_fdt is not None
 check_boot_cpu_data = args.boot_cpu_data is not None or check_rtclock
 check_timer = args.boot_timer or stock_cpu_fdt is not None
 check_platform_expert = args.platform_expert or check_timer
@@ -258,7 +261,7 @@ if check_rtclock:
         0x29002568, 0xd65f03c0)
 
 timer_return_hook = 0xfffffff0079e0980
-if args.startup_init is not None:
+if startup_fdt is not None:
     assert struct.unpack_from('<6I', binary, mapped(rtclock_return_hook)) == (
         0xb0ffb4e0, 0x91147000, 0x97f429e0, 0x97ffe10e, 0x97e42d0d, 0x97e8acab)
     startup_symbols = {
@@ -285,6 +288,21 @@ if args.startup_init is not None:
             break
     else:
         parser.error("locked XNU startup entry table missing")
+
+processor_return_hook = 0xfffffff0079e0988
+if args.processor_init is not None:
+    assert struct.unpack_from('<3I', binary, mapped(timer_return_hook)) == (
+        0x97e8acab, 0x97e32ae7, 0xb0ffb4e0)
+    # _cpu_init sets cpu_running and the timer deadline. _processor_bootstrap
+    # and _processor_init publish the boot processor and its processor set.
+    processor_symbols = {
+        "cpu_init": (0xfffffff00740bc2c, "S _cpu_init"),
+        "boot_processor": (0xfffffff007a34180, "S _percpu_slot_processor"),
+        "processor_array": (0xfffffff007a3d6c0, "S _processor_array"),
+        "pset0": (0xfffffff007a3d900, "S _pset0"),
+    }
+    for address, name in processor_symbols.values():
+        assert f"{address:016x} {name}\n" in symtab
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -1065,6 +1083,30 @@ timer_return_witness:
     ldr x9, =xnu_scan_interval_abs
     bl startup_verify_scan
     cbz w0, arm_init_failed
+#ifdef SHENNONG_PROCESSOR_INIT
+    // Replay the displaced original cpu_init call, then read what it wrote.
+    bl xnu_cpu_init
+    ldr x8, =xnu_boot_cpu_data
+    ldrb w9, [x8, #0x61]
+    cmp w9, #1
+    b.ne arm_init_failed
+    ldr x9, [x8, #0x140]
+    cmn x9, #1
+    b.ne arm_init_failed
+    b xnu_processor_resume
+
+.global processor_return_witness
+processor_return_witness:
+    ldr x8, =xnu_boot_processor
+    ldr x9, =xnu_processor_array
+    ldr x9, [x9]
+    cmp x9, x8
+    b.ne arm_init_failed
+    ldr x9, [x8, #0x28]
+    ldr x10, =xnu_pset0
+    cmp x9, x10
+    b.ne arm_init_failed
+#endif
     str xzr, [x25]
     b startup_passed
 
@@ -1105,7 +1147,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_STARTUP_INIT)
+#if defined(SHENNONG_PROCESSOR_INIT)
+    mov w15, #0x00ff
+    movk w15, #0xffc0, lsl #16
+#elif defined(SHENNONG_STARTUP_INIT)
     mov w15, #0x8000
     movk w15, #0xffff, lsl #16
 #elif defined(SHENNONG_EARLY_RTCLOCK)
@@ -1299,7 +1344,7 @@ if check_rtclock:
         '--defsym=xnu_abs_to_ns=0xfffffff0074228fc',
         '--defsym=xnu_ns_to_abs=0xfffffff007422938',
     ])
-if args.startup_init is not None:
+if startup_fdt is not None:
     cc.append('-DSHENNONG_STARTUP_INIT')
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                           for key, (address, _) in startup_symbols.items())
@@ -1308,6 +1353,11 @@ if args.startup_init is not None:
         f'--defsym=xnu_startup_resume={rtclock_return_hook + 4:#x}',
         f'--defsym=xnu_first_unrun={first_unrun:#x}',
     ])
+if args.processor_init is not None:
+    cc.append('-DSHENNONG_PROCESSOR_INIT')
+    linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
+                          for key, (address, _) in processor_symbols.items())
+    linked_symbols.append(f'--defsym=xnu_processor_resume={timer_return_hook + 4:#x}')
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
                 out/'entry.o', '-o', out/'entry.elf'], check=True)
@@ -1346,8 +1396,10 @@ if check_mmu:
                   (cpu_bootstrap_call, 'boot_cpu_data_witness')]
     if check_rtclock:
         hooks.append((rtclock_return_hook, 'rtclock_return_witness'))
-    if args.startup_init is not None:
+    if startup_fdt is not None:
         hooks.append((timer_return_hook, 'timer_return_witness'))
+    if args.processor_init is not None:
+        hooks.append((processor_return_hook, 'processor_return_witness'))
     for at, label in hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                       if line.endswith(f' T {label}'))
@@ -1377,6 +1429,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native boot CPU and processor-set initialization'
+                         if args.processor_init is not None else
                          'after native startup locks and timer call queue, before cpu_init'
                          if args.startup_init is not None else
                          'after native rtclock and one-second conversion roundtrip'
