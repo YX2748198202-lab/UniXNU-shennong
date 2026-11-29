@@ -50,6 +50,13 @@
 - 仓库外 `h1-observed-geometry-2026-11-29.j2rkYoqk/` 内的 `verify-geometry.py`、`verify-geometry-pass.txt` 可复核以上过程。首次 QEMU 启动缺解包目录的 `libpmem.so.1`，恢复既有 `LD_LIBRARY_PATH` 后到达 BDS。随后新增的 FDT 回读被夹具内同名变量遮蔽，改传明确的 FDT 基址并复跑完整检查，退出 0。
 - 较大负载的实机 ABL 放置地址、交接时内存所有权及真实 SEC → DXE 仍待验证。上述 FD 与堆地址来自 QEMU 夹具。后续先用隔离诊断负载测量较大镜像的放置，并核对板级候选的内存访问，再决定真机 DXE 测试。DarwinBoot、XNU 与用户态仍待真机验证。
 
+## 3 MiB 放置探针的主机复现（2026-11-29）
+
+设备基线 `74d1dd1fd1c812d92a56986d57862551ee0ada4a` 加本次构建脚本。向上面的构建命令加 `--measure --match-payload <raw-BootShim-plus-FD>`。输入为已在 QEMU 通过的 192 字节 shim 接 3 MiB FD。脚本核对 ARM64 Image 头和声明长度，在原 SEC 卷之后填充数据，使解压长度和 Android v0 内核字段的页对齐长度与固件相同。生成 `shennong-sec-placement.img`，另存的 `H1.fv` 保持原样。
+
+- 解压后的两份 Image 均为 3,145,920 字节。探针和参考固件的 v0 内核字段分别为 1,396,737 和 1,399,880 字节，按 4 KiB 对齐后均为 1,400,832 字节。探针的 SHA-256 为 `d0157e8e18a22d8f8e414d00f10f481208f533d50d089a1d4560af7ffcadb959`，与先前隔离构建的 `shennong-sec-placement-3m.img` 逐字节一致。两种原有小镜像也分别重建并通过逐字节比较。
+- `test-h1-sec.py --measure` 的 QEMU EL1、EL2 与错误 splash 三项通过。正对照逐字节核对屏幕和边界，错误 splash 保持全零。真机测试将用四项屏幕读数核对较大负载的放置。现场内存所有权和板级 DXE 交接仍待验证。
+
 ## SEC 到 DXE 的布局预检（2026-11-29）
 
 设备基线 `a7444cd5b26edbc7ffbdf35c870d905507299af0` 加本次审核工具。BootShim 参照 `874f830a22661d57e134ecc6ba97450194dcb925` 的 `BootShim/BootShim.S:19–63` 及 `Resources/Configs/shennong.toml`，独立 shim 为 192 字节，ARM64 Image 头与固定 FD 配置一致。

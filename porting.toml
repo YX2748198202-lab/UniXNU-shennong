@@ -179,6 +179,13 @@ result = "2026-11-29. The supplied copy and live intervals do not overlap. QEMU 
 [[area.evidence]]
 kind = "host"
 reference = "docs/h1-fastboot.md"
+revision = "74d1dd1fd1c812d92a56986d57862551ee0ada4a"
+command = "build-h1-sec.py --measure --match-payload, cmp and test-h1-sec.py --measure"
+result = "2026-11-29. Reproduced the 3 MiB placement probe byte for byte and preserved both previously tested small images. The raw Image length and page-rounded v0 kernel field match the board firmware. QEMU EL1, EL2 and incorrect splash-base controls passed. Device placement and memory ownership still require measurement."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/h1-fastboot.md"
 revision = "a7444cd5b26edbc7ffbdf35c870d905507299af0"
 command = "Run both layout audit tools and 12 unit tests using the pinned shim and stock merged FDT."
 result = "2026-11-29. The 3 MiB candidate FD fully overlaps the static slot-B ramoops region. The shim audit rejects missing runtime placement with exit 2. Twelve fixture tests passed. Real placement and ownership remain to be measured."
