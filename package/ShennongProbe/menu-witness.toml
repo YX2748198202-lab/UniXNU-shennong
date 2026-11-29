@@ -1,0 +1,19 @@
+version = 1
+
+[boot]
+timeout = 45
+default = "shennong-menu-witness"
+connect_all = false
+
+[ui]
+title = "UniXNU Shennong RAM menu"
+console = "graphics"
+
+[kits]
+autoload = false
+
+[[entry]]
+id = "shennong-menu-witness"
+title = "Shennong RAM menu witness"
+type = "action"
+action = "exit"

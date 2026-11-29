@@ -2,8 +2,10 @@
 
 ## 当前接力点（2026-11-29）
 
+- **UniXNU 启动管理器的菜单显示与单条目枚举通过真机验证（23:32，中国时间）。** 操作者看到菜单和 Shennong RAM menu witness。范围为只读 RAM FAT 和诊断动作条目。菜单输入、正常 Payload 和磁盘启动仍待测。 [实机记录](#unixnu-只读-ram-菜单实机验收2026-11-29)
+
 - **H3/L7 的 `_arm_init` 序言检查点通过（2026-11-29 23:06，中国时间）。** 照片显示蓝带下方为青带。原始控制流保持 MMU 开启进入高虚址 `_arm_init`，完成栈帧和虚址启动参数读回。23:26 已通过只读 ADB 核验恢复原厂 Android。 [实机记录](#h3-arm-初始化序言实机验收2026-11-29)
-- **下一项。** 以当前映射推进到早期 Platform Expert，核验原始启动参数复制和 `PE_init_platform(FALSE, args)`。完整 Kernel Entry 尚待验收。独立菜单支线待实机确认菜单标题和诊断条目。
+- **下一项。** 以当前映射推进到早期 Platform Expert，核验原始启动参数复制和 `PE_init_platform(FALSE, args)`。完整 Kernel Entry 尚待验收。菜单支线下一项验证输入和正常 Payload。
 
 - **H3/L7 的 MMU 检查点通过（2026-11-29 22:25，中国时间）。** 蓝带下方的绿带确认原始转换寄存器读回、启用 MMU 及内核高虚址执行。镜像随后回到同址映射并关闭转换以显示结果。ADB 已确认原厂 Android 恢复。 [实机记录](engineering-state.md#h3-原始-mmu-切换实机验收2026-11-29)
 
@@ -168,6 +170,12 @@
 - 北京时间 23:06:36，通过 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img` 执行临时启动。下载和 Booting 均为 `OKAY`，总耗时 0.265 秒，退出 0。实机照片中蓝带下方为青带。反汇编显示 `common_start` 保持转换开启，经原始 `RET` 进入高虚址 `_arm_init`，执行原始函数序言。`0xfffffff0079e02d4` 处进入检查。青带分支要求栈帧、保存的 `X30`、栈保护值、高虚址 `VBAR` 和 `boot_args` 字段读回匹配，随后回到同址别名并关闭转换以显示标记。诊断停点在 `_arm_set_kernel_tbi` 调用前。Platform Expert 与完整 L7 待验收。
 - 北京时间 23:26:31，只读 `adb get-state` 和 `adb shell getprop` 查询退出 0，确认 shennong / 23116PN5BC、`OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。原始照片及详细主机日志保留在仓库外。
 - 下一候选依据固定 XNU 的 `osfmk/arm/arm_init.c:346–371` 和 `pexpert/arm/pe_init.c:406–439` 检查启动参数复制及早期 Platform Expert。现用 656 字节诊断 ADT 只含根节点和 `/chosen`。后续 `/cpus` 依赖见 `osfmk/arm64/machine_routines.c:1017–1021`，拓扑和时钟需单独取得证据。
+
+### UniXNU 只读 RAM 菜单实机验收（2026-11-29）
+
+- 实测构建基线为 0bc52b44044037f1683871836b1412af523a8f15 加菜单实现。交付以 707412a5dc958a5b5aec55df56ba8c0f263e49a6 为基线，保留前一轮的 ARM 初始化模式。使用 build-shennong-uefi-h1.py --menu-witness UNIXNU_EFI 封装固定 UniXNU 应用，并从 menu-witness.toml 生成 FAT 内的 EFI/UniXNU/unixnu.toml。EFI SHA-256 为 5ff6b1c093f07ec555d488aded8acd747588399cf68199f9de0a68bf620f03ba。
+- 镜像 1,536,000 字节，SHA-256 为 1facc565c98bff94552e73485f96b8d319ca1dbb2025ac10bbda60e5fdbbe8fa。双层固件卷、模块白名单、原 FDT、BootShim、EFI 和 1,474,560 字节只读 RAM FAT 回读通过。RAM Block I/O 拒绝写入。唯一配置项为 shennong-menu-witness，动作是退出。固件仅绑定这一个文件系统。
+- 北京时间 23:32:31 执行 adb reboot bootloader 和 fastboot boot shennong-unixnu-uefi-menu.img，均退出 0。Fastboot 下载和 Booting 均为 OKAY，总耗时 0.141 秒。操作者现场确认看到 UniXNU 菜单和 Shennong RAM menu witness 条目。覆盖官方第 2 阶段的菜单显示、从 RAM 配置解析和单条目枚举子项。菜单按键、普通启动项、常规 Payload 和 UFS 待验收。23:34 只读 ADB 尚未枚举设备，原厂 Android 恢复待复核。
 
 ## 交付分支（2026-11-29）
 

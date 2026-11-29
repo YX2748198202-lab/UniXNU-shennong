@@ -7,7 +7,7 @@
 | 官方阶段 | 当前证据与验收缺口 |
 | --- | --- |
 | 1 UEFI | H1/L5 验证 SEC、DXE、GOP 与板级 BDS。块设备及正常负载卷可见待验收。 |
-| 2 UniXNU | H2/H3 由 `FirmwareBds.c` 触发诊断交接。正常 Boot Manager、菜单、配置解析与启动项枚举待真机验证。 |
+| 2 UniXNU | H2/H3 由 `FirmwareBds.c` 触发诊断交接。固定上游 Boot Manager 已从只读 RAM FAT 读配置，在真机显示菜单与唯一诊断条目。菜单输入、普通启动项及正常 Payload 待验收。 |
 | 3 Payload | 主机回读诊断 FV 中的 ARM64 Mach-O 与精简 ADT。正常 `unixnu.toml`、`xnu` 菜单项、ADT sidecar 与适用信任缓存待验收。 |
 | 4 DarwinBoot | H2/L6 验证 `ExitBootServices` 后交接真实 ARM64 XNU。正常 Payload、信任缓存及拒绝后返回菜单待核验。 |
 | 5 Kernel Entry | H3 验证 `VBAR_EL1` 和四次原始 `boot_args` 读取。两组启动栈寄存器与初始页表描述符读回通过。原始 MMU 切换和高虚址执行已通过诊断检查点。`_arm_init` 原始序言与高虚址启动参数核验通过。完整 ADT 和 Platform Expert 待验证。 |
