@@ -1,9 +1,12 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-11-29）
+## 当前接力点（2026-11-30）
+
+- **XNU 单启动核拓扑通过真机验收（2026-11-30 00:14，中国时间，H3/L7）。** 蓝带下方出现紫带并显示 F/A。原始拓扑解析返回 1 核和 1 簇，启动核编号与 MPIDR 查找均为 0。00:16 只读 ADB 确认已恢复原厂 Android。[实机证据](engineering-state.md#h3-单启动核拓扑实机验收2026-11-30)
+- **下一项。** 检查原始 `arm_init` 在拓扑返回后的 `BootCpuData`、`CpuDataEntries` 和当前内核线程建立路径。SMP、定时器中断及完整 L7 待验证。
+- **上一个节点已交付。** WFE 定时器通过 PR #8 合入 GitHub `main`，远端 SHA 为 `77717cf85224586f4989074d0a50cbc4f253c378`，7 个交付文件、14 个 Porting Record 领域及 Ubuntu/macOS CI 均通过核验。
 
 - **原始 XNU WFE 定时器检查点通过（2026-11-29 23:50，中国时间，H3/L7）。** 白带下方读到频率 19,200,000 Hz 和启动核 `MPIDR_EL1=0x0000000081000000`。原始 WFE 事件配置、控制寄存器写入及恢复读回和虚拟计数器前进均通过。23:54 通过只读 ADB 确认恢复原厂 Android。[实机证据](engineering-state.md#h3-原始-wfe-定时器实机验收2026-11-29)
-- **下一项。** 用原厂 FDT 与实测启动核 affinity 准备单启动核诊断 ADT，运行原始 XNU 拓扑解析并读取启动核编号。 定时器中断投递、SMP 和完整 L7 待验证。
 
 - **早期 Platform Expert 通过真机检查（2026-11-29 23:41，中国时间）。** 操作者看到蓝带下方出现橙带。原始 1152 字节启动参数复制、`PE_init_platform(FALSE, args)` 返回和 `SecureDT` 边界读回通过。停点位于计时器初始化前。 [实机记录](engineering-state.md#h3-早期-platform-expert-实机验收2026-11-29)
 

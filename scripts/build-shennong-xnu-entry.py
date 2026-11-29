@@ -5,6 +5,7 @@ import argparse
 from pathlib import Path
 import hashlib
 import json
+import runpy
 import struct
 import subprocess
 
@@ -25,9 +26,12 @@ modes.add_argument("--platform-expert", action="store_true",
                    help="verify the original boot argument copy and early Platform Expert")
 modes.add_argument("--boot-timer", action="store_true",
                    help="run the native timer event setup with the measured ARM timebase")
+modes.add_argument("--cpu-topology", type=Path, metavar="STOCK_FDT",
+                   help="verify native XNU topology parsing for the measured shennong boot core")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-check_platform_expert = args.platform_expert or args.boot_timer
+check_timer = args.boot_timer or args.cpu_topology is not None
+check_platform_expert = args.platform_expert or check_timer
 check_arm_init = args.arm_init or check_platform_expert
 check_mmu = args.bootstrap_mmu or check_arm_init
 check_tables = args.bootstrap_tables or check_mmu
@@ -38,7 +42,46 @@ out = args.output
 binary = kernel.read_bytes()
 if hashlib.sha256(binary).hexdigest() != "9a721bf61a69866fbebe163429f8c49c999f1603cc9d3f370553420f471c02d1":
     parser.error("unexpected source XNU SHA-256")
+adt = None
+adt_size = 656
+adt_children = 1
+boot_affinity = None
+if args.cpu_topology is not None:
+    stock_digest = "f7786201dc7e33ff318f7803bf448e999b1a7bf55e390af70cb76f4202581403"
+    if hashlib.sha256(args.cpu_topology.read_bytes()).hexdigest() != stock_digest:
+        parser.error("unexpected stock shennong FDT SHA-256")
+
+    def fdt_cells(node, prop):
+        return [int(cell, 16) for cell in subprocess.check_output(
+            ["fdtget", "-t", "x", args.cpu_topology, node, prop], text=True).split()]
+
+    # MPIDR from the 2026-11-29 WFE device witness. Keep Aff3 and Aff2
+    # in the comparison, even though this XNU's lookup uses Aff1/Aff0.
+    mpidr_affinity_mask = 0xff00ffffff
+    boot_affinity = 0x0000000081000000 & mpidr_affinity_mask
+    if (fdt_cells("/cpus", "#address-cells"), fdt_cells("/cpus", "#size-cells")) != ([2], [0]):
+        parser.error("unexpected stock FDT CPU address format")
+    matching = []
+    for name in subprocess.check_output(["fdtget", "-l", args.cpu_topology, "/cpus"], text=True).splitlines():
+        if name.startswith("cpu@"):
+            high, low = fdt_cells(f"/cpus/{name}", "reg")
+            if (high << 32 | low) == boot_affinity:
+                matching.append(name)
+    if len(matching) != 1 or boot_affinity > 0xffff:
+        parser.error("measured boot affinity must match one representable stock CPU")
+    node = runpy.run_path(str(Path(__file__).with_name("build-shennong-h2-fixture.py")))["adt_node"]
+    chosen = node("chosen", [("darwinboot-memory-excluded", bytes(32 * 16))])
+    boot = node(matching[0], [("state", b"running\0"), ("reg", struct.pack("<I", boot_affinity)),
+                              ("device_type", b"cpu\0")])
+    adt = node("device-tree", children=[chosen, node("cpus", children=[boot])])
+    adt_size = len(adt)
+    adt_children = 2
+    if adt_size >= 4096:
+        parser.error("diagnostic ADT must fit its mapped page")
+
 out.mkdir(mode=0o700)
+if adt is not None:
+    (out / "kernel.macho.adt").write_bytes(adt)
 entry = 0xfffffff007418488
 vector = 0xfffffff007419000
 first = 0xfffffff00741a05c
@@ -160,7 +203,7 @@ if check_platform_expert:
                        (pe_state, '_PE_state'), (dt_root, '_DTRootNode')):
         assert f'{addr:016x} S {name}\n' in symtab
 
-if args.boot_timer:
+if check_timer:
     # The original ARM entry calls these routines in this exact order.
     assert struct.unpack_from('<4I', binary, mapped(pe_return_hook)) == (
         0x97e8f9e4, 0x97e8f6e9, 0x97e8f6d2, 0x97e8f9df)
@@ -169,6 +212,17 @@ if args.boot_timer:
     assert le_u32(binary, mapped(0xfffffff00741efe0)) == 0xd65f03c0
     assert struct.unpack_from('<5I', binary, mapped(0xfffffff00741e3b0)) == (
         0xd538e109, 0xaa081128, 0xb2400d08, 0xd518e108, 0xd65f03c0)
+
+topology_symbols = {
+    "parse_cpu_topology": (0xfffffff00741c168, "_ml_parse_cpu_topology"),
+    "cpu_count": (0xfffffff00741cf28, "_ml_get_cpu_count"),
+    "cluster_count": (0xfffffff00741cf34, "_ml_get_cluster_count"),
+    "boot_cpu_number": (0xfffffff00741cf40, "_ml_get_boot_cpu_number"),
+    "cpu_number": (0xfffffff00741cf60, "_ml_get_cpu_number"),
+}
+if args.cpu_topology is not None:
+    for addr, name in topology_symbols.values():
+        assert f"{addr:016x} S {name}\n" in symtab
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -616,21 +670,21 @@ boot_copy_witness:
     cmp x9, x23
     b.ne arm_init_failed
     ldr w8, [x19, #0x68]
-    cmp w8, #656
+    cmp w8, #SHENNONG_ADT_SIZE
     b.ne arm_init_failed
     ldr x8, [x19, #0x60]
     add x9, x19, #1, lsl #12
     cmp x8, x9
     b.ne arm_init_failed
     sub x10, x8, x22
-    add x10, x10, #656
+    add x10, x10, #SHENNONG_ADT_SIZE
     ldr x11, [x19, #0x18]
     cmp x10, x11
     b.hi arm_init_failed
     mrs x9, cpacr_el1
     tbz x9, #20, arm_init_failed
     // The ADT is on the page after args. The first word is the root
-    // property count, followed by the child count (one /chosen node).
+    // property count, followed by the diagnostic root child count.
     at s1e1r, x8
     isb
     mrs x9, par_el1
@@ -642,7 +696,11 @@ boot_copy_witness:
     b.ne arm_init_failed
     ldr x9, [x8]
     mov x10, #1
+#ifdef SHENNONG_CPU_TOPOLOGY
+    movk x10, #SHENNONG_ADT_CHILDREN, lsl #32
+#else
     orr x10, x10, #0x100000000
+#endif
     cmp x9, x10
     b.ne arm_init_failed
     bl xnu_copy_boot_args
@@ -675,7 +733,7 @@ pe_return_witness:
     cmp x12, x20
     b.ne arm_init_failed
     ldr x10, [x9, #0xa8]
-    cmp x10, #656
+    cmp x10, #SHENNONG_ADT_SIZE
     b.ne arm_init_failed
     ldr x9, =xnu_dt_root
     ldp x11, x12, [x9]
@@ -774,6 +832,30 @@ boot_timer_restore:
     cmp x9, x24
     csel x16, x16, xzr, eq
     str xzr, [x25]
+#ifdef SHENNONG_CPU_TOPOLOGY
+    cbz x16, arm_init_return
+    // Full affinity must still match the measured boot core.
+    ldr x9, =0xff00ffffff
+    and x9, x28, x9
+    cmp x9, #SHENNONG_BOOT_AFFINITY
+    b.ne arm_init_failed
+
+    // Run the original parser against the one-core ADT and verify the
+    // public topology accessors. This does not start other cores.
+    bl xnu_parse_cpu_topology
+    bl xnu_cpu_count
+    cmp w0, #1
+    b.ne arm_init_failed
+    bl xnu_cluster_count
+    cmp w0, #1
+    b.ne arm_init_failed
+    bl xnu_boot_cpu_number
+    cbnz w0, arm_init_failed
+    mov w0, w28
+    bl xnu_cpu_number
+    cbnz w0, arm_init_failed
+    mov x16, #1
+#endif
     b arm_init_return
 #endif
 mmu_identity_return:
@@ -791,7 +873,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#ifdef SHENNONG_BOOT_TIMER
+#if defined(SHENNONG_CPU_TOPOLOGY)
+    mov w15, #0x00ff
+    movk w15, #0x0080, lsl #16
+#elif defined(SHENNONG_BOOT_TIMER)
     mov w15, #0xffff
     movk w15, #0xffff, lsl #16
 #elif defined(SHENNONG_PLATFORM_EXPERT)
@@ -891,7 +976,7 @@ halt:
     wfe
     b halt
 ''')
-if args.boot_timer:
+if check_timer:
     # Reuse the tested SEC diagnostic font at build time.
     import re
     probe = Path(__file__).resolve().parents[1] / 'package/ShennongProbe/H1Sec.c'
@@ -929,7 +1014,7 @@ if check_arm_init:
                        f'--defsym=xnu_arm_init_guard={arm_init_guard:#x}',
                        '--defsym=xnu_exception_vectors=0xfffffff007414000']
 if check_platform_expert:
-    cc.append('-DSHENNONG_PLATFORM_EXPERT')
+    cc.extend(['-DSHENNONG_PLATFORM_EXPERT', f'-DSHENNONG_ADT_SIZE={adt_size}'])
     linked_symbols += [
         '--defsym=xnu_set_kernel_tbi=0xfffffff0074101b0',
         f'--defsym=xnu_arm_init_resume={arm_init_post_hook+4:#x}',
@@ -940,7 +1025,7 @@ if check_platform_expert:
         f'--defsym=xnu_pe_state={pe_state:#x}',
         f'--defsym=xnu_dt_root={dt_root:#x}',
     ]
-if args.boot_timer:
+if check_timer:
     cc.append('-DSHENNONG_BOOT_TIMER')
     linked_symbols += [
         '--defsym=xnu_pe_timebase_hz=0xfffffff007acf5f8',
@@ -949,6 +1034,11 @@ if args.boot_timer:
         '--defsym=xnu_configure_wfe=0xfffffff00741e3f8',
         '--defsym=xnu_init_wfe=0xfffffff00741e3a0',
     ]
+if args.cpu_topology is not None:
+    cc.extend(['-DSHENNONG_CPU_TOPOLOGY', f'-DSHENNONG_ADT_CHILDREN={adt_children}',
+               f'-DSHENNONG_BOOT_AFFINITY={boot_affinity}'])
+    linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
+                          for key, (address, _) in topology_symbols.items())
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
                 out/'entry.o', '-o', out/'entry.elf'], check=True)
@@ -1011,11 +1101,16 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native single-core topology and boot CPU readback'
+                         if args.cpu_topology is not None else
                          'after native WFE timer register verification, before topology parsing'
                          if args.boot_timer else
                          'after native PE_init_platform(FALSE, args) and SecureDT state readbacks'
                          if args.platform_expert else
                          'after native MMU enable and a high-alias execution check, with translation off'))
+if adt is not None:
+    summary.update(adt_sha256=hashlib.sha256(adt).hexdigest(),
+                   adt_size=adt_size, boot_affinity=hex(boot_affinity))
 (out/'entry.json').write_text(json.dumps(summary,indent=2)+'\n')
 with (out/'entry.dis').open('w') as log:
     if check_mmu:
