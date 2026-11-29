@@ -1,0 +1,45 @@
+--- a/DarwinBootPkg/Driver/Entry.S
++++ b/DarwinBootPkg/Driver/Entry.S
+@@ -89,15 +89,38 @@
+   isb
+   // Rows 50–99: yellow after cache maintenance, before the SCTLR write.
+   ShennongHandoffStripe 1125, 0xff00, 0xffff
+-  mrs x4, sctlr_el1
+-  bic x4, x4, #1
++  mrs x16, sctlr_el1
++  bic x4, x16, #1
+   bic x4, x4, #4
+   bic x4, x4, #0x1000
++  cbz x12, .Loriginal_handoff
++
++  // The relocated PE code is page-aligned. Keep the whole register-only
++  // test within one 64-byte block and leave the saved boot arguments intact.
++  .p2align 6
++  msr sctlr_el1, x4
++  isb
++  mrs x17, sctlr_el1
++  msr sctlr_el1, x16
++  isb
++  cmp x17, x4
++  b.ne .Lroundtrip_mismatch
++  // White, after restoring the known working framebuffer mapping.
++  ShennongHandoffStripe 2250, 0xffff, 0xffff
++  b .Loriginal_handoff
++.Lroundtrip_mismatch:
++  // Red: the SCTLR readback did not match the written value.
++  ShennongHandoffStripe 2250, 0x0000, 0xffff
++.Lroundtrip_hold:
++  wfe
++  b .Lroundtrip_hold
++
++.Loriginal_handoff:
+   msr sctlr_el1, x4
+   isb
+   tlbi vmalle1
+   dsb sy
+   isb
+-  // Rows 100–149: blue after the SCTLR/TLBI sequence and before the branch.
+-  ShennongHandoffStripe 2250, 0x00ff, 0xff00
++  // Rows 150–199: blue after the SCTLR/TLBI sequence and before the branch.
++  ShennongHandoffStripe 3375, 0x00ff, 0xff00
+   br x1

@@ -108,6 +108,8 @@ DARWINBOOT_SHA256 = "b2ebe9ad966d0dc50b8522d8dfd0926cb6a1a4d4cce50d604b891d62615
 DARWINBOOT_TRANSITION_SHA256 = "4bcd6038eea489a17e268f2043814360d6ad4df4fdf43d86bf0322fdcc9af886"
 # Same pin, with the transition patch and patches/uefi/shennong-h2-sctlr-checkpoint.patch applied.
 DARWINBOOT_SCTLR_CHECKPOINT_SHA256 = "fc69de74527f46c1c5e0cac83b8acb545ef6aa2e5552f366ff3312516b621cac"
+# Same pin, with the transition patch and patches/uefi/shennong-h2-sctlr-roundtrip.patch applied.
+DARWINBOOT_SCTLR_ROUNDTRIP_SHA256 = "246808511c88dc407c88fe6a0560401d793a4cf30ff1a45ad59e1f19f05c39da"
 
 
 def prepare_h2_volume(work, inputs, expected):
@@ -359,6 +361,8 @@ def main():
                             help="require the pinned shennong DarwinBoot transition-trace build")
     h2_profile.add_argument("--h2-sctlr-checkpoint", action="store_true",
                             help="require the pinned DarwinBoot build with a pre-TLBI stripe")
+    h2_profile.add_argument("--h2-sctlr-roundtrip", action="store_true",
+                            help="require the pinned DarwinBoot build with a register-only SCTLR check")
     args = parser.parse_args()
 
     if args.firmware_source and args.unixnu_source is None:
@@ -367,13 +371,15 @@ def main():
         parser.error("the selected profile requires --firmware-source")
     if args.h2_inputs and not args.board_bds:
         parser.error("--h2-inputs requires --board-bds")
-    if (args.h2_transition_trace or args.h2_sctlr_checkpoint) and not args.h2_inputs:
+    if (args.h2_transition_trace or args.h2_sctlr_checkpoint or args.h2_sctlr_roundtrip) and not args.h2_inputs:
         parser.error("DarwinBoot trace profiles require --h2-inputs")
     darwinboot_sha256 = DARWINBOOT_SHA256
     if args.h2_transition_trace:
         darwinboot_sha256 = DARWINBOOT_TRANSITION_SHA256
     elif args.h2_sctlr_checkpoint:
         darwinboot_sha256 = DARWINBOOT_SCTLR_CHECKPOINT_SHA256
+    elif args.h2_sctlr_roundtrip:
+        darwinboot_sha256 = DARWINBOOT_SCTLR_ROUNDTRIP_SHA256
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:

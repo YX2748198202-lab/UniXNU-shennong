@@ -2,8 +2,10 @@
 
 ## 当前接力点（2026-11-29）
 
+- **H2 第六版实机（2026-11-29，25dfc4a 加候选源码）。** Fastboot 下载及 Booting 均为 OKAY（退出 0）。现场只见绿带和黄带。恢复原 SCTLR 后的白带或红带均未观察到。最后确认的位置为 SCTLR 写入前。只读 ADB 随后确认恢复原厂 Android 16、槽 B、boot_completed=1。H2/L6 待验收。
+- **下一项。** 结束 SCTLR 关闭再恢复试探。把切换移到锁定的合成 Mach-O 入口，先用当前映射确认分支到达，再核对入口页翻译和切换后的 boot_args。
+- **H2 第六版已构建（L3/L4，2026-11-29，25dfc4a 加工作树）。** SHA-256 50f7ede4dbbf363840ccde6c838eea24729905899926935be65ff2ed943c9d86。仅 DarwinBoot 改变。使用只访问寄存器的 SCTLR 关闭、读回和恢复序列，恢复后再画白带，读回不符画红带。白带确认这段关 MMU 的代码执行过。仍只看到黄带时，故障指令及异常级别仍是 UNKNOWN。实机结果见本节。
 - **H2 第五版真机（2026-11-29，6fa1c34 加候选源码）。** 用户再次看到绿带和黄带。橙带和蓝带未观察到，仍无法区分 MMU 关闭后的执行与显示故障。只读 ADB 核实恢复原厂 Android、槽 B、boot_completed=1。H2/L6 待验收。[实机命令与结果](engineering-state.md#h2-第五版实机2026-11-29)
-- **下一项。** 在同一 DarwinEnter 内加入不访问内存的 SCTLR 关闭与恢复序列，恢复原 SCTLR 后才画检查点，用实机结果区分 CPU 执行与关 MMU 后的显示可见性。
 - **H2 第五版主机验收（L3/L4，2026-11-29，6fa1c34 加候选源码）。** Android v0 镜像为 1,413,120 字节，SHA-256 9ee7706d516a48596b02eb8a58660a62b9ca4258c387e7842958ce6600d8c6db。解压后 ARM64 Image 仍为 45,416,448 字节，BootShim 与 FDT 逐字节不变。最终镜像解出两层固件卷，内层 23 个条目仅 DarwinBoot 不同。橙带在 SCTLR_EL1 写入及 ISB 后、TLBI VMALLE1 前。蓝带在 TLBI 和屏障后。到达橙带可确认切换后继续执行，未观察到橙带时还需区分执行中断与显示写入失败。候选已真机临时启动。
 - 第四版证据已同步至 GitHub 功能分支 codex/shennong-h2-sctlr。远端核验 SHA 6fa1c34769c4bca665a47f460a7054b4bdff2587。主机 27 项单测和 14 个 Porting Record 领域通过。默认分支 main 核验为 c5a8916b8039d25e31c0c04979e2be5d09cf41af。
 - **H2 第四版真机（2026-11-29，`c5a8916` 加候选源码）。** 用户看到绿带中间显示黄带。最后确认的位置是 DarwinBoot 完成缓存维护后、写入 `SCTLR_EL1` 前。蓝、青、品红均未获确认。只读 ADB 随后确认恢复原厂 Android 16、槽 B、boot_completed=1。H2/L6 待验收。[实机证据与 SHA-256](engineering-state.md#h2-第四版实机2026-11-29)
