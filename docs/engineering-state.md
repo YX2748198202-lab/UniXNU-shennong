@@ -2,7 +2,10 @@
 
 ## 当前接力点（2026-11-29）
 
-- **H3/L7 的 MMU 检查点通过（2026-11-29 22:25，中国时间）。** 蓝带下方的绿带确认原始转换寄存器读回、启用 MMU 及内核高虚址执行。镜像随后回到同址映射并关闭转换以显示结果。ADB 已确认原厂 Android 恢复。下一项验证保留 MMU 的原始控制流能否进入 `_arm_init`，并校验传入的高虚址 `boot_args` 和栈。 [实机记录](engineering-state.md#h3-原始-mmu-切换实机验收2026-11-29)
+- **H3/L7 的 `_arm_init` 序言检查点通过（2026-11-29 23:06，中国时间）。** 照片显示蓝带下方为青带。原始控制流保持 MMU 开启进入高虚址 `_arm_init`，完成栈帧和虚址启动参数读回。23:26 已通过只读 ADB 核验恢复原厂 Android。 [实机记录](#h3-arm-初始化序言实机验收2026-11-29)
+- **下一项。** 以当前映射推进到早期 Platform Expert，核验原始启动参数复制和 `PE_init_platform(FALSE, args)`。完整 Kernel Entry 尚待验收。独立菜单支线待实机确认菜单标题和诊断条目。
+
+- **H3/L7 的 MMU 检查点通过（2026-11-29 22:25，中国时间）。** 蓝带下方的绿带确认原始转换寄存器读回、启用 MMU 及内核高虚址执行。镜像随后回到同址映射并关闭转换以显示结果。ADB 已确认原厂 Android 恢复。 [实机记录](engineering-state.md#h3-原始-mmu-切换实机验收2026-11-29)
 
 - **H3 初始页表真机检查通过（2026-11-29 22:09，中国时间）。** 白带下方蓝带确认同址入口、内核虚址入口和中断栈地址的描述符读回匹配。候选停在配置 MMU 之前。只读 ADB 已确认原厂 Android `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。 [真机记录](engineering-state.md#h3-初始页表实机验收2026-11-29)
 - **H3 启动栈已快进发布。** GitHub `main` 提交 `4119e2b8f5ce1ce911261a40ca8f2642779205d2` 的四份状态文件已核对。[Porting Record CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46270934345)、[Host CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46270934284) 和 [发布预检 CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46271398213) 均通过。
@@ -157,6 +160,14 @@
 - 固定 `bundle-ipsw-trust.py` 封装两版的未改动原厂 v2 模块。主 OS 和 SystemOS 的条目为 `24A446` 的 3821/130 和 `24B156` 的 3879/132。两版偏移、模块字节和 SHA-256 比对通过。Profile 固定首选版合包的 SHA-256。
 - 固定框架从自己的 `profiles/os` 读取目录，裸 `--os 27` 指向 iPadOS。复制本仓库 iPhone Profile 目录到隔离的固定上游副本后，用完整名称 `--os ios-27.0.1-24A446-iphone16pro`。两次 state 断言的首次额外失败来自同名的 `patch:xnu` 与 `refer:xnu`，按类型和名称定位后，实际 XNU pin 校验通过。原厂 iPhone 清单恰好先列完整 Erase 安装，固定 CLI 的 `ipsw info` 可读取三项主要资源。
 - `24A446` 整包传输在 TLS 数据接收报错后退出 1，保留断点并以较少并发续传。已用 Apple CDN 范围读取验证的证据保留。整包结果以 SHA-256 复算为准。
+
+### H3 ARM 初始化序言实机验收（2026-11-29）
+
+- 隔离交付基线为 `0bc52b44044037f1683871836b1412af523a8f15`。继续采用 118 MiB 堆和映射 FV。固定 UniXNU `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`、XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`、DarwinBoot `5243c68ec332a227fe3680cd5da6d5a0e127035c`。源码 ARM64 输入 SHA-256 为 `9a721bf61a69866fbebe163429f8c49c999f1603cc9d3f370553420f471c02d1`。
+- 先用 `build-shennong-xnu-entry.py --arm-init` 生成 Mach-O，再沿用 MMU 候选的加载器、诊断 ADT 和板级输入，使用 `build-shennong-uefi-h1.py --h2-native-entry mapped-arm-init` 封装。构建脚本 blob 分别为 `7733a1fc7211e05117b015584705fca71419b5ce`、`a8f810c431c707abcac527fe7a89406fcf912588`。Android v0 大小为 5,627,904 字节，SHA-256 为 `71b999460794fff2f1fd07ec10d47301099d30c313aa984fd046663467554afd`。BootShim 与 MMU 实测版一致，21 个内层 FFS 中只有 Mach-O 改变。41 个已解析静态 FDT 区间无交叠，17 项未解析。主机检查通过 27 项测试及 14 个 Porting Record 领域。
+- 北京时间 23:06:36，通过 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img` 执行临时启动。下载和 Booting 均为 `OKAY`，总耗时 0.265 秒，退出 0。实机照片中蓝带下方为青带。反汇编显示 `common_start` 保持转换开启，经原始 `RET` 进入高虚址 `_arm_init`，执行原始函数序言。`0xfffffff0079e02d4` 处进入检查。青带分支要求栈帧、保存的 `X30`、栈保护值、高虚址 `VBAR` 和 `boot_args` 字段读回匹配，随后回到同址别名并关闭转换以显示标记。诊断停点在 `_arm_set_kernel_tbi` 调用前。Platform Expert 与完整 L7 待验收。
+- 北京时间 23:26:31，只读 `adb get-state` 和 `adb shell getprop` 查询退出 0，确认 shennong / 23116PN5BC、`OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。原始照片及详细主机日志保留在仓库外。
+- 下一候选依据固定 XNU 的 `osfmk/arm/arm_init.c:346–371` 和 `pexpert/arm/pe_init.c:406–439` 检查启动参数复制及早期 Platform Expert。现用 656 字节诊断 ADT 只含根节点和 `/chosen`。后续 `/cpus` 依赖见 `osfmk/arm64/machine_routines.c:1017–1021`，拓扑和时钟需单独取得证据。
 
 ## 交付分支（2026-11-29）
 

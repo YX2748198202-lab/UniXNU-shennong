@@ -2,7 +2,10 @@
 
 ## 当前接力点（2026-11-29）
 
-- **H3/L7 的 MMU 检查点通过（2026-11-29 22:25，中国时间）。** 蓝带下方的绿带确认原始转换寄存器读回、启用 MMU 及内核高虚址执行。镜像随后回到同址映射并关闭转换以显示结果。ADB 已确认原厂 Android 恢复。下一项验证保留 MMU 的原始控制流能否进入 `_arm_init`，并校验传入的高虚址 `boot_args` 和栈。 [实机记录](engineering-state.md#h3-原始-mmu-切换实机验收2026-11-29)
+- **H3/L7 的 `_arm_init` 序言检查点通过（2026-11-29 23:06，中国时间）。** 照片显示蓝带下方为青带。原始控制流保持 MMU 开启进入高虚址 `_arm_init`，完成栈帧和虚址启动参数读回。23:26 已通过只读 ADB 核验恢复原厂 Android。 [实机记录](engineering-state.md#h3-arm-初始化序言实机验收2026-11-29)
+- **下一项。** 以当前映射推进到早期 Platform Expert，核验原始启动参数复制和 `PE_init_platform(FALSE, args)`。完整 Kernel Entry 尚待验收。独立菜单支线待实机确认菜单标题和诊断条目。
+
+- **H3/L7 的 MMU 检查点通过（2026-11-29 22:25，中国时间）。** 蓝带下方的绿带确认原始转换寄存器读回、启用 MMU 及内核高虚址执行。镜像随后回到同址映射并关闭转换以显示结果。ADB 已确认原厂 Android 恢复。 [实机记录](engineering-state.md#h3-原始-mmu-切换实机验收2026-11-29)
 
 - **H3 初始页表真机检查通过（2026-11-29 22:09，中国时间）。** 白带下方蓝带确认同址入口、内核虚址入口和中断栈地址的描述符读回匹配。候选停在配置 MMU 之前。只读 ADB 已确认原厂 Android `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。 [真机记录](engineering-state.md#h3-初始页表实机验收2026-11-29)
 - **H3 启动栈已快进发布。** GitHub `main` 提交 `4119e2b8f5ce1ce911261a40ca8f2642779205d2` 的四份状态文件已核对。[Porting Record CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46270934345)、[Host CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46270934284) 和 [发布预检 CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46271398213) 均通过。

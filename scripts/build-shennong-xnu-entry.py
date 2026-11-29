@@ -19,9 +19,12 @@ modes.add_argument("--bootstrap-tables", action="store_true",
                    help="build and read back bounded native tables before programming the MMU")
 modes.add_argument("--bootstrap-mmu", action="store_true",
                    help="run the native MMU switch and verify execution at both aliases")
+modes.add_argument("--arm-init", action="store_true",
+                   help="follow the native MMU path into the original arm_init stack prologue")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-check_tables = args.bootstrap_tables or args.bootstrap_mmu
+check_mmu = args.bootstrap_mmu or args.arm_init
+check_tables = args.bootstrap_tables or check_mmu
 check_stack = args.bootstrap_stack or check_tables
 check_boot_args = args.boot_args or check_stack
 kernel = args.kernel
@@ -38,6 +41,9 @@ stack_hook = first + (0x78 if check_tables else 0x68)
 tables_hook = first + 0x230
 mmu_pre_hook = 0xfffffff00741a340
 mmu_post_hook = 0xfffffff00741a358
+arm_init = 0xfffffff0079e0298
+arm_init_post_hook = arm_init + 0x3c
+arm_init_guard = 0xfffffff007acc828
 aligned_start = (entry + 63) & ~63
 
 def le_u32(data, off):
@@ -97,7 +103,7 @@ if check_tables:
         0xD0002E3E, 0x910A63DE, 0x8B1603DE, 0xCB1703DE, 0xD2800000,
         0xAA1903E1, 0xD2800202, 0xD377D842, 0xF8008420)
     assert struct.unpack_from('<2I', binary, mapped(tables_hook - 4)) == (0xD5033B9F, 0x14000001)
-if args.bootstrap_mmu:
+if check_mmu:
     # Preserve the native SCTLR write and ISB, and pin both replaced instructions.
     assert struct.unpack_from('<7I', binary, mapped(mmu_pre_hook)) == (
         0xF2E00000, 0xF2C00000, 0xF2A68A80, 0xF28B27A0,
@@ -110,6 +116,23 @@ if args.bootstrap_mmu:
     # All instructions fetched with translation enabled and the installed
     # vector table are inside the executable block checked by read_mapping.
     assert entry >> 21 == mmu_post_hook >> 21 == (0xfffffff007414000 + 0x7ff) >> 21
+
+if args.arm_init:
+    assert f'{arm_init:016x} s _arm_init\n' in symtab
+    assert f'{arm_init_guard:016x} S ___stack_chk_guard\n'.lower() in symtab.lower()
+    # Pin the return into C and every native instruction executed there.
+    assert struct.unpack_from('<4I', binary, mapped(mmu_post_hook + 0x24)) == (
+        0xB5000095, 0x8B160280, 0xCB170000, 0xD65F03C0)
+    assert struct.unpack_from('<16I', binary, mapped(arm_init)) == (
+        0xD10343FF, 0xA9076FFC, 0xA90867FA, 0xA9095FF8,
+        0xA90A57F6, 0xA90B4FF4, 0xA90C7BFD, 0x910303FD,
+        0xAA0003F3, 0xD503201F, 0xD503201F, 0x58762B28,
+        0xF81A83A8, 0xA903FFFF, 0xB90037FF, 0x97E8BFB7)
+    # DarwinBoot zero-fills the tail of __DATA. The guard is in that tail.
+    data_vm, data_span, _, data_size = segments[b'__DATA']
+    assert data_vm + data_size <= arm_init_guard <= data_vm + data_span - 8
+    stack_vm, stack_span, _, _ = segments[b'__BOOTDATA']
+    assert stack_vm <= 0xfffffff007b88000 - 0xd0 < 0xfffffff007b88000 <= stack_vm + stack_span
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -350,6 +373,28 @@ bootstrap_tables_witness:
     add x14, x14, x23
     add x9, x25, #1, lsl #12
     bl read_mapping
+#ifdef SHENNONG_ARM_INIT
+    // Check the live translations before allowing the C prologue to write RAM.
+    ldr x13, =xnu_arm_init
+    cmp x13, x6
+    b.ne tables_failed
+    bl arm_init_read_mapping
+    ldr x13, =xnu_arm_init_post
+    bl arm_init_read_mapping
+    ldr x13, =xnu_intstack_top
+    sub x13, x13, #0xd0
+    bl arm_init_read_mapping
+    ldr x13, =xnu_arm_init_guard
+    bl arm_init_read_mapping
+    ldr x13, =xnu_exception_vectors
+    bl arm_init_read_mapping
+    subs x13, x20, x23
+    b.lo tables_failed
+    add x13, x13, x22
+    bl arm_init_read_mapping
+    add x13, x13, #0x1f
+    bl arm_init_read_mapping
+#endif
 #ifdef SHENNONG_BOOTSTRAP_MMU
     mov x30, x6
     mov x16, #1
@@ -419,8 +464,19 @@ read_mapping:
     cmp x11, x14
     b.ne tables_failed
     ret
+#ifdef SHENNONG_ARM_INIT
+arm_init_read_mapping:
+    subs x14, x13, x22
+    b.lo tables_failed
+    cmp x14, x24
+    b.hs tables_failed
+    adds x14, x14, x23
+    b.cs tables_failed
+    add x9, x25, #1, lsl #12
+    b read_mapping
+#endif
 #ifdef SHENNONG_BOOTSTRAP_MMU
-.global mmu_pre_witness, mmu_post_witness
+.global mmu_pre_witness
 mmu_pre_witness:
     // Read back the native register writes while the old physical display
     // path is still usable. No load or store uses either bootstrap SP.
@@ -447,6 +503,62 @@ mmu_pre_witness:
     movk x0, #0, lsl #48
     b xnu_mmu_resume
 
+#ifdef SHENNONG_ARM_INIT
+.global arm_init_witness
+arm_init_witness:
+    // The native RET reached high virtual memory and the prologue ran.
+    // Check its actual stack stores and read the original virtual boot_args.
+    adr x10, arm_init_witness
+    lsr x10, x10, #48
+    add x10, x10, #1
+    tst x10, #0xffff
+    b.ne arm_init_failed
+    mrs x9, sctlr_el1
+    mov x10, #0x1005
+    and x11, x9, x10
+    cmp x11, x10
+    b.ne arm_init_failed
+    mrs x10, vbar_el1
+    ldr x11, =xnu_exception_vectors
+    cmp x10, x11
+    b.ne arm_init_failed
+    ldr x10, =xnu_intstack_top
+    sub x10, x10, #0xd0
+    cmp sp, x10
+    b.ne arm_init_failed
+    add x10, x10, #0xc0
+    cmp x29, x10
+    b.ne arm_init_failed
+    ldr x10, [sp, #0xc8]
+    ldr x11, =xnu_arm_init
+    cmp x10, x11
+    b.ne arm_init_failed
+    ldur x10, [x29, #-0x58]
+    cmp x10, x8
+    b.ne arm_init_failed
+    add x10, x20, x22
+    sub x10, x10, x23
+    cmp x0, x10
+    b.ne arm_init_failed
+    cmp x19, x10
+    b.ne arm_init_failed
+    ldp x10, x11, [x0, #8]
+    cmp x10, x22
+    b.ne arm_init_failed
+    cmp x11, x23
+    b.ne arm_init_failed
+    mov x16, #1
+    b arm_init_return
+arm_init_failed:
+    mov x16, #0
+arm_init_return:
+    mrs x9, sctlr_el1
+    adr x8, mmu_identity_return
+    sub x8, x8, x22
+    add x8, x8, x23
+    br x8
+#else
+.global mmu_post_witness
 mmu_post_witness:
     // This branch runs after the original SCTLR write and ISB. Use only
     // registers until back at the identity alias with translation off.
@@ -467,6 +579,7 @@ mmu_virtual_entry:
     br x8
 mmu_post_failed:
     mov x16, #0
+#endif
 mmu_identity_return:
     bic x9, x9, #1
     bic x9, x9, #4
@@ -482,7 +595,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
+#ifdef SHENNONG_ARM_INIT
+    mov w15, #0xffff
+#else
     mov w15, #0xff00
+#endif
     movk w15, #0xff00, lsl #16
     bl draw_mmu_result
     b halt
@@ -527,10 +644,16 @@ if check_stack:
 if check_tables:
     cc.append('-DSHENNONG_BOOTSTRAP_TABLES')
     linked_symbols.append(f'--defsym=xnu_tables_resume={stack_hook + 4:#x}')
-if args.bootstrap_mmu:
+if check_mmu:
     cc.append('-DSHENNONG_BOOTSTRAP_MMU')
     linked_symbols += [f'--defsym=xnu_common_start={tables_hook + 4:#x}',
                        f'--defsym=xnu_mmu_resume={mmu_pre_hook + 4:#x}']
+if args.arm_init:
+    cc.append('-DSHENNONG_ARM_INIT')
+    linked_symbols += [f'--defsym=xnu_arm_init={arm_init:#x}',
+                       f'--defsym=xnu_arm_init_post={arm_init_post_hook:#x}',
+                       f'--defsym=xnu_arm_init_guard={arm_init_guard:#x}',
+                       '--defsym=xnu_exception_vectors=0xfffffff007414000']
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
                 out/'entry.o', '-o', out/'entry.elf'], check=True)
@@ -557,10 +680,11 @@ if check_tables:
     assert aligned_start < tables_witness < aligned_start + len(patch)
     tables_offset = mapped(tables_hook)
     modified[tables_offset:tables_offset + 4] = branch(tables_hook, tables_witness)
-if args.bootstrap_mmu:
+if check_mmu:
     assert entry >> 21 == (aligned_start + len(patch) - 1) >> 21
     mmu_hooks = {}
-    for at, label in ((mmu_pre_hook, 'mmu_pre_witness'), (mmu_post_hook, 'mmu_post_witness')):
+    post = (arm_init_post_hook, 'arm_init_witness') if args.arm_init else (mmu_post_hook, 'mmu_post_witness')
+    for at, label in ((mmu_pre_hook, 'mmu_pre_witness'), post):
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                       if line.endswith(f' T {label}'))
         assert aligned_start <= target < aligned_start + len(patch)
@@ -584,13 +708,27 @@ if check_tables:
     diff.append((tables_offset, 4))
     summary.update(tables_hook=hex(tables_hook), tables_witness=hex(tables_witness),
                    halt='after original bootstrap table writes and descriptor checks, before programming the MMU')
-if args.bootstrap_mmu:
+if check_mmu:
     diff.extend((mapped(at), 4) for at in mmu_hooks)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
-                   halt='after native MMU enable and a high-alias execution check, with translation off')
+                   halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
+                         if args.arm_init else
+                         'after native MMU enable and a high-alias execution check, with translation off'))
 (out/'entry.json').write_text(json.dumps(summary,indent=2)+'\n')
 with (out/'entry.dis').open('w') as log:
-    last_hook = mmu_post_hook if args.bootstrap_mmu else tables_hook if check_tables else stack_hook if check_stack else witness_hook
+    if check_mmu:
+        last_hook = mmu_post_hook
+    elif check_tables:
+        last_hook = tables_hook
+    elif check_stack:
+        last_hook = stack_hook
+    else:
+        last_hook = witness_hook
     subprocess.run(['llvm-objdump', '-d', f'--start-address={entry:#x}',
                     f'--stop-address={last_hook + 4:#x}', output], stdout=log, check=True)
+if args.arm_init:
+    with (out/'arm-init.dis').open('w') as log:
+        for start, end in ((mmu_post_hook, 0xfffffff00741a3a0), (arm_init, arm_init_post_hook + 4)):
+            subprocess.run(['llvm-objdump', '-d', f'--start-address={start:#x}',
+                            f'--stop-address={end:#x}', output], stdout=log, check=True)
 print(json.dumps(summary,indent=2))
