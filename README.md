@@ -2,7 +2,7 @@
 
 Xiaomi 14 Pro（23116PN5BC / shennong，SM8650）设备移植。目标是在实机运行 iPhone iOS 27 arm64e 原生用户态。默认主机基线为 iPadOS 17.7.11 21H461，iPhone 27.0.1 24A446 为独立候选。
 
-截至 2026-11-29，小米 14 Pro 已通过 **H1（L5，SEC → DXE）**，并在后续临时启动中完成独立 EFI 应用的 GOP 显示和板级 BDS 验收。BDS 修复后在真机显示四条白带，通过 13 项架构协议检查。两次成功测试均验证恢复原厂 Android。H2 第二版在真机短暂显示 DarwinBoot 绿带，确认已退出 UEFI Boot Services 并进入跳转例程。第三版将入口标记移到读取 `boot_args` 之前，真机仍只显示绿带。故障点待定位，H2/L6 待验收。ADB 已确认恢复原厂 Android。
+截至 2026-11-29，小米 14 Pro 已通过 **H1（L5，SEC → DXE）**，并在后续临时启动中完成独立 EFI 应用的 GOP 显示和板级 BDS 验收。BDS 修复后在真机显示四条白带，通过 13 项架构协议检查。两次成功测试均验证恢复原厂 Android。H2 第二版在真机短暂显示 DarwinBoot 绿带，确认已退出 UEFI Boot Services 并进入跳转例程。第四版真机在绿带中显示黄带，确认缓存维护已结束，执行到写入 `SCTLR_EL1` 前。后续蓝带和载荷入口未获确认，H2/L6 待验收。ADB 已确认恢复原厂 Android。
 
 - [子系统状态与 Host/Device 证据](porting.toml)
 - [工程进度、发布与接手入口](docs/engineering-state.md)

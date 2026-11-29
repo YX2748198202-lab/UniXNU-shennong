@@ -124,10 +124,24 @@ paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-da
 inputs = ["Pinned Mu Basecore, DarwinBoot, and the matched shennong slot-B merged FDT", "Pinned uefi-sheng 874f830a, Mu Basecore cfb93724 and Android 16 slot-B ABL/merged FDT."]
 configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place ARM64 SEC in an Android v0 envelope", "AArch64 RELEASE SEC/DXE volume with Image-backed FD, stack and heap. No storage modules in this candidate.", "H2 embeds pinned DarwinBoot, a synthetic Mach-O and matching ADT in a read-only FV. The tested retry uses an Image-backed 40 MiB DXE heap and RAM variables."]
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
-findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END."]
+findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write."]
 completion = ["Record real device evidence for SEC, DXE, GOP and BDS (H1). Confirm the first post-firmware payload instructions separately, then verify DarwinBoot to real XNU (L6)."]
-limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 device evidence reaches DarwinEnter after ExitBootServices. Synthetic payload entry and real XNU entry remain unverified."]
-next_action = ["Instrument the pinned DarwinEnter before the SCTLR write and after the SCTLR/TLBI sequence. Reuse the 40 MiB layout and synthetic payload, then collect the displayed stage and recovery status."]
+limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 reaches the pre-SCTLR checkpoint after ExitBootServices. Synthetic payload entry and XNU entry remain unverified."]
+next_action = ["Check identity mappings for transition code and framebuffer. Distinguish SCTLR_EL1 synchronization, TLBI and the payload branch with a focused candidate."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "c5a8916b8039d25e31c0c04979e2be5d09cf41af"
+command = "Build pinned DarwinBoot AARCH64 RELEASE with the transition patch and package with --h2-transition-trace. Compare nested FV contents and disassemble DarwinEnter."
+result = "2026-11-29, L3/L4. Candidate SHA-256 c372498b075fa40d976e64ea7b942c49ec7163fa81bc74d5ce0a495f70c5c7a2. Only DarwinBoot differs among 23 entries. Yellow follows cache maintenance and precedes SCTLR_EL1. Blue follows SCTLR and TLB synchronization."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "c5a8916b8039d25e31c0c04979e2be5d09cf41af"
+command = "Authorized adb reboot bootloader and fastboot boot of the transition-trace candidate, followed by read-only adb property checks."
+result = "2026-11-29. SHA-256 c372498b075fa40d976e64ea7b942c49ec7163fa81bc74d5ce0a495f70c5c7a2. Download and Booting were OKAY, exit 0. The observer saw yellow within green. The last confirmed code is before the SCTLR_EL1 write. Blue and payload markers were unconfirmed. Later ADB verified stock Android on slot B, boot_completed=1. H2/L6 remains open."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -352,10 +366,17 @@ paths = ["docs/hardware-inventory.md", "drivers/display/*", "package/ShennongPro
 inputs = ["Panel, controller and handoff framebuffer description pending"]
 configuration = ["No board display component selected"]
 procedure = ["Identify board panel and firmware display interface from matched sources"]
-findings = ["UEFI ConOut in the diagnostic is not display bring-up evidence", "The board screenshot confirms the retained ABL splash can display the early firmware marker.", "On shennong the 40 MiB H2 test showed the pinned DarwinBoot green framebuffer band after ExitBootServices. The operator reported the color live. The later synthetic entry marker and reset cause remain unverified.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open."]
+findings = ["UEFI ConOut in the diagnostic is not display bring-up evidence", "The board screenshot confirms the retained ABL splash can display the early firmware marker.", "On shennong the 40 MiB H2 test showed the pinned DarwinBoot green framebuffer band after ExitBootServices. The operator reported the color live. The later synthetic entry marker and reset cause remain unverified.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open.", "The fourth H2 candidate displayed yellow within green on the inherited framebuffer before the SCTLR_EL1 write."]
 completion = ["Validate framebuffer and board display initialization on hardware"]
-limits = ["On-device splash output through DXE. GOP, panel initialization, display driver and GPU remain unverified."]
-next_action = ["Carry the retained splash checkpoint into board BDS. Qualify GOP separately."]
+limits = ["Retained splash and EFI GOP diagnostic output work on hardware. Native panel initialization, display driver and GPU remain unverified."]
+next_action = ["Check whether the inherited framebuffer can be written after the MMU transition."]
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "c5a8916b8039d25e31c0c04979e2be5d09cf41af"
+command = "Authorized adb reboot bootloader and fastboot boot of the transition-trace candidate, followed by read-only adb property checks."
+result = "2026-11-29. SHA-256 c372498b075fa40d976e64ea7b942c49ec7163fa81bc74d5ce0a495f70c5c7a2. Download and Booting were OKAY, exit 0. The observer saw yellow within green. The last confirmed code is before the SCTLR_EL1 write. Blue and payload markers were unconfirmed. Later ADB verified stock Android on slot B, boot_completed=1. H2/L6 remains open."
 
 [[area.evidence]]
 kind = "device"
@@ -452,10 +473,17 @@ paths = [".gitignore", "package/README.md", "proprietary-files.txt", "scripts/bu
 inputs = ["Pinned iPadOS 17.7.11 (21H461) profile, public XNU source and Mu Basecore"]
 configuration = ["Keep prelink and crypto components in the config; no proprietary asset or image in Git"]
 procedure = ["Build generic EFI, inspect hashes; run XNU preflight separately"]
-findings = ["Six AArch64 EFI outputs; XNU archive input preflight passed but compilation stopped at missing toolchain", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT."]
+findings = ["Six AArch64 EFI outputs; XNU archive input preflight passed but compilation stopped at missing toolchain", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT.", "The fourth H2 candidate changes only the pinned DarwinBoot entry in the nested FV."]
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 for the standalone board firmware container. Payload assembly with DarwinBoot and iPhone kernel/userland remains unverified."]
-next_action = ["Retain the H1 image digest as the hardware baseline and use matched inputs for XNU payload assembly."]
+next_action = ["Preserve the 40 MiB image geometry and synthetic payload for the next H2 handoff candidate."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "c5a8916b8039d25e31c0c04979e2be5d09cf41af"
+command = "Build pinned DarwinBoot AARCH64 RELEASE with the transition patch and package with --h2-transition-trace. Compare nested FV contents and disassemble DarwinEnter."
+result = "2026-11-29, L3/L4. Candidate SHA-256 c372498b075fa40d976e64ea7b942c49ec7163fa81bc74d5ce0a495f70c5c7a2. Only DarwinBoot differs among 23 entries. Yellow follows cache maintenance and precedes SCTLR_EL1. Blue follows SCTLR and TLB synchronization."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/bringup.md"
@@ -485,10 +513,17 @@ paths = ["scripts/invoke-wsl.py", "scripts/probe-device.py", "tests/test_probe_d
 inputs = ["Windows Platform Tools, actual WSL registration and pinned Mu Basecore"]
 configuration = ["Checked argv-based WSL launcher; allowlisted read-only ADB/Fastboot; console-only EFI probe"]
 procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/headers"]
-findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open."]
+findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open.", "Fourth H2 run shows yellow within green. The USB window and the later successful stock Android recovery are separate observations."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
-next_action = ["Use a distinct screen checkpoint at architectural BDS entry."]
+next_action = ["Discriminate the SCTLR change from the subsequent TLBI and confirm stock recovery."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "c5a8916b8039d25e31c0c04979e2be5d09cf41af"
+command = "Authorized adb reboot bootloader and fastboot boot of the transition-trace candidate, followed by read-only adb property checks."
+result = "2026-11-29. SHA-256 c372498b075fa40d976e64ea7b942c49ec7163fa81bc74d5ce0a495f70c5c7a2. Download and Booting were OKAY, exit 0. The observer saw yellow within green. The last confirmed code is before the SCTLR_EL1 write. Blue and payload markers were unconfirmed. Later ADB verified stock Android on slot B, boot_completed=1. H2/L6 remains open."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/bringup.md"

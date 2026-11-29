@@ -104,11 +104,14 @@ BDS_MODULE = "ShennongProbe/FirmwareBds.inf"
 FV_FILESYSTEM = "MdeModulePkg/Universal/FvSimpleFileSystemDxe/FvSimpleFileSystemDxe.inf"
 ENGLISH_COLLATION = "MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf"
 DARWINBOOT_SHA256 = "b2ebe9ad966d0dc50b8522d8dfd0926cb6a1a4d4cce50d604b891d62615b37f8"
+# Same pin, with patches/uefi/shennong-h2-transition.patch applied.
+DARWINBOOT_TRANSITION_SHA256 = "4bcd6038eea489a17e268f2043814360d6ad4df4fdf43d86bf0322fdcc9af886"
 
 
-def prepare_h2_volume(work, inputs):
+def prepare_h2_volume(work, inputs, transition_trace):
     driver, kernel, adt = inputs
-    if hashlib.sha256(driver.read_bytes()).hexdigest() != DARWINBOOT_SHA256:
+    expected = DARWINBOOT_TRANSITION_SHA256 if transition_trace else DARWINBOOT_SHA256
+    if hashlib.sha256(driver.read_bytes()).hexdigest() != expected:
         raise ValueError("DarwinBoot binary does not match the pinned AArch64 RELEASE build")
     staging = work / "ShennongProbe"
     staging.mkdir()
@@ -181,7 +184,8 @@ def configure_board_gic(work, edk, geometry):
             "  RegValue = ArmGicV3GetControlSystemRegisterEnable ();")
 
 
-def configure(work, original_checkpoint=False, geometry=None, uefi_app=False, h2_files=None, heap_size=HEAP_SIZE):
+def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
+              h2_files=None, heap_size=HEAP_SIZE, h2_transition_trace=False):
     board = work / "Platforms/Xiaomi/shennongPkg"
     dsc = board / "shennong-diagnostic.dsc"
     fdf = board / "shennong-diagnostic.fdf"
@@ -230,7 +234,7 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False, h2
                 "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|FALSE")
     fv_files = ""
     if h2_files:
-        fv_files = prepare_h2_volume(work, h2_files)
+        fv_files = prepare_h2_volume(work, h2_files, h2_transition_trace)
         gop = "SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf"
         fv_components += [gop, ENGLISH_COLLATION, FV_FILESYSTEM]
         dsc_components += [gop + checkpoint_component[len(checkpoint):], ENGLISH_COLLATION, FV_FILESYSTEM]
@@ -349,6 +353,8 @@ def main():
                         help="reproduce the first board test with its PCD dependency")
     parser.add_argument("--h2-inputs", nargs=3, type=Path, metavar=("DARWINBOOT", "KERNEL", "ADT"),
                         help="add the pinned DarwinBoot, Mach-O and ADT to a board BDS build")
+    parser.add_argument("--h2-transition-trace", action="store_true",
+                        help="require the pinned shennong DarwinBoot transition-trace build")
     args = parser.parse_args()
 
     if args.firmware_source and args.unixnu_source is None:
@@ -357,6 +363,8 @@ def main():
         parser.error("the selected profile requires --firmware-source")
     if args.h2_inputs and not args.board_bds:
         parser.error("--h2-inputs requires --board-bds")
+    if args.h2_transition_trace and not args.h2_inputs:
+        parser.error("--h2-transition-trace requires --h2-inputs")
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:
@@ -405,7 +413,8 @@ def main():
                    "-D", f"FD_SIZE={FD_SIZE:#x}", "-D", f"FD_BLOCKS={FD_SIZE // 4096:#x}",
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
-    configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs, heap_size)
+    configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
+              heap_size, args.h2_transition_trace)
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)

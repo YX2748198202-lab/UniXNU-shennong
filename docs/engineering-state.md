@@ -2,6 +2,7 @@
 
 ## 当前接力点（2026-11-29）
 
+- **H2 第四版实机。** 绿带中间出现黄带，最后确认的位置在写入 `SCTLR_EL1` 前。已核验恢复原厂 Android。下轮区分 MMU 切换与 TLB 操作。[命令、摘要与结果](#h2-第四版实机2026-11-29)
 - **P0 / H1 已验收，L5 通过至 DXE 驱动分派。** 最小 SEC 标记和 E/I/D/N 测量均在真机通过。板级候选首版为两条白带，修正版为三条。只读 ADB 确认恢复原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 B、boot_completed=1。
 - **本轮构建与修复。** 首版 DXE 标记驱动的 DEPEX 依赖镜像未提供的 PCD 协议。修正版仅调整该驱动的 PcdLib。已从固定源码复现首版原始摘要，两个修正构建逐字节一致。合成 FDT 的 QEMU EL1 A/B 分别回读两条、三条白带，防护区完整。[候选摘要与复现](h1-fastboot.md)
 - **H1 后续真机里程碑。** 独立 EFI 应用从固件卷经 LoadImage/StartImage 启动，使用 GOP 显示两行文字。板级 BDS 首版仅三条白带。将 PcdDxe 加入 APRIORI 后，修正版实机显示四条，确认 BDS 入口、13 项架构协议及诊断固件的存储隔离检查通过。两版均已核验回到原厂 Android。[实机结果与构建摘要](h1-fastboot.md#efi-应用与板级-bds-真机验收2026-11-29)
@@ -12,11 +13,19 @@
 - **H2 第二版真机结果（2026-11-29，同一基线加工作树）。** `adb reboot bootloader` 退出 0。Fastboot 核对 shennong、Bootloader 模式、已解锁与槽 B 可启动和已标记成功，重试计数 6。`fastboot boot shennong-unixnu-uefi-h2.img` 下载和启动均为 `OKAY`，退出 0，总计 0.138 秒。其后的 USB 观察器因出现身份未知的传输而退出 2。用户目视报告一条绿带持续几秒，随后黑屏，未及时拍照。独立只读 ADB 核对 `shennong / 23116PN5BC`、原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。枚举结果为 ADB 1 台、Fastboot 0 台。重启原因属性返回 `bootloader`，故障原因仍为 `UNKNOWN`。原始 Fastboot 日志在仓库外 `retry-40m-status/hardware-retry-20261129T072056709364Z.log`。
 - **绿带定位与下一项。** 固定 DarwinBoot `5243c68e` 的 `DarwinBootPkg/Driver/DarwinBoot.c:1127–1140` 在 `ExitBootServices` 成功后调用 `DarwinEnter`。同目录 `Entry.S:29–71` 先画绿带，随后维护缓存、关闭 EL1 MMU 并分支到载荷。实机证据到达此跳转例程。原合成载荷在地址、EL1、MMU 和 `boot_args` 等检查通过后才画品红带，尚无品红带证据。下一版在读取 `boot_args` 前显示入口标记，保持 40 MiB 固件布局及固定 DarwinBoot 不变。H2/L6 待验收，真实 XNU 入口另验。
 - **H2 第三版真机（2026-11-29 15:51，上海时间，`9e36f10` 加工作树）。** 候选 1,409,024 字节，SHA-256 `e3aa7608104e04ad4258e6b9d5c6c47f76997245b2fa186db836c35f85653779`，只有合成 Mach-O 相对第二版改变。`adb reboot bootloader` 退出 0。已解锁的 Bootloader Fastboot 确认槽 B 成功且可启动，重试计数 6。`fastboot boot shennong-unixnu-uefi-h2.img` 下载和启动均为 `OKAY`，退出 0，总计 0.123 秒。用户仅看到绿带。青带位于 `boot_args` 首次读取之前，需先通过 EL1 与 SCTLR 检查并写入帧缓冲，因此故障或停滞位于绿带和青带间，具体指令未知。USB 观察到一个短暂且身份未知的 Fastboot 传输，60 秒观察窗口内没有核实原厂恢复。随后只读 ADB 复核原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。原始日志在仓库外 `h2-entry.aotc_75x/hardware-entry-20261129-155103-CST.log`。H2/L6 待验收。
-- **下一项。** 在固定 DarwinBoot 的 `DarwinEnter` 中加入两个贴近交接的颜色检查点。黄带在缓存维护完成后、写入 `SCTLR_EL1` 前绘制。蓝带在 MMU/TLB 切换后、`br x1` 前绘制。通过实测色带细分绿带与载荷入口之间的区间。
 - **记录入口。** [porting.toml](../porting.toml) 维护子系统范围和 Host/Device 证据。UniXNU [设备页](https://unixnu.com/zh/devices/shennong) 此轮查看时引用官方目录的历史快照 acea8aa。官网目录独立更新，该快照的旧镜像和供体不能作为当前候选的实测结果。
 
 
 **H2 复现。** 先运行 `python3 scripts/build-shennong-h2-fixture.py "$FIXTURE_DIR"`，再沿用 [H1 固件构建参数](h1-fastboot.md)，加上 `--board-bds --h2-inputs "$DARWINBOOT_EFI" "$FIXTURE_DIR/kernel.macho" "$FIXTURE_DIR/kernel.macho.adt"`。DarwinBoot EFI 摘要为 `b2ebe9ad966d0dc50b8522d8dfd0926cb6a1a4d4cce50d604b891d62615b37f8`，构建脚本核对该摘要、Mu Basecore、同机型固件源码和 UniXNU 的固定 revision。生成的 Android v0 镜像保存在仓库外。
+
+
+### H2 第四版实机（2026-11-29）
+
+- 16:02（上海时间），基线 `c5a8916b8039d25e31c0c04979e2be5d09cf41af` 加本节点源码。固定 DarwinBoot `5243c68ec332a227fe3680cd5da6d5a0e127035c` 应用 [交接标记补丁](../patches/uefi/shennong-h2-transition.patch)，以固定 Mu Basecore 构建 AArch64 RELEASE。用 `scripts/build-shennong-uefi-h1.py --board-bds --h2-inputs DARWINBOOT KERNEL ADT --h2-transition-trace` 加入既有板级和参考 FDT 参数重封装。
+- **L3/L4。** 候选为 1,413,120 字节，SHA-256 `c372498b075fa40d976e64ea7b942c49ec7163fa81bc74d5ce0a495f70c5c7a2`。内层 FV 23 个条目只有 DarwinBoot 不同。40 MiB Image 内 DXE 堆、BootShim、FDT、合成 Mach-O 和 ADT 沿用第三版。反汇编确认黄带在缓存维护后、写入 `SCTLR_EL1` 前，蓝带在 SCTLR/TLB 同步后、`br x1` 前。
+- **实机。** 经授权执行 `adb reboot bootloader`，退出 0。只读确认 Bootloader Fastboot、shennong、解锁、槽 B 可启动且标记成功、重试计数 6。执行 `fastboot boot shennong-unixnu-uefi-h2.img`，下载及启动均返回 `OKAY`，退出 0，总计 0.122 秒。用户目视报告「绿带中间显示了黄带」。蓝、青、品红未获确认。最后确认的位置在 SCTLR 写入前，具体中断指令、载荷入口和复位原因均待确认，H2/L6 尚未验收。
+- **恢复。** 60 秒 USB 观察期间只出现一次身份未知的短暂 Fastboot 枚举。随后独立只读 ADB 核对 shennong / 23116PN5BC、Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b` 及 `sys.boot_completed=1`，Fastboot 枚举 0 台。重启原因属性为 `bootloader`。仓库外证据 `h2-entry.aotc_75x/hardware-transition-20261129-160229-CST.log`、`transition-readback.txt`、`transition-darwin-enter.dis`。
+
 
 ## 已归档的供体和验证记录
 

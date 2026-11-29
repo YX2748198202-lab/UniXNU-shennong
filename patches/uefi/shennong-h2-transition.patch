@@ -1,0 +1,57 @@
+--- a/DarwinBootPkg/Driver/Entry.S
++++ b/DarwinBootPkg/Driver/Entry.S
+@@ -24,10 +24,38 @@
+ 2:
+   ret
+
++// Writes one 50-row stripe on the shennong test GOP using caller-saved
++// registers. The entry and all cache-maintenance arguments stay intact.
++.macro ShennongHandoffStripe Offset, Low, High
++  cbz x12, .Lstripe_done\@
++  mov x13, #\Offset
++  add x13, x12, x13, lsl #8
++  mov x14, #36000
++  mov w15, #\Low
++  movk w15, #\High, lsl #16
++.Lstripe_draw\@:
++  stp w15, w15, [x13], #8
++  subs x14, x14, #1
++  b.ne .Lstripe_draw\@
++  dsb sy
++.Lstripe_done\@:
++.endm
++
+ // x0=boot_args PA, x1=entry PA, x2=owned PA, x3=owned size, x4=frame buffer
+ // PA (0 for none), x5=its size in bytes. EL1 only.
+ ASM_FUNC(DarwinEnter)
+   msr daifset, #15
++  // Gate the markers on the measured shennong GOP. SimpleFbDxe publishes
++  // 1440 x 3200 x 4 bytes at the splash base validated by H1Sec.c.
++  mov x12, xzr
++  mov x13, #0xfc400000
++  cmp x4, x13
++  b.ne .Lskip_trace
++  movz x13, #0x4000
++  movk x13, #0x119, lsl #16
++  cmp x5, x13
++  csel x12, x4, xzr, eq
++.Lskip_trace:
+   // Paint the top 1/16 of the framebuffer green (BGRA 0xFF00FF00)
+   // before cache maintenance, MMU shutdown and the branch to the kernel.
+   cbz x4, 2f
+@@ -59,6 +87,8 @@
+   ic iallu
+   dsb sy
+   isb
++  // Rows 50–99: yellow after cache maintenance, before the SCTLR write.
++  ShennongHandoffStripe 1125, 0xff00, 0xffff
+   mrs x4, sctlr_el1
+   bic x4, x4, #1
+   bic x4, x4, #4
+@@ -68,4 +98,6 @@
+   tlbi vmalle1
+   dsb sy
+   isb
++  // Rows 100–149: blue after the SCTLR/TLBI sequence and before the branch.
++  ShennongHandoffStripe 2250, 0x00ff, 0xff00
+   br x1
