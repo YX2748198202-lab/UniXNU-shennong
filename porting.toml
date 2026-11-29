@@ -127,7 +127,14 @@ procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately wi
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END."]
 completion = ["Record real device evidence for SEC, DXE, GOP and BDS (H1). Confirm the first post-firmware payload instructions separately, then verify DarwinBoot to real XNU (L6)."]
 limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 device evidence reaches DarwinEnter after ExitBootServices. Synthetic payload entry and real XNU entry remain unverified."]
-next_action = ["Keep the 40 MiB layout and fixed loader. Place a visible payload-entry marker before the first boot_args read, then record the result and stock Android recovery."]
+next_action = ["Instrument the pinned DarwinEnter before the SCTLR write and after the SCTLR/TLBI sequence. Reuse the 40 MiB layout and synthetic payload, then collect the displayed stage and recovery status."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "9e36f10d3c027de78048ca41910a81d99e5c8744"
+command = "Authorized adb reboot bootloader and fastboot boot of the pre-boot_args entry marker candidate; later read-only adb properties."
+result = "2026-11-29. SHA-256 e3aa7608104e04ad4258e6b9d5c6c47f76997245b2fa186db836c35f85653779. Fastboot exit 0, both steps OKAY. The user saw green only. The cyan marker is before the first boot_args read but after EL1 and SCTLR checks. The first failing instruction is unknown. A short unidentified Fastboot enumeration disappeared. Later ADB verified Android 16 OS3.0.310.0.WNBCNXM on slot B and boot_completed=1. H2/L6 is open."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
@@ -345,7 +352,7 @@ paths = ["docs/hardware-inventory.md", "drivers/display/*", "package/ShennongPro
 inputs = ["Panel, controller and handoff framebuffer description pending"]
 configuration = ["No board display component selected"]
 procedure = ["Identify board panel and firmware display interface from matched sources"]
-findings = ["UEFI ConOut in the diagnostic is not display bring-up evidence", "The board screenshot confirms the retained ABL splash can display the early firmware marker.", "On shennong the 40 MiB H2 test showed the pinned DarwinBoot green framebuffer band after ExitBootServices. The operator reported the color live. The later synthetic entry marker and reset cause remain unverified."]
+findings = ["UEFI ConOut in the diagnostic is not display bring-up evidence", "The board screenshot confirms the retained ABL splash can display the early firmware marker.", "On shennong the 40 MiB H2 test showed the pinned DarwinBoot green framebuffer band after ExitBootServices. The operator reported the color live. The later synthetic entry marker and reset cause remain unverified.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open."]
 completion = ["Validate framebuffer and board display initialization on hardware"]
 limits = ["On-device splash output through DXE. GOP, panel initialization, display driver and GPU remain unverified."]
 next_action = ["Carry the retained splash checkpoint into board BDS. Qualify GOP separately."]
@@ -478,7 +485,7 @@ paths = ["scripts/invoke-wsl.py", "scripts/probe-device.py", "tests/test_probe_d
 inputs = ["Windows Platform Tools, actual WSL registration and pinned Mu Basecore"]
 configuration = ["Checked argv-based WSL launcher; allowlisted read-only ADB/Fastboot; console-only EFI probe"]
 procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/headers"]
-findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged."]
+findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
 next_action = ["Use a distinct screen checkpoint at architectural BDS entry."]

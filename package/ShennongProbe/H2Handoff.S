@@ -10,6 +10,20 @@ _start:
     mov x2, #0x1005
     tst x1, x2
     b.ne stop
+
+    // Use the same shennong splash base and stride checked by H1Sec.c and
+    // SimpleFbDxe. Paint on entry without dereferencing boot_args.
+    ldr x1, =0xfc400000
+    mov w2, #0xffff
+    movk w2, #0xff00, lsl #16
+    mov x3, #1440
+    lsl x3, x3, #7
+entry_band:
+    str w2, [x1], #4
+    subs x3, x3, #1
+    b.ne entry_band
+    dsb sy
+
     ldr w1, [x0]
     mov w2, #0x20002
     cmp w1, w2
@@ -48,11 +62,12 @@ _start:
     cmp x4, #32
     b.ne stop
 
-    // Magenta distinguishes the fixture entry from DarwinEnter's green band.
+    // Keep the cyan entry band and paint magenta underneath after ABI checks.
     mov w2, #0x00ff
     movk w2, #0xffff, lsl #16
     mov x3, #1440
-    lsl x3, x3, #8
+    lsl x3, x3, #7
+    add x1, x1, x3, lsl #2
 draw:
     str w2, [x1], #4
     subs x3, x3, #1

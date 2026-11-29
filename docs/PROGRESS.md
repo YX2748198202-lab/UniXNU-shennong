@@ -8,6 +8,7 @@
 - **H2 构建依据。** 固定 DarwinBoot `5243c68e` 的已验证 AArch64 构建可复用。由 BDS 使用同一固件卷内的只读载荷与已验证的 GOP 路径。完整 XNU 需要核实可用内存。H1 板级 Image 的 16 MiB DXE 堆小于稀疏窗口路径至少 32 MiB 的前段保留。H2 候选改用 48 MiB Image 内堆。若使用稀疏窗口，连续前段应来自目标加载器实际提供的 Image RAM，其他未验证范围必须排除。依据为固定 DarwinBoot 的 Driver/DarwinBoot.c:542–576,957–969 与 Driver/MemoryWindow.h:22,116–152。
 - **H2 第二版已构建并回读（L3/L4）。** Image 内 DXE 堆由 48 MiB 缩至 40 MiB。保留首测的 DarwinBoot、合成载荷及 ADT，增加 BDS 阶段码和 EFI 状态。候选 SHA-256 为 `1db30ec8e277a1e88d55a4dcd2a2d5ce61c22b7a7d303c1c051d1e2759afa641`。[镜像和实机记录](engineering-state.md)
 - **H2 第二版真机已到达 DarwinBoot 的跳转例程。** Fastboot 下载、Booting 均为 `OKAY`（退出 0），USB 观察器遇到身份未知的传输（退出 2）。用户看到一条绿带后黑屏。固定 loader 仅在 `ExitBootServices` 成功后画绿带。随后 ADB 复核原厂 Android 已完成启动，槽 B。合成载荷入口未确认，H2/L6 待验收。[实机证据](engineering-state.md)
-- **下一项。** 用相同 loader 和 40 MiB 布局复测合成载荷，在第一次读取 `boot_args` 前标记入口，区分已跳转与入口自检结果。
+- **第三版实机。** 仍只显示绿带。青带位于首次读取 `boot_args` 之前。具体故障指令仍未知，后续 ADB 确认回到原厂 Android、槽 B。H2/L6 待验收。[实机证据](engineering-state.md)
+- **下一项。** 在固定 DarwinBoot 的 `DarwinEnter` 中加入两个贴近交接的颜色检查点。黄带在缓存维护完成后、写入 `SCTLR_EL1` 前绘制。蓝带在 MMU/TLB 切换后、`br x1` 前绘制。通过实测色带细分绿带与载荷入口之间的区间。
 
 详细里程碑、命令及历史证据见 [工程状态](engineering-state.md) 和 [H1 真机记录](h1-fastboot.md)。
