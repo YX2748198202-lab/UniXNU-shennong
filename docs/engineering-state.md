@@ -2,9 +2,11 @@
 
 ## 当前接力点（2026-11-29）
 
+- **H2/L6 真实 ARM64 XNU 入口交接通过（17:41，中国时间）。** 小米 14 Pro 现场照片显示青带和橙带，已确认跨过 DarwinBoot 连续内存分配并执行真实 XNU 前三条原始 CPU 入口指令。[实机证据](#h2-真实-xnu-入口交接验收2026-11-29)
+
 - **H2 复测（2026-11-29 17:23，中国时间）。** Fastboot 下载与 Booting 均为 OKAY，退出 0。现场显示 FIT 29EF000 AT A8A04000、TRY 0 LAST 8000000000000013。最大对齐连续区为 41.93 MiB，少于所需的 50.25 MiB。尚未调用 AllocatePages。只读 ADB 已确认恢复原厂 Android。
 - **H2 真实 ARM64 XNU 首测（2026-11-29 16:59，中国时间）。** Fastboot 下载和 Booting 均返回 OKAY。现场显示 P 05、E 8000000000000009 和 NO WINDOW 10000000 HEAD 3240000。DarwinBoot 未取得 50.25 MiB 的连续装载区，未跳入 XNU。只读 ADB 确认恢复原厂 Android。 [证据](#h2-真实-xnu-装载首测与复测候选2026-11-29)
-- **下一项。** 直接读取内存固件卷的候选已通过 L3/L4。真机需确认能分配连续区并进入真实 XNU。
+- **下一项。** 推进 H3/L7，沿用实测通过的固件卷读取路径与布局，验证原始 `boot_args` 读取及早期 CPU 初始化。
 - **H2 第七版合成载荷交接通过（2026-11-29，L6 合成子项）。** 现场照片从上到下显示青、品红、紫、白，品红与紫之间有预期的黑色间隙。紫带确认 DarwinBoot 在 EL1 且 SCTLR.M=1 时进入合成 Mach-O。白带确认切换代码的 Stage-1 翻译为同址。青带确认切换后 SCTLR.M/C/I 均已清零。品红确认 boot_args 的版本、内核基址与入口偏移、内存范围和帧缓冲几何通过夹具检查。真实 XNU 交接待验收。[构建与实机证据](#h2-第七版实机2026-11-29)
 - **H2 第七版已临时启动（2026-11-29 16:37，中国时间）。** 经授权执行 adb reboot bootloader，退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功、重试计数 6。fastboot boot 下载和 Booting 均返回 OKAY，耗时 0.139 秒，退出 0。主机在 16:38:31 至 16:39:20（中国时间）的观察窗口内未发现 ADB 或 Fastboot 传输，观察脚本退出 1。操作者随后提供屏幕照片。原厂 Android 恢复单独核验。
 - **H2 第七版已构建（2026-11-29，e66f5fb 加候选源码，L3/L4）。** 镜像 SHA-256 2415e07b35aa367ebd84a4b6c3b3ec9a9721aede0b0a871f2ae46b1e5c5eabda。DarwinBoot 保持当前 MMU 映射，直接跳到锁定的合成 Mach-O。紫带确认载荷入口，白带确认切换代码的入口页为同址映射，橙带报告翻译失败或非同址映射。切换后的青带确认 SCTLR 门槛，随后品红验证 boot_args。见本节实机验收。
@@ -86,6 +88,12 @@
 - 固定 DarwinBoot 5243c68e 的 DarwinBoot.c 中 ReadFile 为整个 Mach-O 分配 18,263,320 字节，并保留到连续区分配和拷贝完成。固定 Mu Basecore cfb93724 的 FvSimpleFileSystem.c 中 FvSimpleFileSystemRead 还使用同尺寸临时缓冲，读完即释放。新构建的变体通过内存映射 FVB 及 FvLib 直接借用同一 FV 的 RAW 段，先校验地址和长度，再验证两段输入与装载目标互不重叠。板级 BDS 不挂载 FV 文件系统。该变体只支持本候选所需的 Mach-O/ADT 对。
 - L3/L4 镜像 SHA-256 为 914e1137b70d801c1e7972ba813ff71ccf5072b1193cf3b99f0dea09054994bb，5,627,904 字节。仍为 118 MiB 堆，Image 投影为 [0xa8080000, 0xafed0000)。41 个显式静态保留区无交叠，17 个未解析。两层 FV 回读确认固定 DarwinBoot、18,263,320 字节 Mach-O、656 字节 ADT 和 21 项模块。实际最大连续区、真实 XNU 入口待实机验证。
 - 复现时依次应用 transition、mmu-entry、native-window 与 native-mapped 四项 DarwinBoot 补丁。沿用固定 Mach-O、ADT 与板级输入，使用 --h2-native-entry mapped 封装。实机观察新青带和橙带，或采集保留的 FIT 与 TRY 行定位分配问题。
+
+### H2 真实 XNU 入口交接验收（2026-11-29）
+
+- 基线 `8f0065e004dcbb10a904c89c5801a537af246e88`。2026-11-29 17:41:22（中国时间）经授权临时启动 `mapped` 候选，5,627,904 字节，SHA-256 `914e1137b70d801c1e7972ba813ff71ccf5072b1193cf3b99f0dea09054994bb`。`adb reboot bootloader` 退出 0。Fastboot 确认 `shennong`、Bootloader 模式和槽 B 可启动。`fastboot boot` 下载与 `Booting` 均返回 `OKAY`，用时 0.269 秒，退出 0。
+- 现场照片从上到下显示绿带（内嵌黄带）、黑色间隔、青带和橙带。依 `scripts/build-shennong-xnu-entry.py` 的已封装入口，青带确认 XNU 入口在 EL1 执行，切换页同址映射，`SCTLR_EL1.M/C/I` 清零，且启动参数中的显示基址和几何通过夹具检查。橙带确认原始 `MSR OSLAR_EL1`、`MSR DAIFSet` 与 `MOV x20, x0` 已执行。真实 ARM64 XNU 的 L6 交接子项通过，原始 `boot_args` 读取和 H3/L7 早期初始化待验证。
+- 原始启动日志保留在仓库外的 `real-xnu-mapped-bn8kxz64/hardware-xnu-mapped-20261129T094111971583Z.log`。屏幕照片单独留存。测试后首轮 `adb get-state` 返回 `no devices/emulators found`（退出 1），随后只读 ADB 确认恢复原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。
 
 ## 已归档的供体和验证记录
 

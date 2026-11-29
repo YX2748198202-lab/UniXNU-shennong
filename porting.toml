@@ -126,8 +126,8 @@ configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place AR
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Record real device evidence for SEC, DXE, GOP and BDS (H1). Confirm the first post-firmware payload instructions separately, then verify DarwinBoot to real XNU (L6)."]
-limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The native entry is pending hardware verification."]
-next_action = ["Test the mapped firmware-volume input candidate. Record native entry markers or the allocation diagnostics."]
+limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. The original boot_args reads and early kernel initialization remain unverified."]
+next_action = ["Keep the device-verified mapped firmware layout and test the original XNU boot_args reads and early CPU initialization."]
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -154,7 +154,14 @@ kind = "host"
 reference = "docs/engineering-state.md"
 revision = "b394ea637e874b0b37cb1c0763a16c30fd489979"
 command = "Build DarwinBoot with mapped firmware-volume inputs and read back the Android container, nested FV, RAW Mach-O and ADT."
-result = "2026-11-29, L3/L4. Image SHA-256 914e1137b70d801c1e7972ba813ff71ccf5072b1193cf3b99f0dea09054994bb. The mapped FV path removes the retained kernel buffer. The 118 MiB heap and 41 checked static reserved ranges remain the same. Hardware entry remains pending."
+result = "2026-11-29, L3/L4. Image SHA-256 914e1137b70d801c1e7972ba813ff71ccf5072b1193cf3b99f0dea09054994bb. The mapped FV path removes the retained kernel buffer. The 118 MiB heap and 41 checked static reserved ranges remain the same. See the matching device run below."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "8f0065e004dcbb10a904c89c5801a537af246e88"
+command = "Authorized adb reboot bootloader and fastboot boot of the mapped candidate. Match the photographed display markers to the pinned XNU entry instrumentation."
+result = "2026-11-29 17:41 China time, L6 native ARM64 entry. Image SHA-256 914e1137b70d801c1e7972ba813ff71ccf5072b1193cf3b99f0dea09054994bb. Download and Booting OKAY, exit 0. Cyan proves EL1 entry with an identity-mapped transition, SCTLR.M/C/I clear and validated framebuffer fields. Orange proves execution of the original MSR OSLAR_EL1, MSR DAIFSet and MOV x20, x0 before the intentional stop. Original boot_args reads and L7 remain open."
 
 [[area.evidence]]
 kind = "device"
@@ -560,7 +567,7 @@ procedure = ["Build generic EFI, inspect hashes; run XNU preflight separately"]
 findings = ["Six AArch64 EFI outputs; XNU archive input preflight passed but compilation stopped at missing toolchain", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT.", "The fourth H2 candidate changes only the pinned DarwinBoot entry in the nested FV.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 for the standalone board firmware container. Payload assembly with DarwinBoot and iPhone kernel/userland remains unverified."]
-next_action = ["Test the mapped firmware-volume input candidate. Record native entry markers or the allocation diagnostics."]
+next_action = ["Keep the device-verified mapped firmware layout and test the original XNU boot_args reads and early CPU initialization."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
@@ -607,7 +614,7 @@ procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/h
 findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open.", "Fourth H2 run shows yellow within green. The USB window and the later successful stock Android recovery are separate observations.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
-next_action = ["Test the mapped firmware-volume input candidate. Record native entry markers or the allocation diagnostics."]
+next_action = ["Keep the device-verified mapped firmware layout and test the original XNU boot_args reads and early CPU initialization."]
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
