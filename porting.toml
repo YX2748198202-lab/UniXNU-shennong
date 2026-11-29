@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. SEC, DXE, GOP and board BDS ran on hardware. A diagnostic FV booted source-built ARM64 XNU through DarwinBoot and passed original VBAR setup, boot_args checks, both stack-pointer readbacks, initial table descriptor readbacks, original MMU enable, high virtual address execution the native _arm_init prologue, and early Platform Expert with a bounded diagnostic ADT. The UniXNU Boot Manager displayed the single diagnostic action from a read-only RAM FAT on hardware. Menu input, normal Payload, full kernel initialization, storage and native iPhone iOS 27 userland remain pending."
+summary = "Xiaomi 14 Pro 23116PN5BC. SEC, DXE, GOP and board BDS ran on hardware. A diagnostic FV booted source-built ARM64 XNU through DarwinBoot and passed original VBAR setup, boot_args checks, both stack-pointer readbacks, initial table descriptor readbacks, original MMU enable, high virtual address execution, the native _arm_init prologue, early Platform Expert with a bounded diagnostic ADT, and bounded native WFE timer setup. The UniXNU Boot Manager displayed the single diagnostic action from a read-only RAM FAT on hardware. Menu input, normal Payload, full kernel initialization, storage and native iPhone iOS 27 userland remain pending."
 
 [[area]]
 id = "configuration"
@@ -126,8 +126,15 @@ configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place AR
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Verify diagnostic SEC, DXE, GOP, board BDS and DarwinBoot-to-XNU on the target. Separately verify the normal UniXNU menu, expected boot entries, visible volumes and full Payload handoff."]
-limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native timer and CPU topology initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
-next_action = ["Obtain on-device timer and boot core evidence, then validate native timer and CPU topology initialization. Extend the separately verified menu to input and normal entries."]
+limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup passed on the boot core. Timer interrupts and CPU topology initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
+next_action = ["Use the stock FDT and measured boot affinity to test native single-core topology parsing. Extend the separately verified menu to input and normal entries."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "3e73a6a6e927143f52e97baa514b93d8bd4adb45"
+command = "Authorized adb reboot bootloader and fastboot boot of mapped-boot-timer. Observe the band and read F and A."
+result = "2026-11-29 23:50 China time, H3/L7 checkpoint. SHA-256 510fdf74359107bbeac6115e099d7801f761e8867fc0c371a790c9a4984a9ced. Fastboot download and Booting OKAY, exit 0. Photo shows white below blue, F0124F800 and A0000000081000000. Native WFE event and CNTKCTL write/restore readbacks passed and CNTVCT advanced. Stock Android verified after the run."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -430,10 +437,17 @@ paths = ["dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py"]
 inputs = ["Mainline SM8650 DTSI, MiCode pineapple DTSI, Android sysfs and kernel features"]
 configuration = ["8 affinities, PSCI SMC, GICv3 and a source-only timer declaration"]
 procedure = ["Compile the DTS and test ADT affinity, PSCI, register pairs and redistributor stride in fixtures"]
-findings = ["GIC location and stride agree across sources; the fourth timer PPI differs between source trees"]
+findings = ["GIC location and stride agree across sources; the fourth timer PPI differs between source trees", "XNU EL1 measured a 19.2 MHz counter and verified native WFE setup on the boot core"]
 completion = ["Measure timer frequency and IRQs at UEFI handoff; prove PSCI and GIC operation"]
 limits = ["Android CPU capability and source constants do not establish firmware or XNU behavior"]
-next_action = ["Compare stock base versus the MiCode shennong overlay candidate and collect CNTFRQ/CurrentEL/PSCI evidence when authorized"]
+next_action = ["Check native single-core topology against the stock FDT and measured MPIDR. Measure timer IRQ delivery and PSCI separately."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "3e73a6a6e927143f52e97baa514b93d8bd4adb45"
+command = "Read the F and A rows in the mapped-boot-timer witness photo."
+result = "2026-11-29. CNTFRQ_EL0 19200000 Hz and raw boot-core MPIDR_EL1 0x0000000081000000. Timer IRQ routing, native topology parsing and secondary core bring-up are pending."
+
 [[area.evidence]]
 kind = "host"
 reference = "tests/test_devicetree.py"
@@ -641,6 +655,13 @@ next_action = ["Qualify board release inputs in an operator-controlled checkout 
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "3e73a6a6e927143f52e97baa514b93d8bd4adb45"
+command = "Build with --boot-timer and --h2-native-entry mapped-boot-timer. Decode both firmware volumes and reproduce the Mach-O."
+result = "2026-11-29, L3/L4. SHA-256 510fdf74359107bbeac6115e099d7801f761e8867fc0c371a790c9a4984a9ced, 5627904 bytes. BootShim and 20 of 21 inner FFS files match the Platform Expert candidate. New and control Mach-O reproduce byte for byte."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "7889371c0204133570eabc73d7343862d905b700"
 command = "Build with --platform-expert and --h2-native-entry mapped-platform-expert. Decode both firmware volumes. Rebuild both checkpoints."
 result = "2026-11-29, L3/L4. SHA-256 8735ba4a219b238b73f9f331b1e46580384b4aa3c06bb1f6435531434121976d, 5619712 bytes. BootShim and 20 other inner FFS files match the arm_init candidate. The pinned Mach-O and previous control reproduce byte for byte."
@@ -705,7 +726,7 @@ procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/h
 findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open.", "Fourth H2 run shows yellow within green. The USB window and the later successful stock Android recovery are separate observations.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
-next_action = ["Tie on-device timer and boot core evidence to the next native initialization checkpoint."]
+next_action = ["Read back the boot CPU index after native single-core topology parsing."]
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"

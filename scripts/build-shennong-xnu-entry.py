@@ -23,9 +23,12 @@ modes.add_argument("--arm-init", action="store_true",
                    help="follow the native MMU path into the original arm_init stack prologue")
 modes.add_argument("--platform-expert", action="store_true",
                    help="verify the original boot argument copy and early Platform Expert")
+modes.add_argument("--boot-timer", action="store_true",
+                   help="run the native timer event setup with the measured ARM timebase")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-check_arm_init = args.arm_init or args.platform_expert
+check_platform_expert = args.platform_expert or args.boot_timer
+check_arm_init = args.arm_init or check_platform_expert
 check_mmu = args.bootstrap_mmu or check_arm_init
 check_tables = args.bootstrap_tables or check_mmu
 check_stack = args.bootstrap_stack or check_tables
@@ -143,7 +146,7 @@ if check_arm_init:
     stack_vm, stack_span, _, _ = segments[b'__BOOTDATA']
     assert stack_vm <= 0xfffffff007b88000 - 0xd0 < 0xfffffff007b88000 <= stack_vm + stack_span
 
-if args.platform_expert:
+if check_platform_expert:
     # The locked executable is not a fileset. This build has no rebase
     # entries on the native arm_init path before the boot_args copy.
     assert le_u32(binary, 12) == 2 and not (le_u32(binary, 24) & 0x80000000)
@@ -156,6 +159,16 @@ if args.platform_expert:
     for addr, name in ((const_boot_args, '_const_boot_args'), (boot_args_pointer, '_BootArgs'),
                        (pe_state, '_PE_state'), (dt_root, '_DTRootNode')):
         assert f'{addr:016x} S {name}\n' in symtab
+
+if args.boot_timer:
+    # The original ARM entry calls these routines in this exact order.
+    assert struct.unpack_from('<4I', binary, mapped(pe_return_hook)) == (
+        0x97e8f9e4, 0x97e8f6e9, 0x97e8f6d2, 0x97e8f9df)
+    assert 'fffffff007acf5b0 S _gPEClockFrequencyInfo\n' in symtab
+    assert 'fffffff007182428 s _arm64_eventi\n' in symtab
+    assert le_u32(binary, mapped(0xfffffff00741efe0)) == 0xd65f03c0
+    assert struct.unpack_from('<5I', binary, mapped(0xfffffff00741e3b0)) == (
+        0xd538e109, 0xaa081128, 0xb2400d08, 0xd518e108, 0xd65f03c0)
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -677,8 +690,12 @@ pe_return_witness:
     ldr w10, [x9, #0x18]
     cmp w10, #1
     b.ne arm_init_failed
+#ifdef SHENNONG_BOOT_TIMER
+    b boot_timer_witness
+#else
     mov x16, #1
     b arm_init_return
+#endif
 #endif
 #else
 .global mmu_post_witness
@@ -703,6 +720,62 @@ mmu_virtual_entry:
 mmu_post_failed:
     mov x16, #0
 #endif
+#ifdef SHENNONG_BOOT_TIMER
+boot_timer_witness:
+    // CNTFRQ_EL0 and MPIDR_EL1 are read at the same EL1 entry under test.
+    mrs x27, cntfrq_el0
+    mrs x28, mpidr_el1
+    mov w8, #0x4240
+    movk w8, #0xf, lsl #16
+    udiv x10, x27, x8
+    cbz x10, arm_init_failed
+    // ceil(log2(ticks per microsecond)) - 1, clamped to zero.
+    sub x10, x10, #1
+    clz x9, x10
+    mov w10, #63
+    subs w26, w10, w9
+    csel w26, w26, wzr, ge
+    cmp w26, #16
+    b.hs arm_init_failed
+
+    // pe_identify_machine returned without arm-io in this bounded ADT.
+    // Feed only the timebase consumed by the original WFE configuration.
+    ldr x25, =xnu_pe_timebase_hz
+    ldr x8, [x25]
+    cbnz x8, arm_init_failed
+    mrs x24, cntkctl_el1
+    isb
+    mrs x21, cntvct_el0
+    str x27, [x25]
+    bl xnu_configure_apple_timer
+    bl xnu_configure_wfe
+    ldr x8, =xnu_arm64_eventi
+    ldr w9, [x8]
+    cmp w9, w26
+    b.ne boot_timer_restore_failed
+    bl xnu_init_wfe
+    isb
+    mrs x9, cntkctl_el1
+    orr x10, x24, x26, lsl #4
+    orr x10, x10, #0xf
+    cmp x9, x10
+    b.ne boot_timer_restore_failed
+    mrs x9, cntvct_el0
+    cmp x9, x21
+    b.ls boot_timer_restore_failed
+    mov x16, #1
+    b boot_timer_restore
+boot_timer_restore_failed:
+    mov x16, #0
+boot_timer_restore:
+    msr cntkctl_el1, x24
+    isb
+    mrs x9, cntkctl_el1
+    cmp x9, x24
+    csel x16, x16, xzr, eq
+    str xzr, [x25]
+    b arm_init_return
+#endif
 mmu_identity_return:
     bic x9, x9, #1
     bic x9, x9, #4
@@ -718,7 +791,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#ifdef SHENNONG_PLATFORM_EXPERT
+#ifdef SHENNONG_BOOT_TIMER
+    mov w15, #0xffff
+    movk w15, #0xffff, lsl #16
+#elif defined(SHENNONG_PLATFORM_EXPERT)
     mov w15, #0x8000
     movk w15, #0xffff, lsl #16
 #else
@@ -730,6 +806,20 @@ mmu_identity_return:
     movk w15, #0xff00, lsl #16
 #endif
     bl draw_mmu_result
+#ifdef SHENNONG_BOOT_TIMER
+    // Print F (CNTFRQ_EL0) and A (raw MPIDR_EL1) after the success band.
+    mov x0, x27
+    mov w1, #8
+    mov w2, #15
+    mov w3, #745
+    bl draw_timer_hex
+    mov x0, x28
+    mov w1, #16
+    mov w2, #10
+    mov w3, #825
+    bl draw_timer_hex
+    dsb sy
+#endif
     b halt
 mmu_failed:
     mov w15, #0
@@ -747,6 +837,53 @@ draw_mmu_result:
     b.ne 5b
     dsb sy
     ret
+#ifdef SHENNONG_BOOT_TIMER
+draw_timer_hex:
+    // x0=value, w1=digits, w2=label glyph, w3=first row.
+    mov x4, #5760
+    mul x3, x3, x4
+    mov x5, #0xfc400000
+    add x5, x5, x3
+    add x5, x5, #400
+    adr x6, timer_hex_glyphs
+    mov w7, #7
+    mov w16, w2
+draw_timer_digit:
+    madd x8, x16, x7, x6
+    mov x9, x5
+    mov w10, #0
+draw_timer_row:
+    lsr w11, w10, #3
+    ldrb w12, [x8, w11, uxtw]
+    mov w13, #0
+draw_timer_pixel:
+    lsr w14, w13, #3
+    mov w15, #16
+    lsr w15, w15, w14
+    tst w12, w15
+    mov w15, #0xff000000
+    csinv w15, w15, wzr, eq
+    str w15, [x9, w13, uxtw #2]
+    add w13, w13, #1
+    cmp w13, #40
+    b.ne draw_timer_pixel
+    add x9, x9, x4
+    add w10, w10, #1
+    cmp w10, #56
+    b.ne draw_timer_row
+    cbz w1, draw_timer_done
+    sub w1, w1, #1
+    lsl w16, w1, #2
+    lsr x16, x0, x16
+    and w16, w16, #15
+    add x5, x5, #192
+    b draw_timer_digit
+draw_timer_done:
+    ret
+timer_hex_glyphs:
+// TIMER_GLYPHS
+.p2align 2
+#endif
 #endif
 #endif
 #endif
@@ -754,6 +891,15 @@ halt:
     wfe
     b halt
 ''')
+if args.boot_timer:
+    # Reuse the tested SEC diagnostic font at build time.
+    import re
+    probe = Path(__file__).resolve().parents[1] / 'package/ShennongProbe/H1Sec.c'
+    table = probe.read_text().split('HexGlyphs[16][MeasureHeight] = {', 1)[1].split('};', 1)[0]
+    glyphs = [list(map(int, re.findall(r'\d+', row))) for row in re.findall(r'\{([^}]*)\}', table)]
+    assert len(glyphs) == 16 and all(len(glyph) == 7 and max(glyph) < 32 for glyph in glyphs)
+    asm.write_text(asm.read_text().replace('// TIMER_GLYPHS', '\n'.join(
+        '    .byte ' + ', '.join(map(str, glyph)) for glyph in glyphs)))
 cc = ['clang', '--target=aarch64-none-elf']
 linked_symbols = [f'--defsym=xnu_first_cpu={first:#x}']
 if check_boot_args:
@@ -782,7 +928,7 @@ if check_arm_init:
                        f'--defsym=xnu_arm_init_post={arm_init_post_hook:#x}',
                        f'--defsym=xnu_arm_init_guard={arm_init_guard:#x}',
                        '--defsym=xnu_exception_vectors=0xfffffff007414000']
-if args.platform_expert:
+if check_platform_expert:
     cc.append('-DSHENNONG_PLATFORM_EXPERT')
     linked_symbols += [
         '--defsym=xnu_set_kernel_tbi=0xfffffff0074101b0',
@@ -793,6 +939,15 @@ if args.platform_expert:
         f'--defsym=xnu_boot_args_pointer={boot_args_pointer:#x}',
         f'--defsym=xnu_pe_state={pe_state:#x}',
         f'--defsym=xnu_dt_root={dt_root:#x}',
+    ]
+if args.boot_timer:
+    cc.append('-DSHENNONG_BOOT_TIMER')
+    linked_symbols += [
+        '--defsym=xnu_pe_timebase_hz=0xfffffff007acf5f8',
+        '--defsym=xnu_arm64_eventi=0xfffffff007182428',
+        '--defsym=xnu_configure_apple_timer=0xfffffff00741efe0',
+        '--defsym=xnu_configure_wfe=0xfffffff00741e3f8',
+        '--defsym=xnu_init_wfe=0xfffffff00741e3a0',
     ]
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
@@ -825,7 +980,7 @@ if check_mmu:
     mmu_hooks = {}
     post = (arm_init_post_hook, 'arm_init_witness') if check_arm_init else (mmu_post_hook, 'mmu_post_witness')
     hooks = [(mmu_pre_hook, 'mmu_pre_witness'), post]
-    if args.platform_expert:
+    if check_platform_expert:
         hooks += [(boot_copy_hook, 'boot_copy_witness'), (pe_return_hook, 'pe_return_witness')]
     for at, label in hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
@@ -856,6 +1011,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native WFE timer register verification, before topology parsing'
+                         if args.boot_timer else
                          'after native PE_init_platform(FALSE, args) and SecureDT state readbacks'
                          if args.platform_expert else
                          'after native MMU enable and a high-alias execution check, with translation off'))
@@ -873,7 +1030,7 @@ with (out/'entry.dis').open('w') as log:
                     f'--stop-address={last_hook + 4:#x}', output], stdout=log, check=True)
 if check_arm_init:
     with (out/'arm-init.dis').open('w') as log:
-        last = pe_return_hook if args.platform_expert else arm_init_post_hook
+        last = pe_return_hook if check_platform_expert else arm_init_post_hook
         for start, end in ((mmu_post_hook, 0xfffffff00741a3a0), (arm_init, last + 4)):
             subprocess.run(['llvm-objdump', '-d', f'--start-address={start:#x}',
                             f'--stop-address={end:#x}', output], stdout=log, check=True)
