@@ -2,10 +2,12 @@
 
 ## 当前接力点（2026-11-29）
 
+- **早期 Platform Expert 通过真机检查（2026-11-29 23:41，中国时间）。** 操作者看到蓝带下方出现橙带。原始 1152 字节启动参数复制、`PE_init_platform(FALSE, args)` 返回和 `SecureDT` 边界读回通过。停点位于计时器初始化前。 [实机记录](#h3-早期-platform-expert-实机验收2026-11-29)
+- **下一项。** 关联真机计数器与启动核证据，准备 XNU 的计时器频率和 `/cpus` 输入，随后验证原始计时器与 CPU 拓扑初始化。
+
 - **UniXNU 启动管理器的菜单显示与单条目枚举通过真机验证（23:32，中国时间）。** 操作者看到菜单和 Shennong RAM menu witness。范围为只读 RAM FAT 和诊断动作条目。菜单输入、正常 Payload 和磁盘启动仍待测。 [实机记录](#unixnu-只读-ram-菜单实机验收2026-11-29)
 
 - **H3/L7 的 `_arm_init` 序言检查点通过（2026-11-29 23:06，中国时间）。** 照片显示蓝带下方为青带。原始控制流保持 MMU 开启进入高虚址 `_arm_init`，完成栈帧和虚址启动参数读回。23:26 已通过只读 ADB 核验恢复原厂 Android。 [实机记录](#h3-arm-初始化序言实机验收2026-11-29)
-- **下一项。** 以当前映射推进到早期 Platform Expert，核验原始启动参数复制和 `PE_init_platform(FALSE, args)`。完整 Kernel Entry 尚待验收。菜单支线下一项验证输入和正常 Payload。
 
 - **H3/L7 的 MMU 检查点通过（2026-11-29 22:25，中国时间）。** 蓝带下方的绿带确认原始转换寄存器读回、启用 MMU 及内核高虚址执行。镜像随后回到同址映射并关闭转换以显示结果。ADB 已确认原厂 Android 恢复。 [实机记录](engineering-state.md#h3-原始-mmu-切换实机验收2026-11-29)
 
@@ -176,6 +178,12 @@
 - 实测构建基线为 0bc52b44044037f1683871836b1412af523a8f15 加菜单实现。交付以 707412a5dc958a5b5aec55df56ba8c0f263e49a6 为基线，保留前一轮的 ARM 初始化模式。使用 build-shennong-uefi-h1.py --menu-witness UNIXNU_EFI 封装固定 UniXNU 应用，并从 menu-witness.toml 生成 FAT 内的 EFI/UniXNU/unixnu.toml。EFI SHA-256 为 5ff6b1c093f07ec555d488aded8acd747588399cf68199f9de0a68bf620f03ba。
 - 镜像 1,536,000 字节，SHA-256 为 1facc565c98bff94552e73485f96b8d319ca1dbb2025ac10bbda60e5fdbbe8fa。双层固件卷、模块白名单、原 FDT、BootShim、EFI 和 1,474,560 字节只读 RAM FAT 回读通过。RAM Block I/O 拒绝写入。唯一配置项为 shennong-menu-witness，动作是退出。固件仅绑定这一个文件系统。
 - 北京时间 23:32:31 执行 adb reboot bootloader 和 fastboot boot shennong-unixnu-uefi-menu.img，均退出 0。Fastboot 下载和 Booting 均为 OKAY，总耗时 0.141 秒。操作者现场确认看到 UniXNU 菜单和 Shennong RAM menu witness 条目。覆盖官方第 2 阶段的菜单显示、从 RAM 配置解析和单条目枚举子项。菜单按键、普通启动项、常规 Payload 和 UFS 待验收。23:34 只读 ADB 尚未枚举设备，原厂 Android 恢复待复核。
+
+### H3 早期 Platform Expert 实机验收（2026-11-29）
+
+- 交付基线为 `7889371c0204133570eabc73d7343862d905b700`。在已验收的 ARM 初始化序言上推进原始启动参数复制和 `PE_init_platform(FALSE, args)`。先以 `--platform-expert` 构建锁定 XNU Mach-O，再用 `--h2-native-entry mapped-platform-expert` 封装。构建脚本 blob 为 `a328fada6e4ca40485f05bf2656a2bd6342d3247` 与 `5beb045f9281c0fb1d66c2fdd79fb93bfa09a7d5`。新增 Mach-O 与上轮 `--arm-init` 控制一并复现，SHA-256 分别为 `0bc1e3722d8812b11277b66fae8e0eed0476f1aa5b8fcafb27d9276943a2c73c` 和 `8abcbccda52e275a1f36b3c6a291d59f0059447905d60f358939bed65429bbb0`。
+- Android v0 镜像 5,619,712 字节，SHA-256 `8735ba4a219b238b73f9f331b1e46580384b4aa3c06bb1f6435531434121976d`。以 ARM 初始化镜像为对照，BootShim 与 21 个内层 FFS 中 20 个逐字节一致。41 个可解析静态 FDT 区间无交叠，17 个未解析。诊断 ADT 仅含根和 `/chosen`，无 `arm-io`。固定 XNU 的 `pexpert/arm/pe_identify_machine.c:45–47,163–182` 因此提前返回，无平台时钟或中断覆盖。
+- 23:41:42，经 `adb reboot bootloader` 和 `fastboot boot` 临时启动，Fastboot 下载与 Booting 均为 `OKAY`，退出 0，耗时 0.262 秒。蓝下橙带要求原始 1152 字节复制逐字相符，早期 Platform Expert 返回，`BootArgs`、`PE_state` 与 `SecureDT` 的 ADT 边界读回相符。红带为检查门失败，停点在 `configure_timer_apple_regs` 之前。操作者确认蓝带正下方出现橙带，满足上述判据。23:44 的只读 ADB 查询返回 `no devices/emulators found`，恢复待复核。
 
 ## 交付分支（2026-11-29）
 

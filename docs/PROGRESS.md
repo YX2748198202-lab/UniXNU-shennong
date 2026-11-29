@@ -2,10 +2,12 @@
 
 ## 当前接力点（2026-11-29）
 
+- **早期 Platform Expert 通过真机检查（2026-11-29 23:41，中国时间）。** 操作者看到蓝带下方出现橙带。原始 1152 字节启动参数复制、`PE_init_platform(FALSE, args)` 返回和 `SecureDT` 边界读回通过。停点位于计时器初始化前。 [实机记录](engineering-state.md#h3-早期-platform-expert-实机验收2026-11-29)
+- **下一项。** 关联真机计数器与启动核证据，准备 XNU 的计时器频率和 `/cpus` 输入，随后验证原始计时器与 CPU 拓扑初始化。
+
 - **UniXNU 启动管理器的菜单显示与单条目枚举通过真机验证（23:32，中国时间）。** 操作者看到菜单和 Shennong RAM menu witness。范围为只读 RAM FAT 和诊断动作条目。菜单输入、正常 Payload 和磁盘启动仍待测。 [实机记录](engineering-state.md#unixnu-只读-ram-菜单实机验收2026-11-29)
 
 - **H3/L7 的 `_arm_init` 序言检查点通过（2026-11-29 23:06，中国时间）。** 照片显示蓝带下方为青带。原始控制流保持 MMU 开启进入高虚址 `_arm_init`，完成栈帧和虚址启动参数读回。23:26 已通过只读 ADB 核验恢复原厂 Android。 [实机记录](engineering-state.md#h3-arm-初始化序言实机验收2026-11-29)
-- **下一项。** 以当前映射推进到早期 Platform Expert，核验原始启动参数复制和 `PE_init_platform(FALSE, args)`。完整 Kernel Entry 尚待验收。菜单支线下一项验证输入和正常 Payload。
 
 - **H3/L7 的 MMU 检查点通过（2026-11-29 22:25，中国时间）。** 蓝带下方的绿带确认原始转换寄存器读回、启用 MMU 及内核高虚址执行。镜像随后回到同址映射并关闭转换以显示结果。ADB 已确认原厂 Android 恢复。 [实机记录](engineering-state.md#h3-原始-mmu-切换实机验收2026-11-29)
 
