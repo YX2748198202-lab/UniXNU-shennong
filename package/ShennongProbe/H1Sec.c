@@ -128,7 +128,7 @@ FindSplash(const unsigned char *fdt, const unsigned char *image)
     return 0;
 }
 
-#ifdef H1_MEASURE
+#if defined(H1_MEASURE) || defined(H2_BDS_STATUS)
 enum {
     MeasureWidth = 5,
     MeasureHeight = 7,
@@ -147,8 +147,6 @@ static const uint8_t HexGlyphs[16][MeasureHeight] = {
     {14,17,16,16,16,17,14}, {30,17,17,17,17,17,30}, {31,16,16,30,16,16,31},
     {31,16,16,30,16,16,16}
 };
-static const uint8_t LetterI[MeasureHeight] = {14,4,4,4,4,4,14};
-static const uint8_t LetterN[MeasureHeight] = {17,25,21,19,17,17,17};
 
 static void
 PutGlyph(volatile uint32_t *pixel, unsigned x, unsigned y, const uint8_t *glyph)
@@ -178,6 +176,11 @@ _Static_assert(MeasureFirstRow + 3 * MeasureSpacing + MeasureHeight * MeasureSca
                "measurement rows must fit in the verified marker footprint");
 _Static_assert(MeasureMargin + 17 * (MeasureWidth + 1) * MeasureScaleX + MeasureWidth * MeasureScaleX <= DisplayPixels,
                "measurement digits must fit in a nominal row");
+#endif
+
+#ifdef H1_MEASURE
+static const uint8_t LetterI[MeasureHeight] = {14,4,4,4,4,4,14};
+static const uint8_t LetterN[MeasureHeight] = {17,25,21,19,17,17,17};
 #endif
 
 void
@@ -216,6 +219,35 @@ H1Draw(const unsigned char *fdt, const unsigned char *image
 }
 
 #ifdef H1_FIRMWARE_MARKER
+static void
+FlushMarker(unsigned pixels)
+{
+    uintptr_t ctr;
+    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    const uintptr_t line = 4ull << ((ctr >> 16) & 15);
+    for (uintptr_t address = DisplayBase & ~(line - 1);
+         address < DisplayBase + pixels * sizeof(uint32_t); address += line) {
+        __asm__ volatile("dc cvac, %0" :: "r"(address) : "memory");
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+#ifdef H2_BDS_STATUS
+// The BDS caller has already validated the inherited splash reservation.
+static void
+H2FirmwareStatus(unsigned stage, uint64_t status)
+{
+    volatile uint32_t *pixel = (volatile uint32_t *)(uintptr_t)DisplayBase;
+    const unsigned rows = MeasureFirstRow + 2 * MeasureSpacing;
+    for (unsigned i = 0; i < rows * DisplayPixels; ++i) {
+        pixel[i] = 0xff202020u;
+    }
+    PutValue(pixel, 0, HexGlyphs[0xB], stage, 2);
+    PutValue(pixel, 1, HexGlyphs[0xE], status, 16);
+    FlushMarker(rows * DisplayPixels);
+}
+#endif
+
 int
 H1FirmwareMarker(const unsigned char *fdt, const unsigned char *image, unsigned phase)
 {
@@ -231,14 +263,7 @@ H1FirmwareMarker(const unsigned char *fdt, const unsigned char *image, unsigned 
         }
     }
 
-    uintptr_t ctr;
-    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
-    const uintptr_t line = 4ull << ((ctr >> 16) & 15);
-    for (uintptr_t address = DisplayBase & ~(line - 1);
-         address < DisplayBase + MarkerPixels * sizeof(uint32_t); address += line) {
-        __asm__ volatile("dc cvac, %0" :: "r"(address) : "memory");
-    }
-    __asm__ volatile("dsb sy" ::: "memory");
+    FlushMarker(MarkerPixels);
     return 1;
 }
 #endif

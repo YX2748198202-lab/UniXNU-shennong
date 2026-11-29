@@ -1,0 +1,13 @@
+# UniXNU-shennong 进度
+
+## 当前接力点（2026-11-29）
+
+- **L5 真机验收。** H1 SEC → DXE 通过。随后独立 EFI 应用经固件卷 LoadImage/StartImage 启动，实机 GOP 显示 UNIXNU UEFI 与 EFI APP RUNNING。板级 BDS 首测三条，最终 DEPEX 显示 PcdDxe 自依赖，恢复 APRIORI 后实机四条。四条对应 BDS 入口、13 项架构协议及存储隔离检查。两轮成功候选均经 ADB 核验回到原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 _b、boot_completed=1。[测试和 SHA-256](h1-fastboot.md#efi-应用与板级-bds-真机验收2026-11-29)
+- **H1 已同步。** 交付时本地与 GitHub 默认分支均为 `3b19cb5e42f819db63d4a4a23993306dfdf99af8`。筛查并发布 11 项源码与必要文档，暂存快照主机通过 27 项单测和 14 个 Porting Record 领域，原始证据留在仓库外。
+- **H2 真机首测已发起。** 2026-11-29，设备基线 `3b19cb5` 加 H2 工作树。1,417,216 字节候选的 SHA-256 为 `624761b0b109a2308ed7704de10ad349224687b61674879a5ef5445effe6614f`。核验原厂 Android 16、槽 B 与设备身份后，经授权进入 Bootloader Fastboot。槽 B 的 `unbootable=no`、`successful=yes`、重试计数 6。下载和启动均为 `OKAY`，退出 0。屏幕全黑，无可见标记。手机自动返回原厂 Android，ADB 确认版本、槽 B 和 boot_completed=1。故障位置 UNKNOWN，H2/L6 未验收。[实机证据](engineering-state.md)
+- **H2 构建依据。** 固定 DarwinBoot `5243c68e` 的已验证 AArch64 构建可复用。由 BDS 使用同一固件卷内的只读载荷与已验证的 GOP 路径。完整 XNU 需要核实可用内存。H1 板级 Image 的 16 MiB DXE 堆小于稀疏窗口路径至少 32 MiB 的前段保留。H2 候选改用 48 MiB Image 内堆。若使用稀疏窗口，连续前段应来自目标加载器实际提供的 Image RAM，其他未验证范围必须排除。依据为固定 DarwinBoot 的 Driver/DarwinBoot.c:542–576,957–969 与 Driver/MemoryWindow.h:22,116–152。
+- **H2 第二版已构建并回读（L3/L4）。** Image 内 DXE 堆由 48 MiB 缩至 40 MiB。保留首测的 DarwinBoot、合成载荷及 ADT，增加 BDS 阶段码和 EFI 状态。候选 SHA-256 为 `1db30ec8e277a1e88d55a4dcd2a2d5ce61c22b7a7d303c1c051d1e2759afa641`。[镜像和实机记录](engineering-state.md)
+- **H2 第二版真机已到达 DarwinBoot 的跳转例程。** Fastboot 下载、Booting 均为 `OKAY`（退出 0），USB 观察器遇到身份未知的传输（退出 2）。用户看到一条绿带后黑屏。固定 loader 仅在 `ExitBootServices` 成功后画绿带。随后 ADB 复核原厂 Android 已完成启动，槽 B。合成载荷入口未确认，H2/L6 待验收。[实机证据](engineering-state.md)
+- **下一项。** 用相同 loader 和 40 MiB 布局复测合成载荷，在第一次读取 `boot_args` 前标记入口，区分已跳转与入口自检结果。
+
+详细里程碑、命令及历史证据见 [工程状态](engineering-state.md) 和 [H1 真机记录](h1-fastboot.md)。

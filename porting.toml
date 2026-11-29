@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. Hardware verified SEC, DXE, a standalone EFI application with GOP output, and the board BDS checkpoint. DarwinBoot to XNU is next. Native iPhone iOS 27 userland remains the goal."
+summary = "Xiaomi 14 Pro 23116PN5BC. Hardware verified SEC, DXE, EFI GOP output, board BDS and DarwinBoot after ExitBootServices. Payload entry remains unverified. Native iPhone iOS 27 userland is the goal."
 
 [[area]]
 id = "configuration"
@@ -120,14 +120,42 @@ result = "2026-11-29. Both QEMU controls used identical inputs and reached the s
 id = "firmware"
 status = "device-verified"
 components = ["DarwinBoot"]
-paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-darwinboot-host.sh", "scripts/build-h1-sec.py", "scripts/test-h1-sec.py", "docs/h1-fastboot.md", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py", "scripts/build-shennong-uefi-h1.py", "patches/uefi/*"]
+paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-darwinboot-host.sh", "scripts/build-h1-sec.py", "scripts/test-h1-sec.py", "docs/h1-fastboot.md", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py", "scripts/build-shennong-uefi-h1.py", "patches/uefi/*", "scripts/build-shennong-h2-fixture.py"]
 inputs = ["Pinned Mu Basecore, DarwinBoot, and the matched shennong slot-B merged FDT", "Pinned uefi-sheng 874f830a, Mu Basecore cfb93724 and Android 16 slot-B ABL/merged FDT."]
-configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place ARM64 SEC in an Android v0 envelope", "AArch64 RELEASE SEC/DXE volume with Image-backed FD, stack and heap. No storage modules in this candidate."]
+configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place ARM64 SEC in an Android v0 envelope", "AArch64 RELEASE SEC/DXE volume with Image-backed FD, stack and heap. No storage modules in this candidate.", "H2 embeds pinned DarwinBoot, a synthetic Mach-O and matching ADT in a read-only FV. The tested retry uses an Image-backed 40 MiB DXE heap and RAM variables."]
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END."]
-completion = ["Show three bands on hardware for H1 DXE dispatch and confirm return to stock Android. Track BDS and DarwinBoot handoff separately."]
-limits = ["L5 covers SEC, DXE, a separate same-volume EFI app with GOP and the diagnostic board BDS checkpoint. H2 DarwinBoot handoff remains open."]
-next_action = ["Use the verified BDS path to load an embedded DarwinBoot payload from RAM-backed firmware and measure the XNU handoff on the board."]
+completion = ["Record real device evidence for SEC, DXE, GOP and BDS (H1). Confirm the first post-firmware payload instructions separately, then verify DarwinBoot to real XNU (L6)."]
+limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 device evidence reaches DarwinEnter after ExitBootServices. Synthetic payload entry and real XNU entry remain unverified."]
+next_action = ["Keep the 40 MiB layout and fixed loader. Place a visible payload-entry marker before the first boot_args read, then record the result and stock Android recovery."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "3b19cb5e42f819db63d4a4a23993306dfdf99af8"
+command = "Build the embedded DarwinBoot and synthetic Mach-O/ADT candidate and read back its v0 container and firmware volume."
+result = "2026-11-29, L4. Candidate SHA-256 624761b0b109a2308ed7704de10ad349224687b61674879a5ef5445effe6614f. The three FV inputs matched, ramdisk and second were empty, and the projected Image did not overlap the 43 decoded static reservations."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "3b19cb5e42f819db63d4a4a23993306dfdf99af8"
+command = "adb reboot bootloader, fastboot boot shennong-unixnu-uefi-h2.img, then read-only adb getprop after automatic recovery"
+result = "2026-11-29, H2 first attempt with the 48 MiB DXE heap. Fastboot download and boot returned OKAY and exit 0. The screen remained black and the phone automatically returned to stock Android on slot B. ADB confirmed boot_completed=1. Earliest failure location is UNKNOWN. H2 was not accepted."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "3b19cb5e42f819db63d4a4a23993306dfdf99af8"
+command = "Build --board-bds --h2-inputs with the pinned loader and byte-compare all inputs read back from the final image."
+result = "2026-11-29, L3/L4 on the H2 worktree. SHA-256 1db30ec8e277a1e88d55a4dcd2a2d5ce61c22b7a7d303c1c051d1e2759afa641. The 40 MiB heap and BDS stage/status markers are in the built candidate. Android v0, gzip, FDT, nested FV and all three embedded inputs passed readback."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "3b19cb5e42f819db63d4a4a23993306dfdf99af8"
+command = "adb reboot bootloader, fastboot boot shennong-unixnu-uefi-h2.img, then read-only adb getprop"
+result = "2026-11-29. Candidate SHA-256 1db30ec8e277a1e88d55a4dcd2a2d5ce61c22b7a7d303c1c051d1e2759afa641. Download and Booting were OKAY, exit 0. The USB observer separately exited 2 for an unidentified transport. The operator saw one green band for several seconds, then a black screen. Pinned DarwinBoot 5243c68e draws this band in DarwinEnter after successful ExitBootServices and before the kernel branch. No photo or payload marker was available. ADB verified stock Android 16 on slot B, boot_completed=1. H2/L6 remains open."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/build-and-test.md"
@@ -450,7 +478,7 @@ paths = ["scripts/invoke-wsl.py", "scripts/probe-device.py", "tests/test_probe_d
 inputs = ["Windows Platform Tools, actual WSL registration and pinned Mu Basecore"]
 configuration = ["Checked argv-based WSL launcher; allowlisted read-only ADB/Fastboot; console-only EFI probe"]
 procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/headers"]
-findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence."]
+findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
 next_action = ["Use a distinct screen checkpoint at architectural BDS entry."]

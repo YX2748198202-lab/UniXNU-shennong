@@ -21,6 +21,7 @@ FD_OFFSET = 0x10000
 FD_SIZE = 0x300000
 STACK_SIZE = 0x40000
 HEAP_SIZE = 0x1000000
+H2_HEAP_SIZE = 40 * 1024 * 1024
 FD_BASE = IMAGE_BASE + FD_OFFSET
 STACK_BASE = FD_BASE + FD_SIZE
 HEAP_BASE = STACK_BASE + STACK_SIZE
@@ -100,6 +101,39 @@ BDS_DRIVERS = (
     "EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf",
 )
 BDS_MODULE = "ShennongProbe/FirmwareBds.inf"
+FV_FILESYSTEM = "MdeModulePkg/Universal/FvSimpleFileSystemDxe/FvSimpleFileSystemDxe.inf"
+ENGLISH_COLLATION = "MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf"
+DARWINBOOT_SHA256 = "b2ebe9ad966d0dc50b8522d8dfd0926cb6a1a4d4cce50d604b891d62615b37f8"
+
+
+def prepare_h2_volume(work, inputs):
+    driver, kernel, adt = inputs
+    if hashlib.sha256(driver.read_bytes()).hexdigest() != DARWINBOOT_SHA256:
+        raise ValueError("DarwinBoot binary does not match the pinned AArch64 RELEASE build")
+    staging = work / "ShennongProbe"
+    staging.mkdir()
+    for name in ("FirmwareBds.c", "FirmwareBds.inf", "FirmwareCheckpoint.c", "FirmwareCheckpoint.inf",
+                 "H1Sec.c", "FirmwareHandoff.c"):
+        shutil.copyfile(PROBE / name, staging / name)
+    inf = staging / "FirmwareBds.inf"
+    replace(inf, "  FirmwareBds.c\n", "  FirmwareBds.c\n  FirmwareHandoff.c\n")
+    replace(inf, "  EmbeddedPkg/EmbeddedPkg.dec\n",
+            "  EmbeddedPkg/EmbeddedPkg.dec\n  UniXNUPkg/UniXNUPkg.dec\n")
+    replace(inf, "  HobLib\n", "  HobLib\n  BaseMemoryLib\n")
+    replace(inf, "[Protocols]\n", "[Protocols]\n"
+            "  gEfiFirmwareVolume2ProtocolGuid\n  gEfiLoadedImageProtocolGuid\n  gUniXNULoaderProtocolGuid\n")
+    files = (
+        ("9dc10c51-bd4b-473b-ab00-e2de738340a7", driver, "DarwinBoot.efi", "PE32"),
+        ("1bf6d830-ab92-4413-81dc-90ad42f21b4b", kernel, "kernel.macho", "RAW"),
+        ("6e6adb59-64e6-47ce-a03b-9702283ac639", adt, "kernel.macho.adt", "RAW"),
+    )
+    sections = []
+    for guid, source, name, kind in files:
+        shutil.copyfile(source, staging / name)
+        sections.append(f'  FILE FREEFORM = {guid} {{\n'
+                        f'    SECTION {kind} = ShennongProbe/{name}\n'
+                        f'    SECTION UI = "{name}"\n  }}\n')
+    return "".join(sections)
 
 
 def bds_geometry(dtb):
@@ -147,7 +181,7 @@ def configure_board_gic(work, edk, geometry):
             "  RegValue = ArmGicV3GetControlSystemRegisterEnable ();")
 
 
-def configure(work, original_checkpoint=False, geometry=None, uefi_app=False):
+def configure(work, original_checkpoint=False, geometry=None, uefi_app=False, h2_files=None, heap_size=HEAP_SIZE):
     board = work / "Platforms/Xiaomi/shennongPkg"
     dsc = board / "shennong-diagnostic.dsc"
     fdf = board / "shennong-diagnostic.fdf"
@@ -194,6 +228,12 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False):
         base = work / "Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc"
         replace(base, "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|TRUE",
                 "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|FALSE")
+    fv_files = ""
+    if h2_files:
+        fv_files = prepare_h2_volume(work, h2_files)
+        gop = "SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf"
+        fv_components += [gop, ENGLISH_COLLATION, FV_FILESYSTEM]
+        dsc_components += [gop + checkpoint_component[len(checkpoint):], ENGLISH_COLLATION, FV_FILESYSTEM]
     text = dsc.read_text().split("[Components]", 1)[0]
     if "PcdCPUCoresStackBase|0xA760D000" not in text:
         raise ValueError("unexpected shennong DSC stack binding")
@@ -201,7 +241,8 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False):
                                 f"PcdCPUCoresStackBase|{STACK_BASE:#x}") +
                    "[BuildOptions]\n" +
                    f"  *_CLANGPDB_AARCH64_CC_FLAGS = -DFIRMWARE_IMAGE_BASE={IMAGE_BASE:#x}ULL" +
-                   (" -DFIRMWARE_BDS" if geometry else " -DFIRMWARE_UEFI_APP" if uefi_app else "") + "\n\n" +
+                   (" -DFIRMWARE_BDS" if geometry else " -DFIRMWARE_UEFI_APP" if uefi_app else "") +
+                   (" -DFIRMWARE_H2" if h2_files else "") + "\n\n" +
                    "[Components]\n" + "".join(f"  {entry}\n" for entry in dsc_components))
 
     text = fdf.read_text()
@@ -213,14 +254,14 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False):
         # Dispatch it immediately after the checkpoint to break that cycle.
         apriori = f"  APRIORI DXE {{\n    INF {checkpoint}\n    INF {PCD_DRIVER}\n  }}\n\n"
     fdf.write_text(text[:start] + apriori + "".join(f"  INF {entry}\n" for entry in fv_components)
-                   + "\n" + text[end:])
+                   + fv_files + "\n" + text[end:])
 
     map_path = board / "Library/MemoryMapLib/MemoryMapLib.c"
     rows = (
         ("ImageHeader", IMAGE_BASE, FD_OFFSET, "AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN"),
         ("UEFI_FD", FD_BASE, FD_SIZE, "AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK"),
         ("UEFI_Stack", STACK_BASE, STACK_SIZE, "AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN"),
-        ("DXE_Heap", HEAP_BASE, HEAP_SIZE, "AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN"),
+        ("DXE_Heap", HEAP_BASE, heap_size, "AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN"),
         ("FdtWindow", FDT_WINDOW_BASE, FDT_WINDOW_END - FDT_WINDOW_BASE,
          "NoHob, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN"),
         # Verified existing splash reservation. The marker checks the live FDT.
@@ -263,13 +304,13 @@ GetMemoryMap (
             "  // Load DXE Core\n")
 
 
-def build_shim(out):
+def build_shim(out, image_size=IMAGE_SIZE):
     link = out / "shim.ld"
     link.write_text("ENTRY(FirmwareEntry)\n"
                     "SECTIONS { . = 0; .text : { *(.text.entry) *(.text*) *(.rodata*) } }\n")
     defines = {
         "IMAGE_BASE": IMAGE_BASE,
-        "IMAGE_SIZE": IMAGE_SIZE,
+        "IMAGE_SIZE": image_size,
         "FD_BASE": FD_BASE,
         "FDT_WINDOW_BASE": FDT_WINDOW_BASE,
         "FDT_WINDOW_END": FDT_WINDOW_END,
@@ -284,7 +325,7 @@ def build_shim(out):
     subprocess.run(["llvm-objcopy", "-O", "binary", "shim.elf", "shim.bin"], cwd=out, check=True)
     shim = (out / "shim.bin").read_bytes()
     if (not 64 < len(shim) < FD_OFFSET or shim[56:60] != b"ARM\x64"
-            or struct.unpack_from("<Q", shim, 16)[0] != IMAGE_SIZE):
+            or struct.unpack_from("<Q", shim, 16)[0] != image_size):
         raise ValueError("ARM64 shim geometry differs from the firmware layout")
     return shim
 
@@ -306,22 +347,31 @@ def main():
                         help="build an isolated board BDS checkpoint with RAM-only variables")
     profile.add_argument("--original-checkpoint", action="store_true",
                         help="reproduce the first board test with its PCD dependency")
+    parser.add_argument("--h2-inputs", nargs=3, type=Path, metavar=("DARWINBOOT", "KERNEL", "ADT"),
+                        help="add the pinned DarwinBoot, Mach-O and ADT to a board BDS build")
     args = parser.parse_args()
 
     if args.firmware_source and args.unixnu_source is None:
         parser.error("--firmware-source requires --unixnu-source")
     if (args.board_bds or args.uefi_app) and not args.firmware_source:
         parser.error("the selected profile requires --firmware-source")
+    if args.h2_inputs and not args.board_bds:
+        parser.error("--h2-inputs requires --board-bds")
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:
         raise ValueError("wrong stock slot-B merged FDT")
-    if IMAGE_BASE + IMAGE_SIZE > FDT_WINDOW_BASE or FDT_WINDOW_END - FDT_WINDOW_BASE < 0x200000:
+    # The sparse-window diagnostic needs a 32 MiB relocation head plus DXE
+    # allocations. Keep this candidate smaller than the black-screen 48 MiB
+    # heap build while retaining room for the pinned loader's allocation.
+    heap_size = H2_HEAP_SIZE if args.h2_inputs else HEAP_SIZE
+    image_size = HEAP_BASE + heap_size - IMAGE_BASE
+    if IMAGE_BASE + image_size > FDT_WINDOW_BASE or FDT_WINDOW_END - FDT_WINDOW_BASE < 0x200000:
         raise ValueError("firmware Image intersects the FDT window")
     geometry = bds_geometry(args.dtb) if args.board_bds else None
     out = args.out.resolve()
     out.mkdir(mode=0o700)
-    shim = build_shim(out)
+    shim = build_shim(out, image_size)
     work = out / "workspace"
     edk = args.edk.resolve()
     if args.overlay:
@@ -355,7 +405,7 @@ def main():
                    "-D", f"FD_SIZE={FD_SIZE:#x}", "-D", f"FD_BLOCKS={FD_SIZE // 4096:#x}",
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
-    configure(work, args.original_checkpoint, geometry, args.uefi_app)
+    configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs, heap_size)
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
@@ -375,10 +425,10 @@ def main():
     fd = fd_path.read_bytes()
     if len(fd) != FD_SIZE or fd[40:44] != b"_FVH":
         raise ValueError("unexpected firmware volume header or length")
-    image = (shim.ljust(FD_OFFSET, b"\0") + fd).ljust(IMAGE_SIZE, b"\0")
+    image = (shim.ljust(FD_OFFSET, b"\0") + fd).ljust(image_size, b"\0")
     result = packing["pack"](image, dtb, args.reference_v0.read_bytes())
     (out / "Image").write_bytes(image)
-    suffix = "bds" if geometry else "app" if args.uefi_app else "h1"
+    suffix = "h2" if args.h2_inputs else "bds" if geometry else "app" if args.uefi_app else "h1"
     path = out / f"shennong-unixnu-uefi-{suffix}.img"
     path.write_bytes(result)
     print(f"Firmware volume at {FD_BASE:#x}, Image length {len(image)}, v0 length {len(result)}")
