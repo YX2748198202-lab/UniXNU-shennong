@@ -2,7 +2,10 @@
 
 ## 当前接力点（2026-11-29）
 
-- **官方 Kernel Entry 阶段已到启动参数检查点。** 诊断路径已跨过 DarwinBoot 交接。正常 UniXNU 菜单与 Payload 枚举仍待验收。下一次候选验证初始页表。先核对 64 KiB 保留池和描述符写入范围。[阶段对应关系](bringup.md#官方-bring-up-阶段对应关系)
+- **H3 初始页表真机检查通过（2026-11-29 22:09，中国时间）。** 白带下方蓝带确认同址入口、内核虚址入口和中断栈地址的描述符读回匹配。候选停在配置 MMU 之前。只读 ADB 已确认原厂 Android `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。 [真机记录](engineering-state.md#h3-初始页表实机验收2026-11-29)
+- **H3 启动栈已快进发布。** GitHub `main` 提交 `4119e2b8f5ce1ce911261a40ca8f2642779205d2` 的四份状态文件已核对。[Porting Record CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46270934345)、[Host CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46270934284) 和 [发布预检 CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46271398213) 均通过。
+
+- **官方 Kernel Entry 阶段已到启动参数检查点。** 诊断路径已跨过 DarwinBoot 交接。正常 UniXNU 菜单与 Payload 枚举仍待验收。下一次候选验证原始 MMU 切换。先证明切换后检查点与返回物理诊断路径的映射。[阶段对应关系](bringup.md#官方-bring-up-阶段对应关系)
 - **H3 启动栈真机检查通过（2026-11-29 21:59，中国时间）。** 青、品红、白色带确认 XNU 到达两个原始启动栈指针的读回检查。镜像在第一个页表写入之前停止。只读恢复核验 `adb get-state` 返回 `device`，属性为 `ro.product.device=shennong`、`ro.product.model=23116PN5BC`、`ro.build.version.release=16`、`ro.build.version.incremental=OS3.0.310.0.WNBCNXM`、`ro.boot.slot_suffix=_b`、`sys.boot_completed=1`。
 - **H3 启动参数节点已发布。** `601efb91d36ea745cfadec4adf18301d12457367` 已同步至 GitHub `main`。27 项主机单测和 14 个移植记录领域通过。[Porting Record CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46269974026) 和 [Ubuntu/macOS 主机 CI](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46269974010) 均通过。`unixnu` Topic 已添加，`Porting record` 是 `main` 必需检查。官方页当前引用 `acea8aa2dd5d2d591128a572cfdc87802532728b`，[上游扫描](https://github.com/UniXNU/UniXNU/actions/runs/46235063496) 在发现及渲染阶段失败。
 
@@ -116,6 +119,13 @@
 - 与先前镜像比较，两层 FV 回读确认 BootShim 相同，21 个内层 FFS 只有 Mach-O 改变。解压 Image `[0xa8080000, 0xafed0000)`，41 个显式静态保留范围无交叠，17 个范围仍待解析。现有 H2 和 H3 启动参数模式均逐字节复现。
 - 北京时间 21:59:15 执行 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img`，均返回 0。下载和 Booting 均为 OKAY，耗时 0.266 秒。操作员照片在青、品红色带下方显示白带。结合镜像反汇编，白带确认 `SPSel=0`、`SP_EL0=0xfffffff007b88000`、`SP_EL1=0xfffffff007b90000`，对应链接符号 `_intstack_top` 和 `_excepstack_top`。候选在 `0xfffffff00741a0c4` 转入检查，于页表清零和开启 MMU 前停住。插桩不通过启动栈读取或写入内存。只读恢复核验 `adb get-state` 返回 `device`，属性为 `ro.product.device=shennong`、`ro.product.model=23116PN5BC`、`ro.build.version.release=16`、`ro.build.version.incremental=OS3.0.310.0.WNBCNXM`、`ro.boot.slot_suffix=_b`、`sys.boot_completed=1`。
 - 下一步在原始清零前验证 `x25` 指向已装载的 Mach-O 页表保留池，再检查原始描述符写入路径。依据固定 `start.s` 与 Mach-O 反汇编核对边界。
+
+### H3 初始页表实机验收（2026-11-29）
+
+- SHA-256 `95ab7cd2c4f0535f6b6a2ed35ae018ea1b431a7641d714fac77a1644de2ccb1f`，Android v0 为 5,619,712 字节。设备基线 `4119e2b8f5ce1ce911261a40ca8f2642779205d2`，UniXNU `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`，XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。两份增量构建脚本的 Git blob 为 `a3b8ec52c0be9a6eb42ef77054d50c61ddc37c04`、`9bbe2dd9f7b03327de0514db69509f9f4dadaea8`。以 `--bootstrap-tables` 插桩，再用 `--h2-native-entry mapped-bootstrap-tables` 封装。
+- 启动脚本执行 `adb reboot bootloader`、只读 Fastboot 身份/槽位查询、`fastboot boot shennong-unixnu-uefi-h2.img`。北京时间 22:09:56，下载与 Booting 返回 OKAY，耗时 0.267 秒，两条状态改变命令退出 0。操作员报告白带下方蓝带。只读 ADB 已确认原厂 Android `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。
+- 原始 `_start_first_cpu` 在已核对的 Mach-O 内部 64 KiB 池写入页表。候选在 `0xfffffff00741a28c` 截停，此前已执行原始 `DSB ISH`。蓝带对应页表描述符读回，涵盖入口同址映射、入口内核虚址和中断栈内最后一个字的映射。位置在 `common_start`、`TCR_EL1`、`TTBR0_EL1`、`TTBR1_EL1`、`MAIR_EL1` 配置及启用 MMU 之前。
+- 镜像回读验证沿用 118 MiB 堆，BootShim 与已验证版逐字节一致，内层 21 个 FFS 只有 Mach-O 改变。41 个已解析静态区间无交叠，17 个区间仍未解析。前三种候选模式的 Mach-O 均逐字节复现。下一步验证原始 MMU 配置、切换指令及切换后执行。
 
 ## 已归档的供体和验证记录
 

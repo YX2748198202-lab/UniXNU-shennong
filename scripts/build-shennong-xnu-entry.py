@@ -15,9 +15,12 @@ modes.add_argument("--boot-args", action="store_true",
                     help="run the original XNU vector setup and boot_args loads before halting")
 modes.add_argument("--bootstrap-stack", action="store_true",
                    help="set and read back both original stack pointers before clearing tables")
+modes.add_argument("--bootstrap-tables", action="store_true",
+                   help="build and read back bounded native tables before programming the MMU")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-check_boot_args = args.boot_args or args.bootstrap_stack
+check_stack = args.bootstrap_stack or args.bootstrap_tables
+check_boot_args = args.boot_args or check_stack
 kernel = args.kernel
 out = args.output
 binary = kernel.read_bytes()
@@ -28,7 +31,8 @@ entry = 0xfffffff007418488
 vector = 0xfffffff007419000
 first = 0xfffffff00741a05c
 witness_hook = first + (48 if check_boot_args else 12)
-stack_hook = first + 0x68
+stack_hook = first + (0x78 if args.bootstrap_tables else 0x68)
+tables_hook = first + 0x230
 aligned_start = (entry + 63) & ~63
 
 def le_u32(data, off):
@@ -69,7 +73,7 @@ if check_boot_args:
                 0xf9400696, 0xf9400a97, 0xf9400e98, 0x90ffead9,
                 0xf9423a9a, 0xd51bd07f)
     assert struct.unpack_from('<10I', binary, mapped(first + 12)) == expected
-if args.bootstrap_stack:
+if check_stack:
     # Pinned original TPIDR clears and SP_EL1/SP_EL0 initialization.
     assert struct.unpack_from('<15I', binary, mapped(witness_hook)) == (
         0xD51BD07F, 0xD51BD05F, 0xD0003BA0, 0x91000000, 0x8B160000,
@@ -78,6 +82,12 @@ if args.bootstrap_stack:
     symtab = subprocess.check_output(['llvm-nm', '-n', kernel], text=True)
     assert 'fffffff007b88000 S _intstack_top\n' in symtab
     assert 'fffffff007b90000 S _excepstack_top\n' in symtab
+if args.bootstrap_tables:
+    assert 'fffffff007172000 S _bootstrap_pagetables\n' in symtab
+    assert struct.unpack_from('<9I', binary, mapped(first + 0x68)) == (
+        0xD0002E3E, 0x910A63DE, 0x8B1603DE, 0xCB1703DE, 0xD2800000,
+        0xAA1903E1, 0xD2800202, 0xD377D842, 0xF8008420)
+    assert struct.unpack_from('<2I', binary, mapped(tables_hook - 4)) == (0xD5033B9F, 0x14000001)
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -131,7 +141,9 @@ transition:
     cmp x11, #1440
     b.ne halt
     ldp x10, x11, [x0, #0x48]
-#ifdef SHENNONG_BOOTSTRAP_STACK
+#if defined(SHENNONG_BOOTSTRAP_TABLES)
+    cmp x10, #600
+#elif defined(SHENNONG_BOOTSTRAP_STACK)
     cmp x10, #550
 #else
     cmp x10, #500
@@ -241,10 +253,16 @@ bootstrap_stack_witness:
     ldr x10, =xnu_excepstack_top
     cmp x9, x10
     b.ne stack_failed
+#ifdef SHENNONG_BOOTSTRAP_TABLES
+    mov x16, #1
+#endif
     mov w15, #0xffff
     movk w15, #0xffff, lsl #16
     b draw_stack_result
 stack_failed:
+#ifdef SHENNONG_BOOTSTRAP_TABLES
+    mov x16, #0
+#endif
     mov w15, #0
     movk w15, #0xffff, lsl #16
 draw_stack_result:
@@ -257,6 +275,100 @@ draw_stack_result:
     subs x14, x14, #1
     b.ne 3b
     dsb sy
+#ifdef SHENNONG_BOOTSTRAP_TABLES
+    cbz x16, halt
+
+    // aarch64/start.s clears 16 pages at x25 before making descriptors.
+    // Verify that the destination is the pinned array in the loaded
+    // segment and that none of it reaches the boot_args allocation.
+    tst x25, #0xfff
+    b.ne tables_guard_failed
+    and x9, x23, #0x1fffff
+    cmp x9, #0x4000
+    b.ne tables_guard_failed
+    ldr x9, =(0x171000 + 0x1000 - 0x4000)
+    adds x9, x23, x9
+    b.cs tables_guard_failed
+    cmp x25, x9
+    b.ne tables_guard_failed
+    adds x9, x25, #16, lsl #12
+    b.cs tables_guard_failed
+    cmp x9, x20
+    b.hi tables_guard_failed
+    adds x9, x23, x24
+    b.cs tables_guard_failed
+    lsr x9, x9, #38
+    cbnz x9, tables_guard_failed
+    // Replay the original instruction replaced by the pre-write hook.
+    mov x0, #0
+    b xnu_tables_resume
+
+.global bootstrap_tables_witness
+bootstrap_tables_witness:
+    // The original code has built the tables and executed DSB ISH. Read
+    // both mappings without installing translation registers or using SP.
+    adr x14, _start
+    mov x13, x14
+    mov x9, x25
+    bl read_mapping
+    sub x13, x14, x23
+    add x13, x13, x22
+    add x9, x25, #1, lsl #12
+    bl read_mapping
+    ldr x13, =xnu_intstack_top
+    sub x13, x13, #8
+    sub x14, x13, x22
+    add x14, x14, x23
+    add x9, x25, #1, lsl #12
+    bl read_mapping
+    mov w15, #0xff
+    movk w15, #0xff00, lsl #16
+    b draw_tables_result
+tables_guard_failed:
+    mov w15, #0x8000
+    movk w15, #0xffff, lsl #16
+    b draw_tables_result
+tables_failed:
+    mov w15, #0
+    movk w15, #0xffff, lsl #16
+draw_tables_result:
+    mov x17, #0xfc400000
+    ldr x13, =(5760 * 550)
+    add x13, x17, x13
+    mov x14, #36000
+4:
+    stp w15, w15, [x13], #8
+    subs x14, x14, #1
+    b.ne 4b
+    dsb sy
+    b halt
+
+// x9 is the L1 root, x13 the address to translate, x14 the expected PA.
+read_mapping:
+    ubfx x10, x13, #30, #8
+    ldr x11, [x9, x10, lsl #3]
+    and x10, x11, #0xfff
+    cmp x10, #3
+    b.ne tables_failed
+    and x12, x11, #0xfffffffff000
+    add x10, x25, #2, lsl #12
+    cmp x12, x10
+    b.lo tables_failed
+    add x10, x25, #16, lsl #12
+    cmp x12, x10
+    b.hs tables_failed
+    ubfx x10, x13, #21, #9
+    ldr x11, [x12, x10, lsl #3]
+    and x10, x11, #0x7ff
+    cmp x10, #0x601
+    b.ne tables_failed
+    and x11, x11, #0xffffffe00000
+    and x10, x13, #0x1fffff
+    orr x11, x11, x10
+    cmp x11, x14
+    b.ne tables_failed
+    ret
+#endif
 #endif
 halt:
     wfe
@@ -272,11 +384,14 @@ if check_boot_args:
     assert struct.unpack_from('<Q', binary, 72)[0] == 0
     linked_symbols += [f'--defsym=xnu_virtual_base={mach_base:#x}',
                        f'--defsym=xnu_entry_offset={aligned_start - mach_base:#x}']
-if args.bootstrap_stack:
+if check_stack:
     cc.append('-DSHENNONG_BOOTSTRAP_STACK')
     linked_symbols += [f'--defsym=xnu_stack_resume={witness_hook + 4:#x}',
                        '--defsym=xnu_intstack_top=0xfffffff007b88000',
                        '--defsym=xnu_excepstack_top=0xfffffff007b90000']
+if args.bootstrap_tables:
+    cc.append('-DSHENNONG_BOOTSTRAP_TABLES')
+    linked_symbols.append(f'--defsym=xnu_tables_resume={stack_hook + 4:#x}')
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
                 out/'entry.o', '-o', out/'entry.elf'], check=True)
@@ -291,12 +406,18 @@ modified=bytearray(binary)
 modified[mapped(entry):mapped(entry)+4] = branch(entry, aligned_start)
 modified[mapped(aligned_start):mapped(aligned_start)+len(patch)] = patch
 modified[mapped(witness_hook):mapped(witness_hook)+4]=branch(witness_hook,witness)
-if args.bootstrap_stack:
+if check_stack:
     stack_witness = next(int(line.split()[0], 16) for line in symbols.splitlines()
                          if line.endswith(' T bootstrap_stack_witness'))
     assert aligned_start < stack_witness < aligned_start + len(patch)
     stack_offset = mapped(stack_hook)
     modified[stack_offset:stack_offset + 4] = branch(stack_hook, stack_witness)
+if args.bootstrap_tables:
+    tables_witness = next(int(line.split()[0],16) for line in symbols.splitlines()
+                          if line.endswith(' T bootstrap_tables_witness'))
+    assert aligned_start < tables_witness < aligned_start + len(patch)
+    tables_offset = mapped(tables_hook)
+    modified[tables_offset:tables_offset + 4] = branch(tables_hook, tables_witness)
 output=out/'kernel.macho'
 output.write_bytes(modified)
 assert len(modified)==len(binary)
@@ -306,11 +427,15 @@ summary={'sha256':hashlib.sha256(modified).hexdigest(),'original_sha256':hashlib
          'modified_file_ranges': diff,
          'halt': ('after original VBAR and boot_args loads, before TPIDRRO_EL0 and bootstrap stack setup'
                   if args.boot_args else 'before original LDR of boot parameters and before installing the XNU exception vectors')}
-if args.bootstrap_stack:
+if check_stack:
     diff.append((stack_offset, 4))
     summary.update(stack_hook=hex(stack_hook), stack_witness=hex(stack_witness),
                    halt='after both original SP writes and register checks, before page table clearing')
+if args.bootstrap_tables:
+    diff.append((tables_offset, 4))
+    summary.update(tables_hook=hex(tables_hook), tables_witness=hex(tables_witness),
+                   halt='after original bootstrap table writes and descriptor checks, before programming the MMU')
 (out/'entry.json').write_text(json.dumps(summary,indent=2)+'\n')
 with (out/'entry.dis').open('w') as log:
-    subprocess.run(['llvm-objdump','-d',f'--start-address={entry:#x}', f'--stop-address={(stack_hook if args.bootstrap_stack else witness_hook) + 4:#x}',output],stdout=log,check=True)
+    subprocess.run(['llvm-objdump','-d',f'--start-address={entry:#x}', f'--stop-address={(tables_hook if args.bootstrap_tables else stack_hook if check_stack else witness_hook) + 4:#x}',output],stdout=log,check=True)
 print(json.dumps(summary,indent=2))
