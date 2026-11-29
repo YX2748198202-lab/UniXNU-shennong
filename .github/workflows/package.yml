@@ -1,0 +1,32 @@
+# Public preflight adapted from UniXNU examples/device/.github/workflows/package.yml.
+# Full packaging requires qualified board inputs in an operator-controlled checkout.
+name: package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: workspace/device
+          persist-credentials: false
+      - name: Check out pinned UniXNU
+        working-directory: workspace/device
+        run: |
+          source_dir="$GITHUB_WORKSPACE/sources/UniXNU"
+          git init -q "$source_dir"
+          git -C "$source_dir" remote add origin https://github.com/UniXNU/UniXNU.git
+          git -C "$source_dir" fetch --depth 1 origin "$(cat upstream.rev)"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+      - name: Validate Porting Record and packaging entry point
+        working-directory: workspace/device
+        run: |
+          python3 ../../sources/UniXNU/scripts/porting-record.py check --device .
+          bash -n scripts/package.sh
+          bash scripts/package.sh --help

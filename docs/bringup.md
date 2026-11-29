@@ -1,15 +1,31 @@
 # 验证等级与产物
 
+## 官方 Bring-up 阶段对应关系
+
+依据 [UniXNU Bring-up](https://unixnu.com/zh/porting/bring-up) 和 `upstream.rev` 固定版本。H 与 L 分别表示本项目的候选编号与验证等级。
+
+| 官方阶段 | 当前证据与验收缺口 |
+| --- | --- |
+| 1 UEFI | H1/L5 验证 SEC、DXE、GOP 与板级 BDS。块设备及正常负载卷可见待验收。 |
+| 2 UniXNU | H2/H3 由 `FirmwareBds.c` 触发诊断交接。正常 Boot Manager、菜单、配置解析与启动项枚举待真机验证。 |
+| 3 Payload | 主机回读诊断 FV 中的 ARM64 Mach-O 与精简 ADT。正常 `unixnu.toml`、`xnu` 菜单项、ADT sidecar 与适用信任缓存待验收。 |
+| 4 DarwinBoot | H2/L6 验证 `ExitBootServices` 后交接真实 ARM64 XNU。正常 Payload、信任缓存及拒绝后返回菜单待核验。 |
+| 5 Kernel Entry | H3 验证 `VBAR_EL1` 和四次原始 `boot_args` 读取。启动栈、初始页表、MMU、完整 ADT 和 Platform Expert 待验证。 |
+| 6 Storage & Root Volume | UFS、OS/SystemOS、根卷与由此启动 `launchd` 待验收。现有 Android userdata 作为设备数据区管理。 |
+| 7 Userland | iPhone iOS 27 `launchd`、Data 卷与可见用户态待验收。 |
+
+菜单支线以已通过的 GOP/BDS 为基础，先集成固定上游的 UniXNU EFI 启动管理器及最小配置并检查菜单和配置计数，再接入正常 Payload。
+
 | 等级 | 状态 |
 | --- | --- |
 | L0 源码/配置 | 主机测试通过：板树可由 DTC 编译；ADT 缺真实 RAM/counter 时拒绝；采集器只读及拒绝路径有单测。 |
 | L1 依赖、配置、Porting Record | 固定上游 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2` 上 `defconfig`、`fetch`、`status --json`、`tree` 皆为 0；主机 Porting Record 检查为 0。 |
 | L2 单组件构建 | 通用 ARM64 EFI package 及独立 `ShennongProbe.efi` 构建为 0。仅构建/静态证据。 |
-| L3 XNU、Package、Firmware | 板级诊断 FD 已构建。完整 XNU/Package 构建的交叉工具链待验证。 |
-| L4 Payload / 启动镜像 | 诊断 BootShim + FD 和 Android v0 容器通过离线结构核验。完整 XNU Payload 和板级 ADT 待验证。 |
-| L5 实机 UEFI | H1 通过。板级固件从 SEC 执行到 DXE 标记驱动，三条白带已真机确认，原厂 Android 恢复通过。板级 BDS 待验。见 [H1 证据](h1-fastboot.md)。 |
-| L6 DarwinBoot → XNU | 未测试。 |
-| L7 实机内核初始化 | 未测试。 |
+| L3 XNU、Package、Firmware | 已构建板级诊断 FD、DarwinBoot 与用于 H2 的源码 ARM64 XNU。iPhone 原生用户态所需的完整组件仍待验证。 |
+| L4 Payload / 启动镜像 | 诊断 BootShim、FD 与 Android v0 通过离线回读，已核对内嵌的 ARM64 XNU 与诊断 ADT。完整系统镜像待验证。 |
+| L5 实机 UEFI | H1 通过。覆盖 SEC → DXE、EFI 应用 GOP 输出与板级 BDS，已核验原厂 Android 恢复。见 [H1 证据](h1-fastboot.md)。 |
+| L6 DarwinBoot → XNU | 真机交接通过。真实 ARM64 XNU 执行到前三条原始 CPU 入口指令。见 [实机证据](engineering-state.md#h2-真实-xnu-入口交接验收2026-11-29)。 |
+| L7 实机内核初始化 | H3 首个检查点通过。已核验真实 XNU 的异常向量设置和启动参数读取，启动栈和初始页表待验证。 |
 | L8 UFS / 根卷 | 未测试。 |
 | L9 BSD / iOS 用户态 | 未测试。 |
 | L10 设备功能 | 未测试。 |

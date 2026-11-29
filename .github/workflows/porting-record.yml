@@ -1,0 +1,40 @@
+name: Porting record
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Porting record
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2
+          path: tools
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check recorded upstream pin
+        run: test "$(git -C tools rev-parse HEAD)" = "$(cat device/upstream.rev)"
+      - name: Validate structure and changed areas
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] ||
+             ! git -C device cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            BASE="refs/remotes/origin/$DEFAULT_BRANCH"
+          fi
+          python3 tools/scripts/porting-record.py check --device device --base "$BASE"

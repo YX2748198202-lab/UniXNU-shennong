@@ -24,7 +24,7 @@ HEAP_SIZE = 0x1000000
 H2_HEAP_SIZE = 40 * 1024 * 1024
 H2_NATIVE_FD_SIZE = 8 * 1024 * 1024
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
-                       "mapped": 118 * 1024 * 1024}
+                       "mapped": 118 * 1024 * 1024, "mapped-boot-args": 118 * 1024 * 1024}
 FD_BASE = IMAGE_BASE + FD_OFFSET
 STACK_BASE = FD_BASE + FD_SIZE
 HEAP_BASE = STACK_BASE + STACK_SIZE
@@ -121,6 +121,7 @@ H2_MMU_ENTRY_FIXTURE_SHA256 = ("cfced36fdf5bbeec6e411c3cf2c441f575805eb1e1993ffc
 
 # Both native profiles halt at the instrumented source XNU entry.
 H2_NATIVE_KERNEL_SHA256 = "d149ec470f596f19b40d6b538f2a0eae34819a6b0fd3dac3c9b3454f263767a9"
+H3_BOOT_ARGS_KERNEL_SHA256 = "e5296dda1f65274da225bd1dfc3f2f5d306b063da9a2d224c6773707739c48a8"
 DARWINBOOT_NATIVE_WINDOW_SHA256 = "2d0ea212902fe60d667e007a6025d08f157c3e80155ef422f681e5355295d03a"
 DARWINBOOT_NATIVE_MAPPED_SHA256 = "acaa2c62ea1c2edf25c315d8cdedd6de2178d477a4843a7c9acfee303e069636"
 
@@ -412,12 +413,15 @@ def main():
         darwinboot_sha256 = DARWINBOOT_MMU_ENTRY_SHA256
     elif args.h2_native_entry:
         fixture_digests = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in args.h2_inputs[1:])
-        if fixture_digests != (H2_NATIVE_KERNEL_SHA256, H2_MMU_ENTRY_FIXTURE_SHA256[1]):
+        kernel_sha256 = (H3_BOOT_ARGS_KERNEL_SHA256 if args.h2_native_entry == "mapped-boot-args"
+                         else H2_NATIVE_KERNEL_SHA256)
+        if fixture_digests != (kernel_sha256, H2_MMU_ENTRY_FIXTURE_SHA256[1]):
             parser.error("--h2-native-entry requires the pinned source XNU checkpoint and ADT")
         darwinboot_sha256 = {
             "initial": DARWINBOOT_MMU_ENTRY_SHA256,
             "window": DARWINBOOT_NATIVE_WINDOW_SHA256,
             "mapped": DARWINBOOT_NATIVE_MAPPED_SHA256,
+            "mapped-boot-args": DARWINBOOT_NATIVE_MAPPED_SHA256,
         }[args.h2_native_entry]
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
@@ -478,7 +482,7 @@ def main():
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
     configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
-              heap_size, darwinboot_sha256, fd_size, args.h2_native_entry == "mapped")
+              heap_size, darwinboot_sha256, fd_size, args.h2_native_entry in ("mapped", "mapped-boot-args"))
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)

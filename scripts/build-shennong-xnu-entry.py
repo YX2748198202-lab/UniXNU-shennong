@@ -10,6 +10,8 @@ import subprocess
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("kernel", type=Path, help="pinned source-built ARM64 Mach-O")
+parser.add_argument("--boot-args", action="store_true",
+                    help="run the original XNU vector setup and boot_args loads before halting")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 kernel = args.kernel
@@ -21,7 +23,7 @@ out.mkdir(mode=0o700)
 entry = 0xfffffff007418488
 vector = 0xfffffff007419000
 first = 0xfffffff00741a05c
-witness_hook = first + 12
+witness_hook = first + (48 if args.boot_args else 12)
 aligned_start = (entry + 63) & ~63
 
 def le_u32(data, off):
@@ -54,7 +56,14 @@ def mapped(address):
     return fileoff+address-vm
 assert binary[mapped(entry):mapped(entry)+4]==branch(entry,first)
 assert all(b==0 for b in binary[mapped(entry)+4:mapped(vector)])
-assert struct.unpack_from('<4I',binary,mapped(first))==(0xd510109f,0xd5034fdf,0xaa0003f4,0xd2800015)
+assert struct.unpack_from('<4I', binary, mapped(first)) == (0xd510109f, 0xd5034fdf, 0xaa0003f4, 0xd2800015)
+if args.boot_args:
+    # Pin the original entry instructions this mode executes before the hook.
+    # MOV x21, VBAR setup, three base/size loads, bootstrap pointer, and flags.
+    expected = (0xd2800015, 0xf0ffffe0, 0x91000000, 0xd518c000,
+                0xf9400696, 0xf9400a97, 0xf9400e98, 0x90ffead9,
+                0xf9423a9a, 0xd51bd07f)
+    assert struct.unpack_from('<10I', binary, mapped(first + 12)) == expected
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -127,6 +136,50 @@ transition:
     b xnu_first_cpu
 
 first_cpu_witness:
+#ifdef SHENNONG_BOOT_ARGS
+    // Compare the original VBAR write and boot_args results before touching
+    // the bootstrap stacks or page tables. X0 still holds the vector address.
+    isb
+    mrs x9, vbar_el1
+    cmp x9, x0
+    b.ne failed
+    tst x9, #0x7ff
+    b.ne failed
+
+    // The slot-B firmware fixture sets revision/version to 2, uses the linked
+    // Mach-O base and advertises DarwinBoot's 256 MiB diagnostic window.
+    ldr w9, [x20]
+    mov w10, #2
+    movk w10, #2, lsl #16
+    cmp w9, w10
+    b.ne failed
+    ldr x9, =xnu_virtual_base
+    cmp x22, x9
+    b.ne failed
+    adr x10, _start
+    subs x10, x10, x23
+    b.lo failed
+    ldr x9, =xnu_entry_offset
+    cmp x10, x9
+    b.ne failed
+    mov x9, #0x10000000
+    cmp x24, x9
+    b.ne failed
+    cbnz x26, failed
+
+    // Magenta reports the VBAR and arguments passed. Red reports a mismatch.
+    mov w15, #0x00ff
+    movk w15, #0xffff, lsl #16
+    b draw_result
+failed:
+    mov w15, #0
+    movk w15, #0xffff, lsl #16
+draw_result:
+    mov x17, #0xfc400000
+    ldr x13, =(5760 * 450)
+    add x13, x17, x13
+    mov x14, #36000
+#else
     // Reached after the original OSLAR_EL1, DAIFSet and x20 setup.
     // The orange rectangle spans rows 450–499.
     mov x17, #0xfc400000
@@ -135,6 +188,7 @@ first_cpu_witness:
     mov x14, #36000
     mov w15, #0x8000
     movk w15, #0xffff, lsl #16
+#endif
 2:
     stp w15, w15, [x13], #8
     subs x14, x14, #1
@@ -144,9 +198,19 @@ halt:
     wfe
     b halt
 ''')
-subprocess.run(['clang','--target=aarch64-none-elf','-c',asm,'-o',out/'entry.o'],check=True)
-subprocess.run(['ld.lld',f'-Ttext={aligned_start:#x}',f'--defsym=xnu_first_cpu={first:#x}','-e','_start',
-                out/'entry.o','-o',out/'entry.elf'],check=True)
+cc = ['clang', '--target=aarch64-none-elf']
+linked_symbols = [f'--defsym=xnu_first_cpu={first:#x}']
+if args.boot_args:
+    cc.append('-DSHENNONG_BOOT_ARGS')
+    # The pinned LC_SEGMENT_64 __TEXT starts at file offset zero.
+    mach_base = struct.unpack_from('<Q', binary, 56)[0]
+    assert binary[40:56].rstrip(b'\0') == b'__TEXT'
+    assert struct.unpack_from('<Q', binary, 72)[0] == 0
+    linked_symbols += [f'--defsym=xnu_virtual_base={mach_base:#x}',
+                       f'--defsym=xnu_entry_offset={aligned_start - mach_base:#x}']
+subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
+subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
+                out/'entry.o', '-o', out/'entry.elf'], check=True)
 subprocess.run(['llvm-objcopy','-O','binary',out/'entry.elf',out/'entry.bin'],check=True)
 patch=(out/'entry.bin').read_bytes()
 assert 4<len(patch)<=vector-aligned_start
@@ -164,7 +228,9 @@ assert len(modified)==len(binary)
 diff=[(mapped(entry),4),(mapped(aligned_start),len(patch)),(mapped(witness_hook),4)]
 summary={'sha256':hashlib.sha256(modified).hexdigest(),'original_sha256':hashlib.sha256(binary).hexdigest(),
          'entry':hex(entry),'first_cpu':hex(first),'witness_hook':hex(witness_hook),'witness_target':hex(witness),
-         'modified_file_ranges':diff,'halt':'before original LDR of boot parameters and before installing the XNU exception vectors'}
+         'modified_file_ranges': diff,
+         'halt': ('after original VBAR and boot_args loads, before TPIDRRO_EL0 and bootstrap stack setup'
+                  if args.boot_args else 'before original LDR of boot parameters and before installing the XNU exception vectors')}
 (out/'entry.json').write_text(json.dumps(summary,indent=2)+'\n')
 with (out/'entry.dis').open('w') as log:
     subprocess.run(['llvm-objdump','-d',f'--start-address={entry:#x}', f'--stop-address={witness_hook+4:#x}',output],stdout=log,check=True)

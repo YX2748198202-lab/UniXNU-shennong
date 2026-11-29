@@ -2,11 +2,18 @@
 
 ## 当前接力点（2026-11-29）
 
+- **官方 Kernel Entry 阶段已到启动参数检查点。** 诊断路径已跨过 DarwinBoot 交接。正常 UniXNU 菜单与 Payload 枚举仍待验收。下一次候选先验证原始启动栈设置。页表构建待写入范围核验。[阶段对应关系](bringup.md#官方-bring-up-阶段对应关系)
+- **发布基线。** 2026-11-29 已核对 GitHub `main` 包含 H2，官方目录仍固定在祖先 `acea8aa2dd5d2d591128a572cfdc87802532728b`。分支、CI 和设备页各自按 SHA 核验。
+
+- **H3/L7 首个实机检查点通过（2026-11-29 17:58，中国时间）。** 青带下方的品红带确认原始 `VBAR_EL1` 设置及四次 `boot_args` 读取通过。候选在建立启动栈和初始页表前按设计停住。下一项为验证原始启动栈设置与初始页表构建。 [构建与实机证据](#h3-原始启动参数实机验收2026-11-29)
+
+- **H2 已交付。** GitHub `main` 经 `git ls-remote` 核验为 `e5f9fa655db77f4d0dd41158c12147878ad88268`。交付快照通过 27 项主机测试及 14 个 Porting Record 领域校验。ADB 已确认原厂 Android 恢复。
+
 - **H2/L6 真实 ARM64 XNU 入口交接通过（17:41，中国时间）。** 小米 14 Pro 现场照片显示青带和橙带，已确认跨过 DarwinBoot 连续内存分配并执行真实 XNU 前三条原始 CPU 入口指令。[实机证据](#h2-真实-xnu-入口交接验收2026-11-29)
 
 - **H2 复测（2026-11-29 17:23，中国时间）。** Fastboot 下载与 Booting 均为 OKAY，退出 0。现场显示 FIT 29EF000 AT A8A04000、TRY 0 LAST 8000000000000013。最大对齐连续区为 41.93 MiB，少于所需的 50.25 MiB。尚未调用 AllocatePages。只读 ADB 已确认恢复原厂 Android。
 - **H2 真实 ARM64 XNU 首测（2026-11-29 16:59，中国时间）。** Fastboot 下载和 Booting 均返回 OKAY。现场显示 P 05、E 8000000000000009 和 NO WINDOW 10000000 HEAD 3240000。DarwinBoot 未取得 50.25 MiB 的连续装载区，未跳入 XNU。只读 ADB 确认恢复原厂 Android。 [证据](#h2-真实-xnu-装载首测与复测候选2026-11-29)
-- **下一项。** 推进 H3/L7，沿用实测通过的固件卷读取路径与布局，验证原始 `boot_args` 读取及早期 CPU 初始化。
+- **下一项。** 推进 H3/L7，沿用实测通过的固件卷读取路径与布局，验证启动栈与初始页表构建。
 - **H2 第七版合成载荷交接通过（2026-11-29，L6 合成子项）。** 现场照片从上到下显示青、品红、紫、白，品红与紫之间有预期的黑色间隙。紫带确认 DarwinBoot 在 EL1 且 SCTLR.M=1 时进入合成 Mach-O。白带确认切换代码的 Stage-1 翻译为同址。青带确认切换后 SCTLR.M/C/I 均已清零。品红确认 boot_args 的版本、内核基址与入口偏移、内存范围和帧缓冲几何通过夹具检查。真实 XNU 交接待验收。[构建与实机证据](#h2-第七版实机2026-11-29)
 - **H2 第七版已临时启动（2026-11-29 16:37，中国时间）。** 经授权执行 adb reboot bootloader，退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功、重试计数 6。fastboot boot 下载和 Booting 均返回 OKAY，耗时 0.139 秒，退出 0。主机在 16:38:31 至 16:39:20（中国时间）的观察窗口内未发现 ADB 或 Fastboot 传输，观察脚本退出 1。操作者随后提供屏幕照片。原厂 Android 恢复单独核验。
 - **H2 第七版已构建（2026-11-29，e66f5fb 加候选源码，L3/L4）。** 镜像 SHA-256 2415e07b35aa367ebd84a4b6c3b3ec9a9721aede0b0a871f2ae46b1e5c5eabda。DarwinBoot 保持当前 MMU 映射，直接跳到锁定的合成 Mach-O。紫带确认载荷入口，白带确认切换代码的入口页为同址映射，橙带报告翻译失败或非同址映射。切换后的青带确认 SCTLR 门槛，随后品红验证 boot_args。见本节实机验收。
@@ -94,6 +101,13 @@
 - 基线 `8f0065e004dcbb10a904c89c5801a537af246e88`。2026-11-29 17:41:22（中国时间）经授权临时启动 `mapped` 候选，5,627,904 字节，SHA-256 `914e1137b70d801c1e7972ba813ff71ccf5072b1193cf3b99f0dea09054994bb`。`adb reboot bootloader` 退出 0。Fastboot 确认 `shennong`、Bootloader 模式和槽 B 可启动。`fastboot boot` 下载与 `Booting` 均返回 `OKAY`，用时 0.269 秒，退出 0。
 - 现场照片从上到下显示绿带（内嵌黄带）、黑色间隔、青带和橙带。依 `scripts/build-shennong-xnu-entry.py` 的已封装入口，青带确认 XNU 入口在 EL1 执行，切换页同址映射，`SCTLR_EL1.M/C/I` 清零，且启动参数中的显示基址和几何通过夹具检查。橙带确认原始 `MSR OSLAR_EL1`、`MSR DAIFSet` 与 `MOV x20, x0` 已执行。真实 ARM64 XNU 的 L6 交接子项通过，原始 `boot_args` 读取和 H3/L7 早期初始化待验证。
 - 原始启动日志保留在仓库外的 `real-xnu-mapped-bn8kxz64/hardware-xnu-mapped-20261129T094111971583Z.log`。屏幕照片单独留存。测试后首轮 `adb get-state` 返回 `no devices/emulators found`（退出 1），随后只读 ADB 确认恢复原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。
+
+### H3 原始启动参数实机验收（2026-11-29）
+
+- 设备源码基线 `e5f9fa655db77f4d0dd41158c12147878ad88268`，UniXNU revision `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。额外构建源码的 Git blob 为插桩器 `2682f8dcef8847f8a31a93ff537b7bb66546236f`、封装器 `9bf4cf8335353abc55c79f96f5bb5932bd56e7fa`。用 `scripts/build-shennong-xnu-entry.py --boot-args` 生成插桩 Mach-O，再用 `scripts/build-shennong-uefi-h1.py --h2-native-entry mapped-boot-args` 沿用 H2 的 DarwinBoot、ADT 与板级输入。Android v0 为 5,632,000 字节，SHA-256 `f2f99bc0cc5e3cea3924bae896030069fcf0cfbd762e121ed220ec7968fafa34`。
+- 解包确认 BootShim 逐字节匹配 H2，21 个内层 FFS 仅 Mach-O 改变。解压 Image 范围与 H2 相同，参考 FDT 的 41 个显式保留区无交叠，17 个范围未解析。默认模式逐字节复现 H2 Mach-O，两种打包模式均拒绝另一模式的内核。
+- 17:58:10（中国时间）经授权执行 `adb reboot bootloader` 和 `fastboot boot`，均退出 0。Fastboot 下载与 Booting 均为 OKAY，总耗时 0.266 秒。只读查询确认设备 `shennong`、已解锁的 Bootloader Fastboot、槽 B 可启动并标记成功。原始日志在仓库外 `h3-boot-args-zyEdjb8M/hardware-h3-boot-args-20261129T095759930555Z.log`。
+- 现场照片显示青带下方出现品红带。固定 Mach-O 反汇编与插桩对照确认，`_start_first_cpu` 在 `0xfffffff00741a074` 写入 `VBAR_EL1`，四次原始读取之后于 `0xfffffff00741a08c` 转到检查点。品红表示异常向量基址读回、参数版本、虚基址、物理基址与入口偏移关系、256 MiB 诊断窗口大小和零启动标志检查通过。此检查点位于启动栈设置和页表构建之前。诊断窗口大小不代表整段物理内存可分配。只读恢复核验命令为 `adb get-state` 和 `adb shell getprop <prop>`，返回 `device`、`ro.product.device=shennong`、`ro.product.model=23116PN5BC`、`ro.build.version.release=16`、`ro.build.version.incremental=OS3.0.310.0.WNBCNXM`、`ro.boot.slot_suffix=_b`、`sys.boot_completed=1`。
 
 ## 已归档的供体和验证记录
 
