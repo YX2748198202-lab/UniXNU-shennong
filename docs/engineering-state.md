@@ -2,8 +2,9 @@
 
 ## 当前接力点（2026-11-29）
 
+- **H2 复测（2026-11-29 17:23，中国时间）。** Fastboot 下载与 Booting 均为 OKAY，退出 0。现场显示 FIT 29EF000 AT A8A04000、TRY 0 LAST 8000000000000013。最大对齐连续区为 41.93 MiB，少于所需的 50.25 MiB。尚未调用 AllocatePages。只读 ADB 已确认恢复原厂 Android。
 - **H2 真实 ARM64 XNU 首测（2026-11-29 16:59，中国时间）。** Fastboot 下载和 Booting 均返回 OKAY。现场显示 P 05、E 8000000000000009 和 NO WINDOW 10000000 HEAD 3240000。DarwinBoot 未取得 50.25 MiB 的连续装载区，未跳入 XNU。只读 ADB 确认恢复原厂 Android。 [证据](#h2-真实-xnu-装载首测与复测候选2026-11-29)
-- **下一项。** 118 MiB DXE 堆候选已通过 L3/L4。复测观察青、橙入口标记。若仍失败，读取 FIT 与 TRY 两行，以区分无合适连续区和分配请求被拒绝。
+- **下一项。** 直接读取内存固件卷的候选已通过 L3/L4。真机需确认能分配连续区并进入真实 XNU。
 - **H2 第七版合成载荷交接通过（2026-11-29，L6 合成子项）。** 现场照片从上到下显示青、品红、紫、白，品红与紫之间有预期的黑色间隙。紫带确认 DarwinBoot 在 EL1 且 SCTLR.M=1 时进入合成 Mach-O。白带确认切换代码的 Stage-1 翻译为同址。青带确认切换后 SCTLR.M/C/I 均已清零。品红确认 boot_args 的版本、内核基址与入口偏移、内存范围和帧缓冲几何通过夹具检查。真实 XNU 交接待验收。[构建与实机证据](#h2-第七版实机2026-11-29)
 - **H2 第七版已临时启动（2026-11-29 16:37，中国时间）。** 经授权执行 adb reboot bootloader，退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功、重试计数 6。fastboot boot 下载和 Booting 均返回 OKAY，耗时 0.139 秒，退出 0。主机在 16:38:31 至 16:39:20（中国时间）的观察窗口内未发现 ADB 或 Fastboot 传输，观察脚本退出 1。操作者随后提供屏幕照片。原厂 Android 恢复单独核验。
 - **H2 第七版已构建（2026-11-29，e66f5fb 加候选源码，L3/L4）。** 镜像 SHA-256 2415e07b35aa367ebd84a4b6c3b3ec9a9721aede0b0a871f2ae46b1e5c5eabda。DarwinBoot 保持当前 MMU 映射，直接跳到锁定的合成 Mach-O。紫带确认载荷入口，白带确认切换代码的入口页为同址映射，橙带报告翻译失败或非同址映射。切换后的青带确认 SCTLR 门槛，随后品红验证 boot_args。见本节实机验收。
@@ -78,6 +79,13 @@
 - 现场照片显示 P 05、E 8000000000000009 和 NO WINDOW 10000000 HEAD 3240000。FirmwareHandoff.c 的阶段 05 调用 DarwinBoot。固定 DarwinBoot 5243c68e 的 DarwinBoot.c 中 AllocateSpan 在分配连续 head 失败后画出 NO WINDOW，返回 EFI_OUT_OF_RESOURCES。名义稀疏窗口为 256 MiB，连续 head 要求为 0x3240000（52,690,944 字节）。故障发生在拷贝 XNU 段与 ExitBootServices 之前。首测的错误行不能区分对齐后无可用连续区或 AllocatePages 返回错误。原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 B 和 sys.boot_completed=1 已由只读 ADB 独立确认。
 - 复测镜像 SHA-256 为 a91ad0f0c67d7117f6badf730f0bb832c3e6792c3dd7633e9ec66b71d62119b4（5,623,808 字节）。DXE 堆为 118 MiB，解压 Image 为 132,448,256 字节，投影为 [0xa8080000, 0xafed0000)，位于已有 Kernel 窗口内，低于候选 FDT 窗口。参考 FDT 的 41 个显式静态区间无交叠，另有 17 个未解析。嵌套卷、Mach-O 和 ADT 回读通过。同一源码重建的首测和复测镜像均匹配上述摘要。对比 23 项内层 FV 条目，仅 DarwinBoot 和 SimpleFbDxe 中的 DXE 堆长度字段变化。发布快照的 27 项主机单测和 14 个 Porting Record 领域通过。新增的 FIT 行显示与分配算法使用同一对齐规则的最大连续区，TRY 行显示调用次数和最后一次 AllocatePages 状态。真实 XNU 入口待实机复验。
 - 复现时用 scripts/build-shennong-xnu-entry.py 从固定源码 ARM64 Mach-O 生成入口夹具。按第七版的 DarwinBoot 构建方式应用 transition 和 mmu-entry 两项补丁。window 变体再应用 patches/uefi/shennong-h2-native-window.patch。沿用第七版的固定 ADT、板级输入与封装命令，将 --h2-mmu-entry-control 换成 --h2-native-entry initial 或 --h2-native-entry window。青带确认真实入口的 EL1、同址映射、MMU 关闭及帧缓冲检查，橙带确认原始 OSLAR_EL1、DAIFSet 和 x20 参数保存。停点位于原始启动参数读取之前。
+
+### H2 对齐连续区实测与固件卷直接读取（2026-11-29）
+
+- 基线 b394ea637e874b0b37cb1c0763a16c30fd489979。镜像 SHA-256 为 a91ad0f0c67d7117f6badf730f0bb832c3e6792c3dd7633e9ec66b71d62119b4。经授权执行 adb reboot bootloader，退出 0。Fastboot 核对 shennong、Bootloader 模式、已解锁及槽 B 可启动且标记成功。fastboot boot 下载与 Booting 均为 OKAY，用时 0.264 秒，退出 0。照片显示 NO WINDOW 10000000 HEAD 3240000、FIT 29EF000 AT A8A04000 和 TRY 0 LAST 8000000000000013。0x29ef000 字节比所需 head 少 8,720,384 字节。0x8000000000000013 是未执行分配时的 EFI_NOT_STARTED 初始值。原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 B、sys.boot_completed=1 已独立核实。
+- 固定 DarwinBoot 5243c68e 的 DarwinBoot.c 中 ReadFile 为整个 Mach-O 分配 18,263,320 字节，并保留到连续区分配和拷贝完成。固定 Mu Basecore cfb93724 的 FvSimpleFileSystem.c 中 FvSimpleFileSystemRead 还使用同尺寸临时缓冲，读完即释放。新构建的变体通过内存映射 FVB 及 FvLib 直接借用同一 FV 的 RAW 段，先校验地址和长度，再验证两段输入与装载目标互不重叠。板级 BDS 不挂载 FV 文件系统。该变体只支持本候选所需的 Mach-O/ADT 对。
+- L3/L4 镜像 SHA-256 为 914e1137b70d801c1e7972ba813ff71ccf5072b1193cf3b99f0dea09054994bb，5,627,904 字节。仍为 118 MiB 堆，Image 投影为 [0xa8080000, 0xafed0000)。41 个显式静态保留区无交叠，17 个未解析。两层 FV 回读确认固定 DarwinBoot、18,263,320 字节 Mach-O、656 字节 ADT 和 21 项模块。实际最大连续区、真实 XNU 入口待实机验证。
+- 复现时依次应用 transition、mmu-entry、native-window 与 native-mapped 四项 DarwinBoot 补丁。沿用固定 Mach-O、ADT 与板级输入，使用 --h2-native-entry mapped 封装。实机观察新青带和橙带，或采集保留的 FIT 与 TRY 行定位分配问题。
 
 ## 已归档的供体和验证记录
 

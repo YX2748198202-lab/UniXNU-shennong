@@ -1,0 +1,187 @@
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -4,6 +4,7 @@
+ #include <Library/BaseLib.h>
+ #include <Library/BaseMemoryLib.h>
+ #include <Library/DebugLib.h>
++#include <Library/FvLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/UefiBootServicesTableLib.h>
+ #include <Library/PrintLib.h>
+@@ -14,6 +15,7 @@
+ #include <Protocol/LoadedImage.h>
+ #include <Protocol/GraphicsOutput.h>
+ #include <Protocol/SimpleFileSystem.h>
++#include <Protocol/FirmwareVolumeBlock.h>
+ #include "BootArgs.h"
+ #include "BootVideo.h"
+ #include "PackedRamdisk.h"
+@@ -82,6 +84,69 @@
+   return DarwinBootVideoFromGop (Gop, Video);
+ }
+
++// The shennong entry checkpoint borrows the RAW payloads from its own
++// DXE-validated memory-mapped FV. That frees the allocator from holding
++// DarwinBoot's full input buffer while it looks for a contiguous head.
++STATIC CONST EFI_GUID mKernelFile = {
++  0x1bf6d830, 0xab92, 0x4413, { 0x81, 0xdc, 0x90, 0xad, 0x42, 0xf2, 0x1b, 0x4b }
++};
++STATIC CONST EFI_GUID mTreeFile = {
++  0x6e6adb59, 0x64e6, 0x47ce, { 0xa0, 0x3b, 0x97, 0x02, 0x28, 0x3a, 0xc6, 0x39 }
++};
++
++STATIC
++EFI_STATUS
++BorrowRawInput (
++  EFI_HANDLE      Volume,
++  CONST EFI_GUID  *Name,
++  UINTN           Limit,
++  VOID            **Data,
++  UINTN           *Size
++  )
++{
++  EFI_STATUS                         Status;
++  EFI_FIRMWARE_VOLUME_BLOCK_PROTOCOL *Fvb;
++  EFI_FVB_ATTRIBUTES_2               Attributes;
++  EFI_PHYSICAL_ADDRESS               Address;
++  EFI_FIRMWARE_VOLUME_HEADER         *Header;
++  EFI_FFS_FILE_HEADER                *File;
++
++  *Data = NULL;
++  *Size = 0;
++  Status = gBS->HandleProtocol (Volume, &gEfiFirmwareVolumeBlockProtocolGuid, (VOID **)&Fvb);
++  if (EFI_ERROR (Status)) { return Status; }
++  Status = Fvb->GetAttributes (Fvb, &Attributes);
++  if (EFI_ERROR (Status)) { return Status; }
++  if ((Attributes & (EFI_FVB2_MEMORY_MAPPED | EFI_FVB2_READ_STATUS)) !=
++                    (EFI_FVB2_MEMORY_MAPPED | EFI_FVB2_READ_STATUS)) {
++    return EFI_UNSUPPORTED;
++  }
++  Status = Fvb->GetPhysicalAddress (Fvb, &Address);
++  if (EFI_ERROR (Status)) { return Status; }
++  if (Address == 0) { return EFI_COMPROMISED_DATA; }
++  Header = (EFI_FIRMWARE_VOLUME_HEADER *)(UINTN)Address;
++  if ((Header->Signature != EFI_FVH_SIGNATURE) ||
++      (Header->FvLength < Header->HeaderLength) ||
++      (Header->FvLength > MAX_UINTN - (UINTN)Address)) {
++    return EFI_COMPROMISED_DATA;
++  }
++
++  File = NULL;
++  while (!EFI_ERROR (FfsFindNextFile (EFI_FV_FILETYPE_FREEFORM, Header, &File))) {
++    if (CompareGuid (&File->Name, Name)) {
++      Status = FfsFindSectionData (EFI_SECTION_RAW, File, Data, Size);
++      if (EFI_ERROR (Status)) { return Status; }
++      if ((*Size == 0) || (*Size > Limit) || ((UINTN)*Data < (UINTN)Address) ||
++          ((UINTN)*Data > (UINTN)Address + Header->FvLength) ||
++          (*Size > (UINTN)Address + Header->FvLength - (UINTN)*Data)) {
++        return EFI_COMPROMISED_DATA;
++      }
++      return EFI_SUCCESS;
++    }
++  }
++  return EFI_NOT_FOUND;
++}
++
+ STATIC
+ EFI_STATUS
+ ReadFile (
+@@ -100,6 +165,7 @@
+
+   *Data = NULL;
+   *Size = 0;
++  if (Root == NULL) { return EFI_NOT_FOUND; }
+   Status = Root->Open (Root, &File, (CHAR16 *)Path, EFI_FILE_MODE_READ, 0);
+   if (EFI_ERROR (Status)) { return Status; }
+   Info = NULL;
+@@ -789,7 +855,6 @@
+   )
+ {
+   EFI_STATUS                      Status;
+-  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs;
+   EFI_FILE_PROTOCOL               *Root;
+   VOID                            *Image;
+   VOID                            *Tree;
+@@ -885,21 +950,21 @@
+   Excluded = NULL;
+   ExcludedCount = 0;
+   Capacity = 0;
+-  Status = gBS->HandleProtocol (Request->Volume, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+-  if (EFI_ERROR (Status)) { return Status; }
+-  Status = Fs->OpenVolume (Fs, &Root);
+-  if (EFI_ERROR (Status)) { return Status; }
+-  Status = ReadFile (Root, Request->KernelPath, KERNEL_LIMIT, &Image, &ImageSize);
++  if ((StrCmp (Request->KernelPath, L"kernel.macho") != 0) ||
++      (Request->Ramdisk != NULL) || (Request->RamdiskSize != 0)) {
++    return EFI_UNSUPPORTED;
++  }
++  Status = BorrowRawInput (Request->Volume, &mKernelFile, KERNEL_LIMIT, &Image, &ImageSize);
+   if (EFI_ERROR (Status)) { goto Fail; }
+   Status = ParseKernel (Image, ImageSize, &Kernel);
+   if (EFI_ERROR (Status)) { goto Fail; }
++  Status = BorrowRawInput (Request->Volume, &mTreeFile, SIZE_16MB, &Tree, &TreeSize);
++  if (EFI_ERROR (Status)) { goto Fail; }
++  // ReadFile(NULL, ...) reports absence for the checkpoint's optional
++  // files. TreePath still supplies their bounded, common path construction.
+   Length = StrSize (Request->KernelPath);
+   TreePath = AllocatePool (Length + 11 * sizeof (CHAR16));
+   if (TreePath == NULL) { Status = EFI_OUT_OF_RESOURCES; goto Fail; }
+-  CopyMem (TreePath, Request->KernelPath, Length);
+-  StrCatS (TreePath, Length / sizeof (CHAR16) + 11, L".adt");
+-  Status = ReadFile (Root, TreePath, SIZE_16MB, &Tree, &TreeSize);
+-  if (EFI_ERROR (Status)) { goto Fail; }
+   Offset = 0;
+   RamdiskOffset = MAX_UINTN;
+   TrustCacheOffset = MAX_UINTN;
+@@ -1001,6 +1066,12 @@
+     Status = EFI_BAD_BUFFER_SIZE;
+     goto Fail;
+   }
++  // Guard both borrowed inputs before the first destination write.
++  if (((Address < (UINTN)Image + ImageSize) && ((UINTN)Image < Address + Used)) ||
++      ((Address < (UINTN)Tree + TreeSize) && ((UINTN)Tree < Address + Used))) {
++    Status = EFI_COMPROMISED_DATA;
++    goto Fail;
++  }
+   ZeroMem ((VOID *)(UINTN)Address, (UINTN)Used);
+   for (Index = 0; Index < Kernel.Count; Index++) {
+     CopyMem ((VOID *)(UINTN)(Address + Kernel.Segments[Index].Address - Kernel.Base),
+@@ -1043,10 +1114,7 @@
+     WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + PolicyOffset + 8), PolicySize);
+     FreePool (Policies); Policies = NULL;
+   }
+-  FreePool (Image); Image = NULL;
+-  FreePool (Tree); Tree = NULL;
+   FreePool (TreePath); TreePath = NULL;
+-  Root->Close (Root); Root = NULL;
+   // Every file is read; the block device is asked once more, and only for a tree that wants the record.
+   if (InputsOffset != MAX_UINTN) { LocateInputs (Request, Inputs); }
+   Status = GetMap (&Map, &Capacity, &MapSize, &Key, &Stride);
+@@ -1168,8 +1236,6 @@
+   return EFI_ABORTED;
+ Fail:
+   if (Root != NULL) { Root->Close (Root); }
+-  if (Image != NULL) { FreePool (Image); }
+-  if (Tree != NULL) { FreePool (Tree); }
+   if (TrustCaches != NULL) { FreePool (TrustCaches); }
+   if (Addon != NULL) { FreePool (Addon); }
+   if (Policies != NULL) { FreePool (Policies); }
+--- a/DarwinBootPkg/Driver/DarwinBoot.inf
++++ b/DarwinBootPkg/Driver/DarwinBoot.inf
+@@ -25,6 +25,7 @@
+   BaseLib
+   BaseMemoryLib
+   DebugLib
++  FvLib
+   MemoryAllocationLib
+   PrintLib
+   UefiBootServicesTableLib
+@@ -33,7 +34,7 @@
+
+ [Protocols]
+   gUniXNULoaderProtocolGuid ## PRODUCES
+-  gEfiSimpleFileSystemProtocolGuid ## CONSUMES
++  gEfiFirmwareVolumeBlockProtocolGuid ## CONSUMES
+   gEfiLoadedImageProtocolGuid ## CONSUMES
+   gEfiGraphicsOutputProtocolGuid ## CONSUMES
+   gEfiBlockIoProtocolGuid ## SOMETIMES_CONSUMES

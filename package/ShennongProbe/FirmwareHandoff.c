@@ -29,6 +29,7 @@ BootDarwinFromFirmwareVolume(EFI_HANDLE Parent, VOID (*ReportStage)(unsigned, EF
     }
 
     ReportStage(2, 0);
+#ifndef FIRMWARE_H2_MAPPED_INPUTS
     // Connect only the already identified in-memory firmware-volume handle.
     Status = gBS->ConnectController(Volume, NULL, NULL, FALSE);
     if (EFI_ERROR(Status)) {
@@ -66,6 +67,7 @@ BootDarwinFromFirmwareVolume(EFI_HANDLE Parent, VOID (*ReportStage)(unsigned, EF
     }
     File->Close(File);
     Root->Close(Root);
+#endif
 
     ReportStage(3, 0);
     VOID *Bytes = NULL;

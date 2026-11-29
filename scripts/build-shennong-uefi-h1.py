@@ -23,7 +23,8 @@ STACK_SIZE = 0x40000
 HEAP_SIZE = 0x1000000
 H2_HEAP_SIZE = 40 * 1024 * 1024
 H2_NATIVE_FD_SIZE = 8 * 1024 * 1024
-H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024}
+H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
+                       "mapped": 118 * 1024 * 1024}
 FD_BASE = IMAGE_BASE + FD_OFFSET
 STACK_BASE = FD_BASE + FD_SIZE
 HEAP_BASE = STACK_BASE + STACK_SIZE
@@ -121,6 +122,7 @@ H2_MMU_ENTRY_FIXTURE_SHA256 = ("cfced36fdf5bbeec6e411c3cf2c441f575805eb1e1993ffc
 # Both native profiles halt at the instrumented source XNU entry.
 H2_NATIVE_KERNEL_SHA256 = "d149ec470f596f19b40d6b538f2a0eae34819a6b0fd3dac3c9b3454f263767a9"
 DARWINBOOT_NATIVE_WINDOW_SHA256 = "2d0ea212902fe60d667e007a6025d08f157c3e80155ef422f681e5355295d03a"
+DARWINBOOT_NATIVE_MAPPED_SHA256 = "acaa2c62ea1c2edf25c315d8cdedd6de2178d477a4843a7c9acfee303e069636"
 
 
 def prepare_h2_volume(work, inputs, expected):
@@ -199,7 +201,8 @@ def configure_board_gic(work, edk, geometry):
 
 
 def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
-              h2_files=None, heap_size=HEAP_SIZE, darwinboot_sha256=DARWINBOOT_SHA256, fd_size=FD_SIZE):
+              h2_files=None, heap_size=HEAP_SIZE, darwinboot_sha256=DARWINBOOT_SHA256,
+              fd_size=FD_SIZE, mapped_inputs=False):
     stack_base = FD_BASE + fd_size
     heap_base = stack_base + STACK_SIZE
     board = work / "Platforms/Xiaomi/shennongPkg"
@@ -252,8 +255,11 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
     if h2_files:
         fv_files = prepare_h2_volume(work, h2_files, darwinboot_sha256)
         gop = "SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf"
-        fv_components += [gop, ENGLISH_COLLATION, FV_FILESYSTEM]
-        dsc_components += [gop + checkpoint_component[len(checkpoint):], ENGLISH_COLLATION, FV_FILESYSTEM]
+        fv_components.append(gop)
+        dsc_components.append(gop + checkpoint_component[len(checkpoint):])
+        if not mapped_inputs:
+            fv_components += [ENGLISH_COLLATION, FV_FILESYSTEM]
+            dsc_components += [ENGLISH_COLLATION, FV_FILESYSTEM]
     text = dsc.read_text().split("[Components]", 1)[0]
     if "PcdCPUCoresStackBase|0xA760D000" not in text:
         raise ValueError("unexpected shennong DSC stack binding")
@@ -262,7 +268,8 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
                    "[BuildOptions]\n" +
                    f"  *_CLANGPDB_AARCH64_CC_FLAGS = -DFIRMWARE_IMAGE_BASE={IMAGE_BASE:#x}ULL" +
                    (" -DFIRMWARE_BDS" if geometry else " -DFIRMWARE_UEFI_APP" if uefi_app else "") +
-                   (" -DFIRMWARE_H2" if h2_files else "") + "\n\n" +
+                   (" -DFIRMWARE_H2" if h2_files else "") +
+                   (" -DFIRMWARE_H2_MAPPED_INPUTS" if mapped_inputs else "") + "\n\n" +
                    "[Components]\n" + "".join(f"  {entry}\n" for entry in dsc_components))
 
     text = fdf.read_text()
@@ -379,7 +386,7 @@ def main():
     h2_profile.add_argument("--h2-mmu-entry-control", action="store_true",
                             help="require the diagnostic-only DarwinBoot and Mach-O/ADT pair")
     h2_profile.add_argument("--h2-native-entry", choices=H2_NATIVE_HEAP_SIZE,
-                            help="pack the pinned source XNU checkpoint with the initial or window-diagnostic layout")
+                            help="pack the pinned source XNU checkpoint and select its memory/input policy")
     args = parser.parse_args()
 
     if args.firmware_source and args.unixnu_source is None:
@@ -407,8 +414,11 @@ def main():
         fixture_digests = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in args.h2_inputs[1:])
         if fixture_digests != (H2_NATIVE_KERNEL_SHA256, H2_MMU_ENTRY_FIXTURE_SHA256[1]):
             parser.error("--h2-native-entry requires the pinned source XNU checkpoint and ADT")
-        darwinboot_sha256 = (DARWINBOOT_NATIVE_WINDOW_SHA256 if args.h2_native_entry == "window"
-                            else DARWINBOOT_MMU_ENTRY_SHA256)
+        darwinboot_sha256 = {
+            "initial": DARWINBOOT_MMU_ENTRY_SHA256,
+            "window": DARWINBOOT_NATIVE_WINDOW_SHA256,
+            "mapped": DARWINBOOT_NATIVE_MAPPED_SHA256,
+        }[args.h2_native_entry]
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:
@@ -468,7 +478,7 @@ def main():
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
     configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
-              heap_size, darwinboot_sha256, fd_size)
+              heap_size, darwinboot_sha256, fd_size, args.h2_native_entry == "mapped")
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)

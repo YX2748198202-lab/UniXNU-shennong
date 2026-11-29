@@ -127,7 +127,7 @@ procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately wi
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Record real device evidence for SEC, DXE, GOP and BDS (H1). Confirm the first post-firmware payload instructions separately, then verify DarwinBoot to real XNU (L6)."]
 limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The native entry is pending hardware verification."]
-next_action = ["Test the 118 MiB DXE heap candidate. Observe the native entry markers or capture the aligned fit and AllocatePages diagnostics."]
+next_action = ["Test the mapped firmware-volume input candidate. Record native entry markers or the allocation diagnostics."]
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -140,7 +140,21 @@ kind = "host"
 reference = "docs/engineering-state.md"
 revision = "92f3a847683478b0e626132ffb3872f1fbb7959d"
 command = "Build and decode the native entry candidate with the 118 MiB heap and allocator diagnostics."
-result = "2026-11-29, L3/L4. Image SHA-256 a91ad0f0c67d7117f6badf730f0bb832c3e6792c3dd7633e9ec66b71d62119b4. Recovered the pinned Mach-O and ADT from the nested firmware volume. Image projection avoided 41 explicit reserved ranges. Device retry and runtime ownership are pending."
+result = "2026-11-29, L3/L4. Image SHA-256 a91ad0f0c67d7117f6badf730f0bb832c3e6792c3dd7633e9ec66b71d62119b4. Recovered the pinned Mach-O and ADT from the nested firmware volume. Image projection avoided 41 explicit reserved ranges. See the linked device retry for the measured aligned conventional span."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "b394ea637e874b0b37cb1c0763a16c30fd489979"
+command = "Authorized fastboot boot with the 118 MiB heap. Read the allocation diagnostics and verify stock Android over ADB."
+result = "2026-11-29. Image SHA-256 a91ad0f0c67d7117f6badf730f0bb832c3e6792c3dd7633e9ec66b71d62119b4. Download and Booting OKAY, exit 0. FIT 29EF000 AT A8A04000 and TRY 0 show that the allocator found no suitable conventional run for a 3240000-byte head and never called AllocatePages. Stock Android recovery verified."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "b394ea637e874b0b37cb1c0763a16c30fd489979"
+command = "Build DarwinBoot with mapped firmware-volume inputs and read back the Android container, nested FV, RAW Mach-O and ADT."
+result = "2026-11-29, L3/L4. Image SHA-256 914e1137b70d801c1e7972ba813ff71ccf5072b1193cf3b99f0dea09054994bb. The mapped FV path removes the retained kernel buffer. The 118 MiB heap and 41 checked static reserved ranges remain the same. Hardware entry remains pending."
 
 [[area.evidence]]
 kind = "device"
@@ -546,7 +560,7 @@ procedure = ["Build generic EFI, inspect hashes; run XNU preflight separately"]
 findings = ["Six AArch64 EFI outputs; XNU archive input preflight passed but compilation stopped at missing toolchain", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT.", "The fourth H2 candidate changes only the pinned DarwinBoot entry in the nested FV.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 for the standalone board firmware container. Payload assembly with DarwinBoot and iPhone kernel/userland remains unverified."]
-next_action = ["Retest the 118 MiB DXE heap candidate and record the native entry or the allocator diagnostics."]
+next_action = ["Test the mapped firmware-volume input candidate. Record native entry markers or the allocation diagnostics."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
@@ -593,7 +607,7 @@ procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/h
 findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence.", "Treat the Fastboot boot exit, subsequent USB observation result, and independently verified Android recovery as separate evidence. An unidentified transport ended the observer after the 40 MiB candidate was acknowledged.", "The third H2 test displayed only the loader green band. The absence of the pre-boot_args cyan band leaves the loader-to-entry window open.", "Fourth H2 run shows yellow within green. The USB window and the later successful stock Android recovery are separate observations.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
-next_action = ["Retest the 118 MiB DXE heap candidate and record the native entry or the allocator diagnostics."]
+next_action = ["Test the mapped firmware-volume input candidate. Record native entry markers or the allocation diagnostics."]
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"

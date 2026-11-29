@@ -2,8 +2,9 @@
 
 ## 当前接力点（2026-11-29）
 
+- **H2 复测（2026-11-29 17:23，中国时间）。** Fastboot 下载与 Booting 均为 OKAY，退出 0。现场显示 FIT 29EF000 AT A8A04000、TRY 0 LAST 8000000000000013。最大对齐连续区为 41.93 MiB，少于所需的 50.25 MiB。尚未调用 AllocatePages。只读 ADB 已确认恢复原厂 Android。
 - **H2 真实 ARM64 XNU 首测（2026-11-29 16:59，中国时间）。** Fastboot 下载和 Booting 均返回 OKAY。现场显示 P 05、E 8000000000000009 和 NO WINDOW 10000000 HEAD 3240000。DarwinBoot 未取得 50.25 MiB 的连续装载区，未跳入 XNU。只读 ADB 确认恢复原厂 Android。 [证据](engineering-state.md#h2-真实-xnu-装载首测与复测候选2026-11-29)
-- **下一项。** 118 MiB DXE 堆候选已通过 L3/L4。复测观察青、橙入口标记。若仍失败，读取 FIT 与 TRY 两行，以区分无合适连续区和分配请求被拒绝。
+- **下一项。** 直接读取内存固件卷的候选已通过 L3/L4。真机需确认能分配连续区并进入真实 XNU。
 - **H2 第七版合成载荷交接通过（2026-11-29，L6 合成子项）。** 现场照片从上到下显示青、品红、紫、白，品红与紫之间有预期的黑色间隙。紫带确认 DarwinBoot 在 EL1 且 SCTLR.M=1 时进入合成 Mach-O。白带确认切换代码的 Stage-1 翻译为同址。青带确认切换后 SCTLR.M/C/I 均已清零。品红确认 boot_args 的版本、内核基址与入口偏移、内存范围和帧缓冲几何通过夹具检查。真实 XNU 交接待验收。[构建与实机证据](engineering-state.md#h2-第七版实机2026-11-29)
 - **H2 第七版已临时启动（2026-11-29 16:37，中国时间）。** 经授权执行 adb reboot bootloader，退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功、重试计数 6。fastboot boot 下载和 Booting 均返回 OKAY，耗时 0.139 秒，退出 0。主机在 16:38:31 至 16:39:20（中国时间）的观察窗口内未发现 ADB 或 Fastboot 传输，观察脚本退出 1。操作者随后提供屏幕照片。原厂 Android 恢复单独核验。
 - **H2 第七版已构建（2026-11-29，e66f5fb 加候选源码，L3/L4）。** 镜像 SHA-256 2415e07b35aa367ebd84a4b6c3b3ec9a9721aede0b0a871f2ae46b1e5c5eabda。DarwinBoot 保持当前 MMU 映射，直接跳到锁定的合成 Mach-O。紫带确认载荷入口，白带确认切换代码的入口页为同址映射，橙带报告翻译失败或非同址映射。切换后的青带确认 SCTLR 门槛，随后品红验证 boot_args。见本节实机验收。
