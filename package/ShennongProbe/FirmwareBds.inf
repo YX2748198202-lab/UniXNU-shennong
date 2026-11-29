@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+
+[Defines]
+  INF_VERSION = 0x00010005
+  BASE_NAME   = FirmwareBds
+  FILE_GUID   = 345F3C61-C8A8-4BD8-890E-4E2995122A49
+  MODULE_TYPE = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT = FirmwareBds
+
+[Sources]
+  FirmwareBds.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  HobLib
+
+[Guids]
+  gFdtHobGuid
+
+[Protocols]
+  gEfiBdsArchProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiCapsuleArchProtocolGuid
+  gEfiCpuArchProtocolGuid
+  gEfiFaultTolerantWriteProtocolGuid
+  gEfiMetronomeArchProtocolGuid
+  gEfiMonotonicCounterArchProtocolGuid
+  gEfiRealTimeClockArchProtocolGuid
+  gEfiResetArchProtocolGuid
+  gEfiRuntimeArchProtocolGuid
+  gEfiSecurityArchProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiTimerArchProtocolGuid
+  gEfiVariableArchProtocolGuid
+  gEfiVariableWriteArchProtocolGuid
+  gEfiWatchdogTimerArchProtocolGuid
+
+[Depex]
+  TRUE

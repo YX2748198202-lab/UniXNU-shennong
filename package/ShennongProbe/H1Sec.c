@@ -6,7 +6,12 @@ enum {
     FdtLimit = 2 * 1024 * 1024,
     DisplayPixels = 1440,
     BandRows = 16,
-    MarkerPixels = DisplayPixels * BandRows * 6,
+#ifdef FIRMWARE_BDS
+    FirmwareBandCount = 8,
+#else
+    FirmwareBandCount = 6,
+#endif
+    MarkerPixels = DisplayPixels * BandRows * FirmwareBandCount,
     DisplayReservation = 0x02b00000u
 };
 
@@ -214,12 +219,12 @@ H1Draw(const unsigned char *fdt, const unsigned char *image
 int
 H1FirmwareMarker(const unsigned char *fdt, const unsigned char *image, unsigned phase)
 {
-    if (phase < 1 || phase > 3 || !FindSplash(fdt, image)) {
+    if (phase < 1 || phase > FirmwareBandCount / 2 || !FindSplash(fdt, image)) {
         return 0;
     }
 
     volatile uint32_t *pixel = (volatile uint32_t *)(uintptr_t)DisplayBase;
-    for (unsigned band = 0; band < 6; ++band) {
+    for (unsigned band = 0; band < FirmwareBandCount; ++band) {
         const uint32_t color = band % 2 == 0 && band / 2 < phase ? 0xffffffffu : 0xff202020u;
         for (unsigned i = 0; i < DisplayPixels * BandRows; ++i) {
             *pixel++ = color;

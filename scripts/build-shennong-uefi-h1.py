@@ -83,7 +83,71 @@ def prepare_overlay(work, source, edk, unixnu):
         shutil.copyfile(edk / "BaseTools/Conf" / f"{name}.template", conf / f"{name}.txt")
 
 
-def configure(work, original_checkpoint=False):
+PCD_DRIVER = "MdeModulePkg/Universal/PCD/Dxe/Pcd.inf"
+BDS_DRIVERS = (
+    PCD_DRIVER,
+    "ArmPkg/Drivers/CpuDxe/CpuDxe.inf",
+    "ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf",
+    "ArmPkg/Drivers/TimerDxe/TimerDxe.inf",
+    "MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf",
+    "MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf",
+    "MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf",
+    "MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf",
+    "MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf",
+    "EmbeddedPkg/EmbeddedMonotonicCounter/EmbeddedMonotonicCounter.inf",
+    "MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf",
+    "EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf",
+    "EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf",
+)
+BDS_MODULE = "ShennongProbe/FirmwareBds.inf"
+
+
+def bds_geometry(dtb):
+    def cells(node, property_name):
+        output = subprocess.check_output(
+            ["fdtget", "-t", "x", str(dtb), node, property_name], text=True
+        )
+        return tuple(int(number, 16) for number in output.split())
+
+    gic = "/soc/interrupt-controller@17100000"
+    if (cells("/soc", "ranges") != (0, 0, 0, 0xffffffff)
+            or cells(gic, "#redistributor-regions") != (1,)
+            or cells("/soc/timer", "interrupts") !=
+            (1, 13, 0xff08, 1, 14, 0xff08, 1, 11, 0xff08, 1, 12, 0xff08)):
+        raise ValueError("unsupported board GIC or timer bindings")
+    distributor, distributor_size, redistributor, redistributor_size = cells(gic, "reg")
+    _, stride = cells(gic, "redistributor-stride")
+    if (distributor != 0x17100000 or redistributor != 0x17180000
+            or distributor_size != 0x10000 or stride < 0x20000
+            or stride % 0x10000 or redistributor_size < stride
+            or redistributor_size % stride):
+        raise ValueError("GIC geometry does not match the pinned board profile")
+    return distributor, distributor_size, redistributor, redistributor_size, stride
+
+
+def configure_board_gic(work, edk, geometry):
+    _, _, _, region_size, stride = geometry
+    archive_tree(edk, work, "ArmPkg")
+    source = work / "ArmPkg/Drivers/ArmGicDxe/GicV3/ArmGicV3Dxe.c"
+    source.write_text(source.read_text())  # Normalize the pinned CRLF source in the overlay.
+    replace(source, "  do {\n    Status = gCpuArch->SetMemoryAttributes (",
+            f"  while (GicCpuRedistributorBase - GicRedistributorBase < {region_size:#x}) {{\n"
+            "    Status = gCpuArch->SetMemoryAttributes (")
+    text = source.read_text()
+    start = text.index("    // Move to the next GIC Redistributor frame.")
+    stop = text.index("  // The Redistributor has not been found", start)
+    source.write_text(text[:start] +
+                      "    if ((TypeRegister & ARM_GICR_TYPER_LAST) != 0) {\n"
+                      "      break;\n"
+                      "    }\n"
+                      f"    GicCpuRedistributorBase += {stride:#x};\n"
+                      "  }\n\n" + text[stop:])
+    replace(source, "  RegValue = ArmGicV3GetControlSystemRegisterEnable ();",
+            "  if (mGicRedistributorBase == 0) {\n    return EFI_NOT_FOUND;\n  }\n\n"
+            "  RegValue = ArmGicV3GetControlSystemRegisterEnable ();")
+
+
+def configure(work, original_checkpoint=False, geometry=None, uefi_app=False):
     board = work / "Platforms/Xiaomi/shennongPkg"
     dsc = board / "shennong-diagnostic.dsc"
     fdf = board / "shennong-diagnostic.fdf"
@@ -98,19 +162,58 @@ def configure(work, original_checkpoint=False):
             " {\n    <LibraryClasses>\n"
             "      PcdLib|MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf\n  }"
         )
+    dsc_components = [core, checkpoint_component]
+    fv_components = [core, checkpoint]
+    if uefi_app:
+        checkpoint_app = PROBE / "FirmwareCheckpoint.inf"
+        board_checkpoint = work / "ShennongProbe/FirmwareCheckpoint.inf"
+        board_checkpoint.parent.mkdir()
+        board_source = board_checkpoint.with_suffix(".c")
+        shutil.copyfile(checkpoint_app.with_suffix(".c"), board_source)
+        shutil.copyfile(PROBE / "H1Sec.c", board_source.with_name("H1Sec.c"))
+        for filename in ("FirmwareApp.c", "FirmwareApp.inf"):
+            shutil.copyfile(PROBE / filename, board_source.with_name(filename))
+        board_checkpoint.write_text(checkpoint_app.read_text()
+            .replace("  HobLib\n", "  HobLib\n  UefiBootServicesTableLib\n")
+            .replace("[Depex]\n  TRUE", "[Protocols]\n  gEfiFirmwareVolume2ProtocolGuid\n"
+                     "  gEfiLoadedImageProtocolGuid\n  gEfiGraphicsOutputProtocolGuid\n\n"
+                     "[Depex]\n  gEfiGraphicsOutputProtocolGuid"))
+        gop = "SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf"
+        app = "ShennongProbe/FirmwareApp.inf"
+        null_pcd = checkpoint_component[len(checkpoint):]
+        dsc_components += [gop + null_pcd, app + null_pcd]
+        fv_components += [gop, app]
+    if geometry:
+        # Schedule the third band before GIC and timer initialization.
+        fv_components += [*BDS_DRIVERS, BDS_MODULE]
+        bds_component = BDS_MODULE + (
+            " {\n    <LibraryClasses>\n"
+            "      PcdLib|MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf\n  }"
+        )
+        dsc_components += [*BDS_DRIVERS, bds_component]
+        base = work / "Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc"
+        replace(base, "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|TRUE",
+                "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|FALSE")
     text = dsc.read_text().split("[Components]", 1)[0]
     if "PcdCPUCoresStackBase|0xA760D000" not in text:
         raise ValueError("unexpected shennong DSC stack binding")
     dsc.write_text(text.replace("PcdCPUCoresStackBase|0xA760D000",
                                 f"PcdCPUCoresStackBase|{STACK_BASE:#x}") +
                    "[BuildOptions]\n" +
-                   f"  *_CLANGPDB_AARCH64_CC_FLAGS = -DFIRMWARE_IMAGE_BASE={IMAGE_BASE:#x}ULL\n\n" +
-                   f"[Components]\n  {core}\n  {checkpoint_component}\n")
+                   f"  *_CLANGPDB_AARCH64_CC_FLAGS = -DFIRMWARE_IMAGE_BASE={IMAGE_BASE:#x}ULL" +
+                   (" -DFIRMWARE_BDS" if geometry else " -DFIRMWARE_UEFI_APP" if uefi_app else "") + "\n\n" +
+                   "[Components]\n" + "".join(f"  {entry}\n" for entry in dsc_components))
 
     text = fdf.read_text()
     start = text.index("  APRIORI DXE {")
     end = text.index("[FV.FVMAIN_COMPACT]", start)
-    fdf.write_text(text[:start] + f"  INF {core}\n  INF {checkpoint}\n\n" + text[end:])
+    apriori = ""
+    if geometry:
+        # PcdDxe inherits a dependency on the PCD protocol it installs.
+        # Dispatch it immediately after the checkpoint to break that cycle.
+        apriori = f"  APRIORI DXE {{\n    INF {checkpoint}\n    INF {PCD_DRIVER}\n  }}\n\n"
+    fdf.write_text(text[:start] + apriori + "".join(f"  INF {entry}\n" for entry in fv_components)
+                   + "\n" + text[end:])
 
     map_path = board / "Library/MemoryMapLib/MemoryMapLib.c"
     rows = (
@@ -123,6 +226,13 @@ def configure(work, original_checkpoint=False):
         # Verified existing splash reservation. The marker checks the live FDT.
         ("Display_Reserved", 0xfc400000, 0x02b00000, "AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN"),
     )
+    if geometry:
+        distributor, distributor_size, redistributor, redistributor_size, _ = geometry
+        attributes = "AddDev, MMAP_IO, UNCACHEABLE, MmIO, NS_DEVICE"
+        rows += (
+            ("GICD", distributor, distributor_size, attributes),
+            ("GICR", redistributor, redistributor_size, attributes),
+        )
     text = '#include <Library/MemoryMapLib.h>\n\n'
     text += 'STATIC EFI_MEMORY_REGION_DESCRIPTOR gMemoryDescriptor[] = {\n'
     text += ''.join(f'  {{"{name}", {base:#x}, {size:#x}, {attributes}}},\n'
@@ -189,18 +299,26 @@ def main():
     parser.add_argument("--dtb", required=True, type=Path)
     parser.add_argument("--reference-v0", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--original-checkpoint", action="store_true",
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--uefi-app", action="store_true",
+                         help="boot an embedded UEFI application on the existing framebuffer")
+    profile.add_argument("--board-bds", action="store_true",
+                        help="build an isolated board BDS checkpoint with RAM-only variables")
+    profile.add_argument("--original-checkpoint", action="store_true",
                         help="reproduce the first board test with its PCD dependency")
     args = parser.parse_args()
 
     if args.firmware_source and args.unixnu_source is None:
         parser.error("--firmware-source requires --unixnu-source")
+    if (args.board_bds or args.uefi_app) and not args.firmware_source:
+        parser.error("the selected profile requires --firmware-source")
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:
         raise ValueError("wrong stock slot-B merged FDT")
     if IMAGE_BASE + IMAGE_SIZE > FDT_WINDOW_BASE or FDT_WINDOW_END - FDT_WINDOW_BASE < 0x200000:
         raise ValueError("firmware Image intersects the FDT window")
+    geometry = bds_geometry(args.dtb) if args.board_bds else None
     out = args.out.resolve()
     out.mkdir(mode=0o700)
     shim = build_shim(out)
@@ -218,6 +336,11 @@ def main():
         tools = edk / "BaseTools"
         packages = [work / path for path in ("Platforms/Xiaomi", "Silicon/Qualcomm",
                     "Silicon/Silicium", "Common/Mu", "Common/Mu_OEM_Sample")]
+        if geometry:
+            configure_board_gic(work, edk, geometry)
+            packages.append(work)
+        if args.uefi_app:
+            packages.append(work)
         packages += [edk, unixnu / "package", ROOT / "package"]
         env = dict(os.environ, WORKSPACE=str(work), EDK_TOOLS_PATH=str(tools),
                    CONF_PATH=str(work / "Conf"), PYTHON_COMMAND="python3",
@@ -232,17 +355,22 @@ def main():
                    "-D", f"FD_SIZE={FD_SIZE:#x}", "-D", f"FD_BLOCKS={FD_SIZE // 4096:#x}",
                    "-y", "board-build-report.txt", "-Y", "LIBRARY", "-Y", "PCD",
                    "-Y", "FLASH", "-Y", "DEPEX"]
-    configure(work, args.original_checkpoint)
+    configure(work, args.original_checkpoint, geometry, args.uefi_app)
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
     build_dir = work / "Build/shennongPkg/RELEASE_CLANGPDB"
-    if not args.original_checkpoint:
+    if not (args.original_checkpoint or args.uefi_app):
         checkpoint_depex = (build_dir / "AARCH64/ShennongProbe/FirmwareCheckpoint/"
                              "OUTPUT/FirmwareCheckpoint.depex").read_bytes()
         # PI dependency opcodes TRUE (0x06), END (0x08).
         if checkpoint_depex != bytes((0x06, 0x08)):
             raise ValueError(f"DXE marker unexpectedly depends on a protocol: {checkpoint_depex.hex()}")
+    if geometry:
+        bds_depex = (build_dir / "AARCH64/ShennongProbe/FirmwareBds/"
+                     "OUTPUT/FirmwareBds.depex").read_bytes()
+        if bds_depex != bytes((0x06, 0x08)):
+            raise ValueError(f"unexpected board BDS dependency: {bds_depex.hex()}")
     fd_path = build_dir / "FV/SILICIUM_UEFI.fd"
     fd = fd_path.read_bytes()
     if len(fd) != FD_SIZE or fd[40:44] != b"_FVH":
@@ -250,7 +378,8 @@ def main():
     image = (shim.ljust(FD_OFFSET, b"\0") + fd).ljust(IMAGE_SIZE, b"\0")
     result = packing["pack"](image, dtb, args.reference_v0.read_bytes())
     (out / "Image").write_bytes(image)
-    path = out / "shennong-unixnu-uefi-h1.img"
+    suffix = "bds" if geometry else "app" if args.uefi_app else "h1"
+    path = out / f"shennong-unixnu-uefi-{suffix}.img"
     path.write_bytes(result)
     print(f"Firmware volume at {FD_BASE:#x}, Image length {len(image)}, v0 length {len(result)}")
     print(f"{path}: SHA-256 {hashlib.sha256(result).hexdigest()}")

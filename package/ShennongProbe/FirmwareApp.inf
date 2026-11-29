@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+
+[Defines]
+  INF_VERSION = 0x00010005
+  BASE_NAME = FirmwareApp
+  FILE_GUID = B064810B-A091-4454-AED1-D3DFF35FAE94
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 1.0
+  ENTRY_POINT = FirmwareApp
+
+[Sources]
+  FirmwareApp.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  HobLib
+
+[Guids]
+  gFdtHobGuid
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid

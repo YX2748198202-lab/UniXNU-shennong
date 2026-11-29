@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. The board UEFI candidate dispatched its DXE checkpoint on hardware and returned to stock Android. H1 passed. Board BDS and H2 DarwinBoot handoff are next. Native iPhone iOS 27 userland remains the goal."
+summary = "Xiaomi 14 Pro 23116PN5BC. Hardware verified SEC, DXE, a standalone EFI application with GOP output, and the board BDS checkpoint. DarwinBoot to XNU is next. Native iPhone iOS 27 userland remains the goal."
 
 [[area]]
 id = "configuration"
@@ -126,8 +126,8 @@ configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place AR
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END."]
 completion = ["Show three bands on hardware for H1 DXE dispatch and confirm return to stock Android. Track BDS and DarwinBoot handoff separately."]
-limits = ["L5 H1 covers SEC through checkpoint DXE dispatch. Board BDS and DarwinBoot handoff remain open."]
-next_action = ["Let the DXE checkpoint return and check a separate board BDS entry marker before adding DarwinBoot."]
+limits = ["L5 covers SEC, DXE, a separate same-volume EFI app with GOP and the diagnostic board BDS checkpoint. H2 DarwinBoot handoff remains open."]
+next_action = ["Use the verified BDS path to load an embedded DarwinBoot payload from RAM-backed firmware and measure the XNU handoff on the board."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/build-and-test.md"
@@ -218,6 +218,13 @@ reference = "docs/h1-fastboot.md"
 revision = "0a404cfae80108af69556f98bb934b05c88499d1"
 command = "adb reboot bootloader, fastboot boot shennong-unixnu-uefi-h1.img, adb shell getprop sys.boot_completed"
 result = "2026-11-29, H1/L5. SHA-256 5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858. Fastboot exited 0. Three bands confirmed DXE checkpoint dispatch. Stock Android boot_completed=1 on slot B."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/h1-fastboot.md"
+revision = "179df495e67cf748508008d2850e8cc57de5d8cb"
+command = "Build --uefi-app and --board-bds from pinned inputs. Run authorized fastboot boot and read-only adb getprop after return to Android."
+result = "2026-11-29. The EFI app rendered UNIXNU UEFI and EFI APP RUNNING via GOP. The first BDS test showed three bands. Adding PcdDxe to APRIORI produced four bands, proving BDS entry and its 13 architecture protocol and storage isolation checks. Both successful tests returned to the stock Android slot B. DarwinBoot was not part of either candidate."
 
 [[area]]
 id = "cpu"

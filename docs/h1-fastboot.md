@@ -103,3 +103,18 @@ python3 scripts/build-shennong-uefi-h1.py \
 | `python3 scripts/audit-shim-layout.py --firmware-config <pinned-config> --shim <standalone-shim>` | 退出 2，指出入口、FDT 基址和大小为 `UNKNOWN`。有实测输入后可检查顺向复制、执行中的 shim、FDT、清栈范围及 DXE 分配区间。 |
 
 12 项单测覆盖重叠、相邻、原地执行、格式错误和缺失输入。退出 0 仅表示提供的区间通过对应检查。对于更大的 SEC/DXE 负载，须独立验证 ABL 是否保持相同放置规则，并以该负载的实际 FDT 范围做预检。Recovery 的静态重叠数据需与真实交接时的内存归属分开使用。
+
+## EFI 应用与板级 BDS 真机验收（2026-11-29）
+
+设备基线为 `179df495e67cf748508008d2850e8cc57de5d8cb` 加本节对应的候选源码。沿用上文的固定构建入口和槽 B FDT，分别加 `--uefi-app` 或 `--board-bds`。两种候选使用独立固件卷配置。
+
+| 候选 | SHA-256 | 真机结果 |
+| --- | --- | --- |
+| EFI 应用，1,335,296 字节 | `7f608521e6ab593678ce231edf0ba9711168726b1e34181537242b3da2fb9c62` | 下载与启动均为 `OKAY`，退出 0。照片显示 `UNIXNU UEFI` 和 `EFI APP RUNNING`。 |
+| 板级 BDS 首版，1,363,968 字节 | `414917077473c0dcc80e5f8dcfbbc9c03acdc6e362d94a3b0791708f21ab2f86` | 下载与启动均为 `OKAY`，退出 0。照片只有三条白带。 |
+| 板级 BDS 修正版，1,363,968 字节 | `41d2acd5a31a58ace7d6ba38c039f9b838df85eb50ab327b00bc7f9441fd2f9e` | 下载与启动均为 `OKAY`，退出 0。照片显示四条白带，BDS 验收通过。 |
+
+- EFI 应用候选由 DXE 检查点从同卷读取独立 AArch64 PE32，经 `LoadImage` 和 `StartImage` 启动。两行字符均由应用通过 GOP `Blt` 输出。主机帧缓冲回读核对两行像素和边界，现场照片确认了设备端执行。
+- 板级 GICD、GICR 和 redistributor 步长来自匹配原厂 FDT 的 `/soc/interrupt-controller@17100000`，Timer PPI 来自 `/soc/timer`。首版最终构建报告显示 PcdDxe 的 DEPEX 要求它自身提供的 `gEfiPcdProtocolGuid`。修正版把 PcdDxe 放到 DXE APRIORI 列表，紧随检查点驱动。独立读回确认列表顺序，两个板级构建的内部卷中 17 个模块载荷逐字节相同。
+- 第四条白带由 `BoardBdsEntry` 在 13 个必需架构协议齐全且 Block I/O、Simple File System 和 Fault Tolerant Write 协议均未出现时绘制。构建报告确认 RAM 模拟变量、零持久变量基址和禁止 Capsule 跨复位。下一里程碑为 DarwinBoot → XNU 真机交接。
+- 每轮使用 `adb reboot bootloader` 和 `fastboot boot`，两次成功候选均用只读 ADB 查验恢复到 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。原始镜像、照片、构建报告与日志保存在仓库外的 `uefi-board-app.lCTT0R5C`、`uefi-board-bds.nZiyUtN7` 和 `uefi-board-bds-pcd.lud57gko`。
