@@ -2,8 +2,11 @@
 
 ## 当前接力点（2026-11-29）
 
+- **H2 第七版合成载荷交接通过（2026-11-29，L6 合成子项）。** 现场照片从上到下显示青、品红、紫、白，品红与紫之间有预期的黑色间隙。紫带确认 DarwinBoot 在 EL1 且 SCTLR.M=1 时进入合成 Mach-O。白带确认切换代码的 Stage-1 翻译为同址。青带确认切换后 SCTLR.M/C/I 均已清零。品红确认 boot_args 的版本、内核基址与入口偏移、内存范围和帧缓冲几何通过夹具检查。真实 XNU 交接待验收。[构建与实机证据](#h2-第七版实机2026-11-29)
+- **下一项。** 核算已构建真实 ARM64 XNU 的装载空间、首条可见标记及 handoff ADT。保留已验证的合成夹具作为对照，实机以真实 XNU 入口为下一验收点。
+- **H2 第七版已临时启动（2026-11-29 16:37，中国时间）。** 经授权执行 adb reboot bootloader，退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功、重试计数 6。fastboot boot 下载和 Booting 均返回 OKAY，耗时 0.139 秒，退出 0。主机在 16:38:31 至 16:39:20（中国时间）的观察窗口内未发现 ADB 或 Fastboot 传输，观察脚本退出 1。操作者随后提供屏幕照片。原厂 Android 恢复单独核验。
+- **H2 第七版已构建（2026-11-29，e66f5fb 加候选源码，L3/L4）。** 镜像 SHA-256 2415e07b35aa367ebd84a4b6c3b3ec9a9721aede0b0a871f2ae46b1e5c5eabda。DarwinBoot 保持当前 MMU 映射，直接跳到锁定的合成 Mach-O。紫带确认载荷入口，白带确认切换代码的入口页为同址映射，橙带报告翻译失败或非同址映射。切换后的青带确认 SCTLR 门槛，随后品红验证 boot_args。见本节实机验收。
 - **H2 第六版实机（2026-11-29，25dfc4a 加候选源码）。** Fastboot 下载及 Booting 均为 OKAY（退出 0）。现场只见绿带和黄带。恢复原 SCTLR 后的白带或红带均未观察到。最后确认的位置为 SCTLR 写入前。只读 ADB 随后确认恢复原厂 Android 16、槽 B、boot_completed=1。H2/L6 待验收。
-- **下一项。** 结束 SCTLR 关闭再恢复试探。把切换移到锁定的合成 Mach-O 入口，先用当前映射确认分支到达，再核对入口页翻译和切换后的 boot_args。
 - **H2 第六版已构建（L3/L4，2026-11-29，25dfc4a 加工作树）。** SHA-256 50f7ede4dbbf363840ccde6c838eea24729905899926935be65ff2ed943c9d86。仅 DarwinBoot 改变。使用只访问寄存器的 SCTLR 关闭、读回和恢复序列，恢复后再画白带，读回不符画红带。白带确认这段关 MMU 的代码执行过。仍只看到黄带时，故障指令及异常级别仍是 UNKNOWN。实机结果见本节。
 - **H2 第五版真机（2026-11-29，6fa1c34 加候选源码）。** 用户再次看到绿带和黄带。橙带和蓝带未观察到，仍无法区分 MMU 关闭后的执行与显示故障。只读 ADB 核实恢复原厂 Android、槽 B、boot_completed=1。H2/L6 待验收。[实机命令与结果](#h2-第五版实机2026-11-29)
 - **H2 第五版主机验收（L3/L4，2026-11-29，6fa1c34 加候选源码）。** Android v0 镜像为 1,413,120 字节，SHA-256 9ee7706d516a48596b02eb8a58660a62b9ca4258c387e7842958ce6600d8c6db。解压后 ARM64 Image 仍为 45,416,448 字节，BootShim 与 FDT 逐字节不变。最终镜像解出两层固件卷，内层 23 个条目仅 DarwinBoot 不同。橙带在 SCTLR_EL1 写入及 ISB 后、TLBI VMALLE1 前。蓝带在 TLBI 和屏障后。到达橙带可确认切换后继续执行，未观察到橙带时还需区分执行中断与显示写入失败。候选已真机临时启动。
@@ -56,6 +59,17 @@
 - 08:23 UTC，经授权执行 adb reboot bootloader，退出 0。Fastboot 核验 shennong、Bootloader 模式、已解锁、活动槽 B 可启动且标记成功、重试计数 6。候选 SHA-256 为 50f7ede4dbbf363840ccde6c838eea24729905899926935be65ff2ed943c9d86。fastboot boot 下载及 Booting 均返回 OKAY，耗时 0.138 秒，退出 0。
 - 现场只看到绿带和黄带。白、红、蓝和载荷标记均未确认。第六版恢复 SCTLR 前无显式数据访问。连续两轮无新可见检查点，结束这条试探。原始日志位于仓库外 sctlr-roundtrip-hqc2bvhg/hardware-roundtrip-20261129T082334538538Z.log。
 - 恢复期间主机一度未枚举 ADB 和 Fastboot。随后 ADB 只读确认 shennong / 23116PN5BC、原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 _b、sys.boot_completed=1。H2/L6 和确切复位原因仍待核验。
+
+### H2 第七版候选（2026-11-29）
+
+- 基线 e66f5fb03e1e203da3422b178b6b8fb82357cad5。对固定 DarwinBoot 5243c68e 依次应用 shennong-h2-transition.patch 与 shennong-h2-mmu-entry.patch。用 scripts/build-shennong-h2-fixture.py --mmu-entry-control 构建合成载荷，再用 scripts/build-shennong-uefi-h1.py --h2-mmu-entry-control 封装。此选项要求匹配 DarwinBoot、合成 Mach-O 与 ADT 三个摘要。普通夹具的重建与第三版逐字节相同，作为此选项输入时被拒绝。
+- 候选为 1,413,120 字节，SHA-256 2415e07b35aa367ebd84a4b6c3b3ec9a9721aede0b0a871f2ae46b1e5c5eabda。Android v0 头标识、gzip、嵌套 FV 及三项载荷回读通过。BootShim、外附 FDT、45,416,448 字节解压 Image 长度与第四版相同。内层 23 个条目中只有 DarwinBoot 与合成 Mach-O 变化。第 300 行紫带确认在 MMU 开启时执行合成载荷。第 350 行白带表示 AT S1E1R 成功且切换代码同址，橙带表示翻译失败或非同址。青带表示关闭后的 SCTLR 检查通过，品红表示附加 boot_args 检查通过。真实 XNU 入口仍待验证。反汇编与回读在仓库外 mmu-entry-cmj9cibh 的 darwin-enter.dis、fixture.dis、readback.txt。
+
+### H2 第七版实机（2026-11-29）
+
+- **H2 第七版已临时启动（2026-11-29 16:37，中国时间）。** 经授权执行 adb reboot bootloader，退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功、重试计数 6。fastboot boot 下载和 Booting 均返回 OKAY，耗时 0.139 秒，退出 0。主机在 16:38:31 至 16:39:20（中国时间）的观察窗口内未发现 ADB 或 Fastboot 传输，观察脚本退出 1。操作者随后提供照片。原厂 Android 恢复单独核验。
+- 原始日志保存在仓库外 mmu-entry-cmj9cibh/hardware-mmu-entry-20261129T083715190365Z.log。
+- 照片由操作者在真机测试后提供，原件留在仓库外。现场照片从上到下显示青、品红、紫、白，品红与紫之间有预期的黑色间隙。紫带确认 DarwinBoot 在 EL1 且 SCTLR.M=1 时进入合成 Mach-O。白带确认切换代码的 Stage-1 翻译为同址。青带确认切换后 SCTLR.M/C/I 均已清零。品红确认 boot_args 的版本、内核基址与入口偏移、内存范围和帧缓冲几何通过夹具检查。后写入的青带和品红带覆盖绿带与黄带。下一验收点为真实 XNU 入口及其启动参数解析。
 
 ## 已归档的供体和验证记录
 

@@ -110,6 +110,10 @@ DARWINBOOT_TRANSITION_SHA256 = "4bcd6038eea489a17e268f2043814360d6ad4df4fdf43d86
 DARWINBOOT_SCTLR_CHECKPOINT_SHA256 = "fc69de74527f46c1c5e0cac83b8acb545ef6aa2e5552f366ff3312516b621cac"
 # Same pin, with the transition patch and patches/uefi/shennong-h2-sctlr-roundtrip.patch applied.
 DARWINBOOT_SCTLR_ROUNDTRIP_SHA256 = "246808511c88dc407c88fe6a0560401d793a4cf30ff1a45ad59e1f19f05c39da"
+# The MMU-on loader path accepts only the diagnostic Mach-O/ADT pair.
+DARWINBOOT_MMU_ENTRY_SHA256 = "b0b90f60dbe0cc2d3fdab486cee21bdae7cabb30e2662b0dd2dbf7c6d3e0455d"
+H2_MMU_ENTRY_FIXTURE_SHA256 = ("cfced36fdf5bbeec6e411c3cf2c441f575805eb1e1993ffc41660cc5a416307c",
+                              "f1bc47056dea5ffa6f5d1df5c276ab1c0addbd12c2a09390df40d9cd7fbe9a33")
 
 
 def prepare_h2_volume(work, inputs, expected):
@@ -363,6 +367,8 @@ def main():
                             help="require the pinned DarwinBoot build with a pre-TLBI stripe")
     h2_profile.add_argument("--h2-sctlr-roundtrip", action="store_true",
                             help="require the pinned DarwinBoot build with a register-only SCTLR check")
+    h2_profile.add_argument("--h2-mmu-entry-control", action="store_true",
+                            help="require the diagnostic-only DarwinBoot and Mach-O/ADT pair")
     args = parser.parse_args()
 
     if args.firmware_source and args.unixnu_source is None:
@@ -371,7 +377,8 @@ def main():
         parser.error("the selected profile requires --firmware-source")
     if args.h2_inputs and not args.board_bds:
         parser.error("--h2-inputs requires --board-bds")
-    if (args.h2_transition_trace or args.h2_sctlr_checkpoint or args.h2_sctlr_roundtrip) and not args.h2_inputs:
+    if (args.h2_transition_trace or args.h2_sctlr_checkpoint or args.h2_sctlr_roundtrip
+            or args.h2_mmu_entry_control) and not args.h2_inputs:
         parser.error("DarwinBoot trace profiles require --h2-inputs")
     darwinboot_sha256 = DARWINBOOT_SHA256
     if args.h2_transition_trace:
@@ -380,6 +387,11 @@ def main():
         darwinboot_sha256 = DARWINBOOT_SCTLR_CHECKPOINT_SHA256
     elif args.h2_sctlr_roundtrip:
         darwinboot_sha256 = DARWINBOOT_SCTLR_ROUNDTRIP_SHA256
+    elif args.h2_mmu_entry_control:
+        fixture_digests = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in args.h2_inputs[1:])
+        if fixture_digests != H2_MMU_ENTRY_FIXTURE_SHA256:
+            parser.error("--h2-mmu-entry-control requires the pinned synthetic Mach-O and ADT")
+        darwinboot_sha256 = DARWINBOOT_MMU_ENTRY_SHA256
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     if hashlib.sha256(dtb).hexdigest() != packing["STOCK_DTB_SHA256"]:

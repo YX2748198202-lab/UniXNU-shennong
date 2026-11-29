@@ -21,11 +21,15 @@ def adt_node(name, properties=(), children=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--mmu-entry-control", action="store_true",
+                        help="observe handoff before disabling translation from the fixture")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(mode=0o700)
     source = Path(__file__).resolve().parents[1] / "package/ShennongProbe/H2Handoff.S"
-    subprocess.run(["clang", "--target=aarch64-none-elf", "-c", source, "-o", "entry.o"], cwd=output, check=True)
+    defines = ["-DH2_MMU_ENTRY_CONTROL"] if args.mmu_entry_control else []
+    subprocess.run(["clang", "--target=aarch64-none-elf", *defines, "-c", source, "-o", "entry.o"],
+                   cwd=output, check=True)
     subprocess.run(["ld.lld", f"-Ttext={MACH_BASE + ENTRY_OFFSET:#x}", "-e", "_start",
                     "entry.o", "-o", "entry.elf"], cwd=output, check=True)
     subprocess.run(["llvm-objcopy", "-O", "binary", "entry.elf", "entry.bin"], cwd=output, check=True)

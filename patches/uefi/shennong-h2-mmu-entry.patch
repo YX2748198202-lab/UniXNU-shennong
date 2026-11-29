@@ -1,0 +1,14 @@
+--- a/DarwinBootPkg/Driver/Entry.S
++++ b/DarwinBootPkg/Driver/Entry.S
+@@ -89,6 +89,11 @@
+   isb
+   // Rows 50–99: yellow after cache maintenance, before the SCTLR write.
+   ShennongHandoffStripe 1125, 0xff00, 0xffff
++  // Keep the current translation for the board's pinned entry-control
++  // fixture. The packer accepts only that fixture with this loader.
++  cbz x12, .Lnative_handoff
++  br x1
++.Lnative_handoff:
+   mrs x4, sctlr_el1
+   bic x4, x4, #1
+   bic x4, x4, #4
