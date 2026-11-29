@@ -7,7 +7,7 @@
 | L2 单组件构建 | 通用 ARM64 EFI package 及独立 `ShennongProbe.efi` 构建为 0。仅构建/静态证据。 |
 | L3 XNU、Package、Firmware | 板级诊断 FD 已构建。完整 XNU/Package 构建的交叉工具链待验证。 |
 | L4 Payload / 启动镜像 | 诊断 BootShim + FD 和 Android v0 容器通过离线结构核验。完整 XNU Payload 和板级 ADT 待验证。 |
-| L5 实机 UEFI | SEC 探针及板级候选的固件卷解压已实测。DXE 标记修复通过主机对照，真机 DXE/BDS 待验。见 [H1 证据](h1-fastboot.md)。 |
+| L5 实机 UEFI | H1 通过。板级固件从 SEC 执行到 DXE 标记驱动，三条白带已真机确认，原厂 Android 恢复通过。板级 BDS 待验。见 [H1 证据](h1-fastboot.md)。 |
 | L6 DarwinBoot → XNU | 未测试。 |
 | L7 实机内核初始化 | 未测试。 |
 | L8 UFS / 根卷 | 未测试。 |

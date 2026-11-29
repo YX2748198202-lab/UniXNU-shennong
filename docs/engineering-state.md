@@ -2,10 +2,10 @@
 
 ## 当前接力点（2026-11-29）
 
-- **P0 / H1，L5 子阶段。** 最小 SEC 标记和 E/I/D/N 测量均在真机通过。首个板级 UEFI 候选 Fastboot 退出 0，用户照片的两条白带确认 SEC 完成固件卷解压。只读 ADB 确认原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 B、boot_completed=1。L6–L10 待本路径验证。
+- **P0 / H1 已验收，L5 通过至 DXE 驱动分派。** 最小 SEC 标记和 E/I/D/N 测量均在真机通过。板级候选首版为两条白带，修正版为三条。只读 ADB 确认恢复原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 B、boot_completed=1。
 - **本轮构建与修复。** 首版 DXE 标记驱动的 DEPEX 依赖镜像未提供的 PCD 协议。修正版仅调整该驱动的 PcdLib。已从固定源码复现首版原始摘要，两个修正构建逐字节一致。合成 FDT 的 QEMU EL1 A/B 分别回读两条、三条白带，防护区完整。[候选摘要与复现](h1-fastboot.md)
-- **下一项。** 试机观察修正版第三条白带，回到 Android 后用 ADB 复核。第三条确认 DXE 驱动分派后进入板级 BDS 与 DarwinBoot，仍为两条时继续定位 SEC→DXE 与 DXE 初始化的首个缺失检查点。
-- **Git 同步。** 上一验收节点的默认分支 SHA 已核对为 02271e5edcb12504f142b7b6559566e8945ebe8d。SEC 测量证据提交 74d1dd1 已在该历史内。本节点的发布提交由当前文件对应的 Git 历史定位，发布结果以远端 main 引用为准。
+- **下一项。** 将 DXE 标记改为可返回，加入板级 BDS 入口标记和所需的 DXE 架构协议。板级 BDS 实测后继续 DarwinBoot → XNU（H2 / L6）。
+- **Git 同步。** 正式候选源码与首次 SEC 结果已同步默认分支 `0a404cfae80108af69556f98bb934b05c88499d1`，`git ls-remote --symref` 已核对。主机检查通过 27 项单测和 14 个 Porting Record 领域。H1 验收提交由本段对应的 Git 历史定位。
 - **记录入口。** [porting.toml](../porting.toml) 维护子系统范围和 Host/Device 证据。UniXNU [设备页](https://unixnu.com/zh/devices/shennong) 此轮查看时引用官方目录的历史快照 acea8aa。官网目录独立更新，该快照的旧镜像和供体不能作为当前候选的实测结果。
 
 ## 已归档的供体和验证记录

@@ -70,7 +70,7 @@
 首版构建报告及实际 FFS 中的 DEPEX 都要求 `gEfiPcdProtocolGuid`，但该镜像只装入 SEC、DXE Core 和标记驱动。固定 Mu Basecore 的 `DxePcdLib` 将此依赖传给标记驱动。标记驱动只读取 FDT 的 GUID HOB 并绘制，修正版为该模块单独绑定 `BasePcdLibNull`。打包前核对 DEPEX 必须为 TRUE、END。两个候选保持相同的板级 Image、FD、SEC 栈和 DXE 堆布局。
 
 - **L3/L4 主机验证。** 使用保留的实验 overlay 和从固定源码生成的 overlay 各构建一次，修正版镜像逐字节一致。SHA-256 为 **5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858**，1,331,200 字节。用 `--original-checkpoint` 重建首版，逐字节匹配已上机的 99c453a7… 镜像。生成的卷只包含原来的三个可执行模块，未引入存储或变量运行时驱动。
-- **QEMU 对照。** 基于同一 EL1 装载坐标和合成 FDT，首版及修正版分别输出两条、三条白带。两次都逐字节匹配 552,960 字节的预期像素，并且帧缓冲前后各 4 KiB 保持原值。脚本与输出保存在仓库外 `uefi-h1-dxe-checkpoint.7YERNSxS/`。修正版的三带照片及恢复仍待真机复验。
+- **QEMU 对照。** 基于同一 EL1 装载坐标和合成 FDT，首版及修正版分别输出两条、三条白带。两次都逐字节匹配 552,960 字节的预期像素，并且帧缓冲前后各 4 KiB 保持原值。脚本与输出保存在仓库外 `uefi-h1-dxe-checkpoint.7YERNSxS/`。对应的三带照片与恢复结果见下一节。
 - **复现。** 从已安装的固定 UniXNU、uefi-sheng 及其 Common 子模块和预建 Mu Basecore BaseTools 出发。下列命令只在新的输出目录写文件。DTB 必须匹配槽 B 合并树的固定 SHA-256。REFERENCE_V0 是此前通过检查的 Android v0 参考镜像，脚本只使用头部，并重算镜像 ID。DTB、镜像及原始照片保留在仓库外。
 
 ```bash
@@ -79,6 +79,19 @@ python3 scripts/build-shennong-uefi-h1.py \
   --edk "$MU_BASECORE" --dtb "$STOCK_SLOT_B_DTB" \
   --reference-v0 "$REFERENCE_V0" --out "$OUTPUT_DIR"
 ```
+
+## H1 真机验收（2026-11-29）
+
+发布源码为 `0a404cfae80108af69556f98bb934b05c88499d1`。DXE 修正版为 1,331,200 字节，SHA-256 为 `5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858`，Windows 与 WSL 两侧复算一致。
+
+| 证据 | 实测结果 |
+| --- | --- |
+| `adb reboot bootloader` | 退出 0。核对同一目标、`product=shennong`、`is-userspace=no`、`unlocked=yes`，槽 B 可启动且已标记成功。 |
+| `fastboot boot shennong-unixnu-uefi-h1.img` | 下载与启动均为 `OKAY`，分别耗时 0.034 秒和 0.083 秒，退出 0。启动后四次查询均未发现目标的 ADB 或 Fastboot 接口。 |
+| 用户拍摄的设备屏幕 | 三条白带。第三条由 `package/ShennongProbe/FirmwareCheckpoint.c` 的 DXE 驱动入口读取 FDT HOB 后绘制。**H1 通过，L5 真机证据覆盖 SEC → DXE 驱动分派。** 当前候选由该驱动在输出后进入 `WFE`，后续板级 BDS 和 H2 待验证。 |
+| 原厂 Android 恢复 | 同一机型与代号重新通过 ADB 核验，Android 16 `OS3.0.310.0.WNBCNXM`，槽 `_b`，`sys.boot_completed=1`，五项属性和代号查询均退出 0。 |
+
+两次测试均使用临时启动。原始照片、镜像和脱敏前运行材料均在仓库外，复验摘要与恢复记录保存在修正版的 `pinned-source/` 产物目录。
 
 ## SEC 到 DXE 的布局预检（2026-11-29）
 

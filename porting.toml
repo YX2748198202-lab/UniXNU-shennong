@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. The board UEFI candidate reached SEC firmware-volume decompression on hardware and returned to stock Android. The DXE marker fix is host-verified and awaits hardware retest. Native iPhone iOS 27 userland remains the goal."
+summary = "Xiaomi 14 Pro 23116PN5BC. The board UEFI candidate dispatched its DXE checkpoint on hardware and returned to stock Android. H1 passed. Board BDS and H2 DarwinBoot handoff are next. Native iPhone iOS 27 userland remains the goal."
 
 [[area]]
 id = "configuration"
@@ -126,8 +126,8 @@ configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place AR
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END."]
 completion = ["Show three bands on hardware for H1 DXE dispatch and confirm return to stock Android. Track BDS and DarwinBoot handoff separately."]
-limits = ["L5 confirmed through SEC volume decompression on the board candidate. Fixed DXE marker passed host A/B. Board DXE dispatch, BDS and DarwinBoot are open."]
-next_action = ["Temporarily boot the repaired candidate, capture band count and verify stock Android recovery. Use the last visible checkpoint to select the next fix."]
+limits = ["L5 H1 covers SEC through checkpoint DXE dispatch. Board BDS and DarwinBoot handoff remain open."]
+next_action = ["Let the DXE checkpoint return and check a separate board BDS entry marker before adding DarwinBoot."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/build-and-test.md"
@@ -210,7 +210,14 @@ kind = "host"
 reference = "docs/h1-fastboot.md"
 revision = "02271e5edcb12504f142b7b6559566e8945ebe8d"
 command = "python3 scripts/build-shennong-uefi-h1.py --firmware-source <pinned-source> ... ; QEMU EL1 A/B check"
-result = "2026-11-29, L3/L4. Two independent builds matched SHA-256 5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858. Original/fixed QEMU framebuffer checks passed at two/three bands with intact guards. Fixed hardware retest pending."
+result = "2026-11-29, L3/L4. Two independent builds matched SHA-256 5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858. Original/fixed QEMU framebuffer checks passed at two/three bands with intact guards. The subsequent hardware retest is recorded separately."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/h1-fastboot.md"
+revision = "0a404cfae80108af69556f98bb934b05c88499d1"
+command = "adb reboot bootloader, fastboot boot shennong-unixnu-uefi-h1.img, adb shell getprop sys.boot_completed"
+result = "2026-11-29, H1/L5. SHA-256 5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858. Fastboot exited 0. Three bands confirmed DXE checkpoint dispatch. Stock Android boot_completed=1 on slot B."
 
 [[area]]
 id = "cpu"
@@ -305,8 +312,8 @@ configuration = ["No board display component selected"]
 procedure = ["Identify board panel and firmware display interface from matched sources"]
 findings = ["UEFI ConOut in the diagnostic is not display bring-up evidence", "The board screenshot confirms the retained ABL splash can display the early firmware marker."]
 completion = ["Validate framebuffer and board display initialization on hardware"]
-limits = ["On-device splash output only. GOP, panel initialization, display driver and GPU remain unverified."]
-next_action = ["Observe DXE's third band in the repaired image before qualifying GOP."]
+limits = ["On-device splash output through DXE. GOP, panel initialization, display driver and GPU remain unverified."]
+next_action = ["Carry the retained splash checkpoint into board BDS. Qualify GOP separately."]
 
 [[area.evidence]]
 kind = "device"
@@ -314,6 +321,13 @@ reference = "docs/h1-fastboot.md"
 revision = "02271e5edcb12504f142b7b6559566e8945ebe8d"
 command = "fastboot boot shennong-unixnu-uefi-h1.img; inspect user photo"
 result = "2026-11-29. Two white stripes match the firmware SEC-success marker on the retained framebuffer."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/h1-fastboot.md"
+revision = "0a404cfae80108af69556f98bb934b05c88499d1"
+command = "Inspect the user photo from the repaired candidate"
+result = "2026-11-29. Three separate white bands confirm the retained framebuffer was usable at DXE driver entry."
 
 [[area]]
 id = "input"
@@ -399,7 +413,7 @@ procedure = ["Build generic EFI, inspect hashes; run XNU preflight separately"]
 findings = ["Six AArch64 EFI outputs; XNU archive input preflight passed but compilation stopped at missing toolchain", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs."]
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 for the standalone board firmware container. Payload assembly with DarwinBoot and iPhone kernel/userland remains unverified."]
-next_action = ["Keep the exact H1 digest for real retest and use separately qualified inputs for XNU payload assembly."]
+next_action = ["Retain the H1 image digest as the hardware baseline and use matched inputs for XNU payload assembly."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/bringup.md"
@@ -431,8 +445,8 @@ configuration = ["Checked argv-based WSL launcher; allowlisted read-only ADB/Fas
 procedure = ["Verify exit-code propagation, probe refusal cases, and EFI build/headers"]
 findings = ["Fixed CRLF, quoting and pipeline exit reporting without global policy changes; no current Bootloader Fastboot evidence", "Separate the transport response, visible firmware phase and stock boot recovery in device evidence."]
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
-limits = ["On-device verified for the SEC screen path only. No board DXE log, serial channel or PAC measurements qualified."]
-next_action = ["Record the repaired candidate's last visible marker and stock recovery."]
+limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
+next_action = ["Use a distinct screen checkpoint at architectural BDS entry."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/bringup.md"
@@ -461,6 +475,13 @@ revision = "74d1dd1fd1c812d92a56986d57862551ee0ada4a"
 command = "fastboot boot shennong-h1-measure.img; read E/I/D/N from screen; adb shell getprop sys.boot_completed"
 result = "2026-11-29. Independent SEC measurement showed EL1, Image 0xa8080000, FDT 0xb7dfe000, size 0x0012f964 and confirmed Android recovery."
 
+[[area.evidence]]
+kind = "device"
+reference = "docs/h1-fastboot.md"
+revision = "0a404cfae80108af69556f98bb934b05c88499d1"
+command = "Compare original and repaired hardware photos and recheck Android through ADB"
+result = "2026-11-29. Original candidate displayed two bands and the repaired candidate displayed three. The target returned to Android 16 OS3.0.310.0.WNBCNXM on slot B."
+
 [[area]]
 id = "ios27-iphone-userland"
 status = "host-verified"
@@ -472,7 +493,7 @@ procedure = ["Resolve the named profile in isolated UniXNU, build the source ker
 findings = ["Source XNU host build and standalone QEMU checkpoints are recorded. Strict prelink rejected unresolved references."]
 completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
 limits = ["Status applies to host profile and source-kernel checks only. No iPhone userland execution observed on this candidate."]
-next_action = ["Keep the unresolved prelink inputs isolated and resume device work at H1 DXE before DarwinBoot handoff."]
+next_action = ["Keep the unresolved prelink inputs isolated and continue device work at board BDS and DarwinBoot handoff."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
