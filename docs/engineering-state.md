@@ -2,8 +2,11 @@
 
 ## 当前接力点（2026-11-30）
 
+- **启动核数据与当前线程通过真机验收（2026-11-30 00:20，中国时间，H3/L7）。** 蓝带下方出现黄带并显示 F/A。原始 `arm_init` 写入的 `BootCpuData`、`CpuDataEntries`、启动线程和 `TPIDR_EL1` 读回一致。00:22 只读 ADB 确认恢复原厂 Android。[实机证据](#h3-启动核数据与当前线程实机验收2026-11-30)
+- **下一项。** 在原始 `rtclock_early_init` 路径以实测 `CNTFRQ_EL0` 驱动时间基回调，验证计数器与纳秒换算。SMP、定时器中断及完整 L7 待验证。
+- **拓扑节点已交付。** PR #9 合入 GitHub `main`，远端 SHA 为 `45ceb60f4f347cbdf25e42bf4e272e9970e207d1`，7 个交付文件及 Ubuntu/macOS 和 Porting Record CI 均通过核验。
+
 - **XNU 单启动核拓扑通过真机验收（2026-11-30 00:14，中国时间，H3/L7）。** 蓝带下方出现紫带并显示 F/A。原始拓扑解析返回 1 核和 1 簇，启动核编号与 MPIDR 查找均为 0。[实机证据](#h3-单启动核拓扑实机验收2026-11-30)
-- **下一项。** 检查原始 `arm_init` 在拓扑返回后的 `BootCpuData`、`CpuDataEntries` 和当前内核线程建立路径。SMP、定时器中断及完整 L7 待验证。
 - **上一个节点已交付。** WFE 定时器通过 PR #8 合入 GitHub `main`，远端 SHA 为 `77717cf85224586f4989074d0a50cbc4f253c378`，7 个交付文件、14 个 Porting Record 领域及 Ubuntu/macOS CI 均通过核验。
 
 - **原始 XNU WFE 定时器检查点通过（2026-11-29 23:50，中国时间，H3/L7）。** 白带下方读到频率 19,200,000 Hz 和启动核 `MPIDR_EL1=0x0000000081000000`。原始 WFE 事件配置、控制寄存器写入及恢复读回和虚拟计数器前进均通过。23:54 通过只读 ADB 确认恢复原厂 Android。[实机证据](#h3-原始-wfe-定时器实机验收2026-11-29)
@@ -204,6 +207,13 @@
 - 用 `build-shennong-xnu-entry.py --cpu-topology STOCK_FDT` 生成 884 字节 ADT 和 Mach-O，二者均逐字节复现。实测 XNU 与封装脚本 blob 分别为 `9291a786ce01dcaac3a92fdbd09e38813b03e126` 和 `fa8e2bdf91fa5681e3fc96a9578f08c75d53b94f`。用 `--h2-native-entry mapped-cpu-topology` 封装的 Android v0 镜像为 5,627,904 字节，SHA-256 `e7c7f4a33001df85c5241f978d7adbac7bcd8d0cb0bdc9f790043520dd6bbd4e`。两层固件卷回读通过。BootShim 与 21 个内层 FFS 中的其余 19 个和定时器版逐字节相同。41 个已解析的静态 FDT 区间与 Image 无交叠，17 个区间未解析。
 - 中国时间 00:14:06，经 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img` 临时启动。下载与 Booting 均为 `OKAY`，退出 0，总耗时 0.263 秒。操作者确认蓝带下方出现紫带并显示 F/A。紫带要求实时 MPIDR affinity 匹配，原始 `ml_parse_cpu_topology` 返回，原始访问器返回 1 核、1 簇、启动核编号 0、MPIDR 查找编号 0。编号属于 XNU 的单核诊断拓扑。候选随后停机。
 - 00:15:30 只读 ADB 暂未枚举 Android。00:16:38 只读复核返回 `device`，型号 `23116PN5BC`，原厂 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。镜像和日志归档在仓库外。
+
+### H3 启动核数据与当前线程实机验收（2026-11-30）
+
+- 基线 `45ceb60f4f347cbdf25e42bf4e272e9970e207d1`，XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。原始路径依据 `osfmk/arm/arm_init.c:432–463` 与固定 Mach-O 反汇编。计时器检查后从 `0xfffffff0079e085c` 恢复执行原始 `arm_init`。调用点 `0xfffffff0079e08e4` 执行原始拓扑解析和检查，随后恢复原始启动核发布。候选在原本调用 `cpu_bootstrap` 的 `0xfffffff0079e0964` 验证并停住。
+- 用 `--boot-cpu-data STOCK_FDT` 生成 Mach-O，再用 `--h2-native-entry mapped-boot-cpu-data` 封装。实测脚本 blob 为 `890593b6384c5e982bf050b87c1a65e7cd19091c` 和 `0f3826222a0f396c6f6eaa476e6c2e9c6ef42466`。Mach-O 和 884 字节诊断 ADT 均逐字节复现。Android v0 镜像 5,627,904 字节，SHA-256 `b87c67d70eda9abc8e4c67b7ff7fa5dfa21a560c5d0683cb3e9e9b1d62db51aa`。两层固件卷及固定 DarwinBoot、Mach-O 和 ADT 均通过回读。BootShim 与 21 个内层 FFS 中的其余 20 个和拓扑版一致。41 个已解析 FDT 静态区间无交叠，17 个未解析。
+- 中国时间 00:20:50，经 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img` 临时启动。下载和 Booting 返回 `OKAY`，退出 0，总耗时 0.268 秒。操作者确认蓝带下方出现黄带并显示 F/A。黄带要求启动核编号、两组栈地址、`CpuDataEntries` 的物理及虚拟指针、当前线程寄存器 `TPIDR_EL1`、CPU 与线程间的相互引用及抢占计数读回均吻合。00:22:16 只读 ADB 确认原厂 `OS3.0.310.0.WNBCNXM`、槽 `_b` 和 `sys.boot_completed=1`。镜像和日志保存在仓库外。
+- 固定 Mach-O 的 `cpu_bootstrap` 为单条 `ret`。后续第一处有实际初始化作用的例程是 `rtclock_early_init`，其回调在 `pexpert/arm/pe_init.c` 获取 timebase，并在 `osfmk/arm/rtclock.c:85–142` 导出时钟比例和除数。当前诊断 ADT 路径需要显式提供对应的实测频率。
 
 ## 交付分支（2026-11-29）
 
