@@ -28,9 +28,12 @@ modes.add_argument("--boot-timer", action="store_true",
                    help="run the native timer event setup with the measured ARM timebase")
 modes.add_argument("--cpu-topology", type=Path, metavar="STOCK_FDT",
                    help="verify native XNU topology parsing for the measured shennong boot core")
+modes.add_argument("--boot-cpu-data", type=Path, metavar="STOCK_FDT",
+                   help="verify native boot CPU data and current-thread setup")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-check_timer = args.boot_timer or args.cpu_topology is not None
+stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data
+check_timer = args.boot_timer or stock_cpu_fdt is not None
 check_platform_expert = args.platform_expert or check_timer
 check_arm_init = args.arm_init or check_platform_expert
 check_mmu = args.bootstrap_mmu or check_arm_init
@@ -46,14 +49,14 @@ adt = None
 adt_size = 656
 adt_children = 1
 boot_affinity = None
-if args.cpu_topology is not None:
+if stock_cpu_fdt is not None:
     stock_digest = "f7786201dc7e33ff318f7803bf448e999b1a7bf55e390af70cb76f4202581403"
-    if hashlib.sha256(args.cpu_topology.read_bytes()).hexdigest() != stock_digest:
+    if hashlib.sha256(stock_cpu_fdt.read_bytes()).hexdigest() != stock_digest:
         parser.error("unexpected stock shennong FDT SHA-256")
 
     def fdt_cells(node, prop):
         return [int(cell, 16) for cell in subprocess.check_output(
-            ["fdtget", "-t", "x", args.cpu_topology, node, prop], text=True).split()]
+            ["fdtget", "-t", "x", stock_cpu_fdt, node, prop], text=True).split()]
 
     # MPIDR from the 2026-11-29 WFE device witness. Keep Aff3 and Aff2
     # in the comparison, even though this XNU's lookup uses Aff1/Aff0.
@@ -62,7 +65,7 @@ if args.cpu_topology is not None:
     if (fdt_cells("/cpus", "#address-cells"), fdt_cells("/cpus", "#size-cells")) != ([2], [0]):
         parser.error("unexpected stock FDT CPU address format")
     matching = []
-    for name in subprocess.check_output(["fdtget", "-l", args.cpu_topology, "/cpus"], text=True).splitlines():
+    for name in subprocess.check_output(["fdtget", "-l", stock_cpu_fdt, "/cpus"], text=True).splitlines():
         if name.startswith("cpu@"):
             high, low = fdt_cells(f"/cpus/{name}", "reg")
             if (high << 32 | low) == boot_affinity:
@@ -220,9 +223,22 @@ topology_symbols = {
     "boot_cpu_number": (0xfffffff00741cf40, "_ml_get_boot_cpu_number"),
     "cpu_number": (0xfffffff00741cf60, "_ml_get_cpu_number"),
 }
-if args.cpu_topology is not None:
+if stock_cpu_fdt is not None:
     for addr, name in topology_symbols.values():
         assert f"{addr:016x} S {name}\n" in symtab
+
+topology_call = 0xfffffff0079e08e4
+cpu_bootstrap_call = 0xfffffff0079e0964
+boot_cpu_data = 0xfffffff007a36860
+bootstrap_thread = 0xfffffff007b25d00
+if args.boot_cpu_data is not None:
+    assert le_u32(binary, mapped(topology_call)) == 0x97e8ee21
+    assert le_u32(binary, mapped(cpu_bootstrap_call)) == 0x97e8ab4f
+    assert f'{boot_cpu_data:016x} S _percpu_slot_cpu_data\n' in symtab
+    assert 'fffffff007a8b068 S _CpuDataEntries\n' in symtab
+    assert 'fffffff007168994 S _master_cpu\n' in symtab
+    assert struct.unpack_from('<5I', binary, mapped(cpu_bootstrap_call - 20)) == (
+        0x97ffe220, 0xaa0003f4, 0xa91ccc1f, 0x97e8e775, 0xb901da9f)
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -839,6 +855,13 @@ boot_timer_restore:
     and x9, x28, x9
     cmp x9, #SHENNONG_BOOT_AFFINITY
     b.ne arm_init_failed
+#ifdef SHENNONG_BOOT_CPU_DATA
+    // Resume the original arm_init after the three timer calls.
+    // The original parser call re-enters our verifier below.
+    b xnu_after_timer
+.global topology_call_witness
+topology_call_witness:
+#endif
 
     // Run the original parser against the one-core ADT and verify the
     // public topology accessors. This does not start other cores.
@@ -854,6 +877,55 @@ boot_timer_restore:
     mov w0, w28
     bl xnu_cpu_number
     cbnz w0, arm_init_failed
+#ifdef SHENNONG_BOOT_CPU_DATA
+    b xnu_after_topology
+
+.global boot_cpu_data_witness
+boot_cpu_data_witness:
+    // The locked arm_init published BootCpuData and installed the native
+    // bootstrap thread. Stop before cpu_bootstrap enables further services.
+    ldr x8, =xnu_boot_cpu_data
+    cmp x19, x8
+    b.ne arm_init_failed
+    ldr x8, =xnu_master_cpu
+    ldr w9, [x8]
+    cbnz w9, arm_init_failed
+    ldrh w9, [x19]
+    cbnz w9, arm_init_failed
+    ldp x8, x9, [x19, #0x10]
+    ldr x10, =xnu_intstack_top
+    cmp x8, x10
+    b.ne arm_init_failed
+    cmp x9, x10
+    b.ne arm_init_failed
+    ldr x8, [x19, #0x20]
+    ldr x10, =xnu_excepstack_top
+    cmp x8, x10
+    b.ne arm_init_failed
+    ldr x8, =xnu_cpu_data_entries
+    ldp x9, x10, [x8]
+    cmp x10, x19
+    b.ne arm_init_failed
+    sub x11, x19, x22
+    add x11, x11, x23
+    cmp x9, x11
+    b.ne arm_init_failed
+    ldr x8, =xnu_bootstrap_thread
+    cmp x20, x8
+    b.ne arm_init_failed
+    mrs x9, tpidr_el1
+    cmp x9, x20
+    b.ne arm_init_failed
+    ldr x9, [x19, #0x28]
+    cmp x9, x20
+    b.ne arm_init_failed
+    ldp x9, x10, [x20, #0x1c8]
+    cbnz x9, arm_init_failed
+    cmp x10, x19
+    b.ne arm_init_failed
+    ldr w9, [x20, #0x1d8]
+    cbnz w9, arm_init_failed
+#endif
     mov x16, #1
 #endif
     b arm_init_return
@@ -873,7 +945,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_CPU_TOPOLOGY)
+#if defined(SHENNONG_BOOT_CPU_DATA)
+    mov w15, #0xff00
+    movk w15, #0xffff, lsl #16
+#elif defined(SHENNONG_CPU_TOPOLOGY)
     mov w15, #0x00ff
     movk w15, #0x0080, lsl #16
 #elif defined(SHENNONG_BOOT_TIMER)
@@ -1034,11 +1109,21 @@ if check_timer:
         '--defsym=xnu_configure_wfe=0xfffffff00741e3f8',
         '--defsym=xnu_init_wfe=0xfffffff00741e3a0',
     ]
-if args.cpu_topology is not None:
+if stock_cpu_fdt is not None:
     cc.extend(['-DSHENNONG_CPU_TOPOLOGY', f'-DSHENNONG_ADT_CHILDREN={adt_children}',
                f'-DSHENNONG_BOOT_AFFINITY={boot_affinity}'])
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                           for key, (address, _) in topology_symbols.items())
+if args.boot_cpu_data is not None:
+    cc.append('-DSHENNONG_BOOT_CPU_DATA')
+    linked_symbols.extend([
+        f'--defsym=xnu_after_timer={pe_return_hook + 12:#x}',
+        f'--defsym=xnu_after_topology={topology_call + 4:#x}',
+        f'--defsym=xnu_boot_cpu_data={boot_cpu_data:#x}',
+        '--defsym=xnu_master_cpu=0xfffffff007168994',
+        '--defsym=xnu_cpu_data_entries=0xfffffff007a8b068',
+        f'--defsym=xnu_bootstrap_thread={bootstrap_thread:#x}',
+    ])
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
                 out/'entry.o', '-o', out/'entry.elf'], check=True)
@@ -1072,6 +1157,9 @@ if check_mmu:
     hooks = [(mmu_pre_hook, 'mmu_pre_witness'), post]
     if check_platform_expert:
         hooks += [(boot_copy_hook, 'boot_copy_witness'), (pe_return_hook, 'pe_return_witness')]
+    if args.boot_cpu_data is not None:
+        hooks += [(topology_call, 'topology_call_witness'),
+                  (cpu_bootstrap_call, 'boot_cpu_data_witness')]
     for at, label in hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                       if line.endswith(f' T {label}'))
@@ -1101,6 +1189,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native current-thread setup, before cpu_bootstrap'
+                         if args.boot_cpu_data is not None else
                          'after native single-core topology and boot CPU readback'
                          if args.cpu_topology is not None else
                          'after native WFE timer register verification, before topology parsing'
