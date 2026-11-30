@@ -57,10 +57,13 @@ modes.add_argument("--arm-init-kprintf", type=Path, metavar="STOCK_FDT",
                    help="verify native kprintf and serial selection before platform video setup")
 modes.add_argument("--arm-init-video", type=Path, metavar="STOCK_FDT",
                    help="verify native framebuffer console setup without the BCM2837 panic log")
+modes.add_argument("--arm-init-text", type=Path, metavar="STOCK_FDT",
+                   help="verify bounded text output through the native early XNU console")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-arm_init_kprintf = args.arm_init_kprintf or args.arm_init_video
+arm_init_video = args.arm_init_video or args.arm_init_text
+arm_init_kprintf = args.arm_init_kprintf or arm_init_video
 arm_init_console = args.arm_init_console or arm_init_kprintf
 vm_return = args.vm_return or arm_init_console
 vm_active = args.vm_active or vm_return
@@ -487,7 +490,7 @@ if arm_init_console is not None:
         assert f"{pe_kputc:016x} S _PE_kputc\n" in symtab
         assert f"{console_write_unbuffered:016x} S _console_write_unbuffered\n" in symtab
 
-    if args.arm_init_video is not None:
+    if arm_init_video is not None:
         # Preserve the PE_create_console prologue and original video tail.
         # Skip the intervening BCM2837 panic-region mapping and clear.
         assert struct.unpack_from("<5I", binary, mapped(0xfffffff0079a6000)) == (
@@ -503,6 +506,22 @@ if arm_init_console is not None:
             "console_write_char": (0xfffffff0073e0afc, "S _console_write_char"),
             "vinfo": (0xfffffff007a8a970, "S _vinfo"),
         }
+        if args.arm_init_text is not None:
+            console_text_start = console_hook + 4
+            console_text_end = 0xfffffff0079e0d68
+            assert le_u32(binary, mapped(console_text_start)) == 0x97e8ae24
+            assert f"{console_text_end:016x} s _io_map_init\n" in symtab
+            video_symbols.update({
+                "console_disabled": (0xfffffff007a8a960, "S _disableConsoleOutput"),
+                "console_index": (0xfffffff00716f8f8, "S _cons_ops_index"),
+                "gc_initialized": (0xfffffff007af4e00, "b _gc_initialized"),
+                "gc_enabled": (0xfffffff007af4e04, "b _gc_enabled"),
+                "gc_x": (0xfffffff007af4e18, "b _gc_x"),
+                "gc_y": (0xfffffff007af4e1c, "b _gc_y"),
+                "vc_color_back": (0xfffffff007af5400, "b _vc_color_back"),
+                "vc_color_fore": (0xfffffff007af5404, "b _vc_color_fore"),
+                "iso_font": (0xfffffff0079fbfe0, "D _iso_font"),
+            })
         for address, name in video_symbols.values():
             assert f"{address:016x} {name}\n" in symtab
 
@@ -1356,6 +1375,143 @@ arm_init_console_witness:
     ldr x10, [x10]
     ldr x11, =xnu_console_write_char
     ccmp x10, x11, #0, eq
+#ifdef SHENNONG_ARM_INIT_TEXT
+    b arm_init_text_witness
+
+    // This diagnostic halts before arm_init's platform tail. Place the
+    // text helper in that unused part of the locked Mach-O, not over VBAR.
+    .pushsection .shennong_text, "ax"
+arm_init_text_witness:
+    b.ne console_text_failed
+
+    // Fixed vc_info layout. Check the dimensions used by the native painter.
+    ldr x9, =xnu_vinfo
+    ldp w10, w11, [x9]
+    cmp w10, #3200
+    b.ne console_text_failed
+    cmp w11, #1440
+    b.ne console_text_failed
+    ldp w10, w11, [x9, #8]
+    cmp w10, #32
+    b.ne console_text_failed
+    mov w26, #5760
+    cmp w11, w26
+    b.ne console_text_failed
+    ldr x25, [x9, #16]
+    tst x25, #0xfff
+    b.ne console_text_failed
+
+    // Cursor at column 82, row 42. An 8x16 glyph uses 32 bytes per scan
+    // line. Include the final cursor cell in the 15-cell write bounds.
+    ldr x10, =(42 * 16 * 5760 + 82 * 32)
+    add x24, x25, x10
+    mov x21, x24
+    mov w20, #16
+console_text_check_row:
+    mov x0, x21
+    bl console_text_check_page
+    cbnz w0, console_text_failed
+    add x0, x21, #479
+    bl console_text_check_page
+    cbnz w0, console_text_failed
+    add x21, x21, x26
+    subs w20, w20, #1
+    b.ne console_text_check_row
+
+    // The video terminal is initialized but still disabled. Opt in for
+    // this single line, without gc_enable's full-screen clear or allocation.
+    adrp x8, xnu_console_disabled
+    ldr w9, [x8, :lo12:xnu_console_disabled]
+    cbnz w9, console_text_failed
+    adrp x8, xnu_console_index
+    ldr w9, [x8, :lo12:xnu_console_index]
+    cmp w9, #1
+    b.ne console_text_failed
+    adrp x8, xnu_gc_initialized
+    ldr w9, [x8, :lo12:xnu_gc_initialized]
+    cmp w9, #1
+    b.ne console_text_failed
+    ldr x27, =xnu_gc_enabled
+    ldr w9, [x27]
+    cbnz w9, console_text_failed
+    ldr x8, =xnu_gc_x
+    mov w9, #82
+    mov w10, #42
+    stp w9, w10, [x8]
+    ldr x21, =xnu_pe_putc
+    ldr x21, [x21]
+    adr x19, console_text
+    mov w9, #1
+    str w9, [x27]
+console_text_emit:
+    ldrb w0, [x19], #1
+    cbz w0, console_text_emitted
+    blr x21
+    b console_text_emit
+console_text_emitted:
+    str wzr, [x27]
+    dsb sy
+    ldr x8, =xnu_gc_x
+    ldp w9, w10, [x8]
+    cmp w9, #96
+    b.ne console_text_failed
+    cmp w10, #42
+    b.ne console_text_failed
+
+    // Compare the native first glyph with the original ISO font mask.
+    ldr x8, =xnu_iso_font
+    add x8, x8, #(88 * 16)     // ASCII X
+    adrp x9, xnu_vc_color_back
+    ldr w9, [x9, :lo12:xnu_vc_color_back]
+    adrp x10, xnu_vc_color_fore
+    ldr w10, [x10, :lo12:xnu_vc_color_fore]
+    cmp w9, w10
+    b.eq console_text_failed
+    mov w12, #16
+console_text_verify_row:
+    ldrb w11, [x8], #1
+    mov x13, x24
+    mov w14, #8
+console_text_verify_pixel:
+    tst w11, #1
+    csel w15, w10, w9, ne
+    ldr w16, [x13], #4
+    cmp w15, w16
+    b.ne console_text_failed
+    lsr w11, w11, #1
+    subs w14, w14, #1
+    b.ne console_text_verify_pixel
+    add x24, x24, x26
+    subs w12, w12, #1
+    b.ne console_text_verify_row
+    mov x15, #1
+    b console_restore_tables
+
+console_text_failed:
+    mov x15, #0
+    b console_restore_tables
+
+console_text_check_page:
+    at s1e1w, x0
+    isb
+    mrs x9, par_el1
+    ubfx x11, x9, #12, #40
+    sub x10, x0, x25
+    lsr x10, x10, #12
+    mov w12, #0xc400
+    movk w12, #0xf, lsl #16
+    add x10, x10, x12
+    tst x9, #1
+    ccmp x10, x11, #0, eq
+    cset w0, ne
+    ret
+
+console_text:
+    .asciz "XNU CONSOLE OK"
+    .p2align 2
+    .ltorg
+    .popsection
+#endif
 #else
     // serial_init returns zero without a SoC node. The pinned startup
     // driver publishes phase 4 after completing the KPRINTF callbacks.
@@ -1373,8 +1529,10 @@ arm_init_console_witness:
     ccmp x9, x10, #0, eq
 #endif
 #endif
+#ifndef SHENNONG_ARM_INIT_TEXT
     cset x15, eq
     b console_restore_tables
+#endif
 #else
     ldp x16, x17, [sp], #16
     ldp x12, x13, [sp], #16
@@ -1957,7 +2115,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_ARM_INIT_VIDEO)
+#if defined(SHENNONG_ARM_INIT_TEXT)
+    // White is the pass stripe for the native text and glyph readback.
+    mov w15, #-1
+#elif defined(SHENNONG_ARM_INIT_VIDEO)
     // 0xffffa000 = RGB(255, 160, 0).
     mov w15, #0xa000
     movk w15, #0xffff, lsl #16
@@ -2236,8 +2397,10 @@ if vm_mappings is not None:
                     cc.append('-DSHENNONG_ARM_INIT_KPRINTF')
                     linked_symbols.extend([f'--defsym=xnu_pe_kputc={pe_kputc:#x}',
                                            f'--defsym=xnu_console_write_unbuffered={console_write_unbuffered:#x}'])
-                if args.arm_init_video is not None:
+                if arm_init_video is not None:
                     cc.append('-DSHENNONG_ARM_INIT_VIDEO')
+                    if args.arm_init_text is not None:
+                        cc.append('-DSHENNONG_ARM_INIT_TEXT')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                                           for key, (address, _) in video_symbols.items())
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
@@ -2262,9 +2425,16 @@ if args.processor_init is not None:
                           for key, (address, _) in processor_symbols.items())
     linked_symbols.append(f'--defsym=xnu_processor_resume={timer_return_hook + 4:#x}')
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
-subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, '-e', '_start',
-                out/'entry.o', '-o', out/'entry.elf'], check=True)
-subprocess.run(['llvm-objcopy','-O','binary',out/'entry.elf',out/'entry.bin'],check=True)
+entry_elf = out / 'entry.elf'
+section_layout = []
+main_section = []
+if args.arm_init_text is not None:
+    section_layout = [f'--section-start=.shennong_text={console_text_start:#x}']
+    main_section = ['--only-section=.text']
+subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, *section_layout,
+                '-e', '_start', out/'entry.o', '-o', entry_elf], check=True)
+subprocess.run(['llvm-objcopy', '-O', 'binary', *main_section, entry_elf, out/'entry.bin'],
+               check=True)
 patch=(out/'entry.bin').read_bytes()
 assert 4<len(patch)<=vector-aligned_start
 symbols = subprocess.check_output(['llvm-nm',out/'entry.elf'],text=True)
@@ -2326,11 +2496,23 @@ if check_mmu:
         offset = mapped(at)
         modified[offset:offset + 4] = branch(at, target)
         mmu_hooks[at] = target
-if args.arm_init_video is not None:
+if arm_init_video is not None:
     panic_log = 0xfffffff0079a6010
     offset = mapped(panic_log)
     modified[offset:offset + 4] = struct.pack("<I", 0x52800034)  # mov w20, #1
     modified[offset + 4:offset + 8] = branch(panic_log + 4, 0xfffffff0079a6094)
+
+if args.arm_init_text is not None:
+    console_text_bin = out / 'console-text.bin'
+    subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_text',
+                    entry_elf, console_text_bin], check=True)
+    console_text_patch = console_text_bin.read_bytes()
+    console_text_offset = mapped(console_text_start)
+    assert 0 < len(console_text_patch) <= console_text_end - console_text_start
+    assert mapped(console_text_start + len(console_text_patch) - 1) == (
+        console_text_offset + len(console_text_patch) - 1)
+    assert f"{console_text_start:016x} t arm_init_text_witness\n" in symbols
+    modified[console_text_offset:console_text_offset + len(console_text_patch)] = console_text_patch
 
 output=out / 'kernel.macho'
 
@@ -2352,13 +2534,18 @@ if check_tables:
                    halt='after original bootstrap table writes and descriptor checks, before programming the MMU')
 if check_mmu:
     diff.extend((mapped(at), 4) for at in mmu_hooks)
-    if args.arm_init_video is not None:
+    if arm_init_video is not None:
         diff.append((mapped(panic_log), 8))
+    if args.arm_init_text is not None:
+        diff.append((console_text_offset, len(console_text_patch)))
+        summary["console_text_witness"] = hex(console_text_start)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native console writes XNU CONSOLE OK and the first glyph is read back'
+                         if args.arm_init_text is not None else
                          'after native video console and PE_init_printf, before CPU idle setup'
-                         if args.arm_init_video is not None else
+                         if arm_init_video is not None else
                          'after native kprintf and serial selection, before PE_create_console'
                          if args.arm_init_kprintf is not None else
                          'after original arm_init reaches STARTUP_SUB_KPRINTF with no serial device'
