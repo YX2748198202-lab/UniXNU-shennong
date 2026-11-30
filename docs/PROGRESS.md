@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 帧缓冲文字实机通过（2026-12-01 00:12，北京时间）。** RAM 临时启动后，操作者看到蓝带下方白带和完整的 `XNU CONSOLE OK`。原始 `PE_putc` 写入、光标和首字形读回通过。00:13:51 只读 ADB 确认恢复原厂 Android，槽 B，启动完成。下一项是 `arm_init` 的启动核 idle 初始化与晚期 Platform Expert，先核对 Qualcomm 路径所用的计数器和寄存器。[构建与实机证据](engineering-state.md#h3-xnu-帧缓冲文字候选2026-12-01)
+
+- **帧缓冲控制台初始化已同步。** 交付提交 6ace1b7969c09892efa85a9f9701221a6171ce1a 经 [PR #23](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/23) 合入。远端 main 核验为 83a3d28767b9cf98cb6a9b6308ec04ef41e864cf，树与交付提交一致。Ubuntu 和 Porting Record CI 通过，合入时 macOS Runner 尚在排队。
+
 - **H3/L7 帧缓冲控制台初始化检查点通过（2026-12-01 00:01，北京时间）。** Fastboot 下载与启动均为 OKAY，退出 0。操作者看到蓝带下方琥珀橙带。原始视频控制台初始化及 PE_init_printf(FALSE) 返回，首页 EL1 可写翻译和 PE_putc 函数指针读回通过。00:02:28 只读 ADB 确认已恢复原厂 Android。下一项是验证 XNU 在帧缓冲上实际输出文字。[构建与实机证据](engineering-state.md#h3-帧缓冲控制台实机验收2026-12-01)
 
 - **首条原始 `kprintf` 已同步。** 交付提交 `9b14e0fdc75f697465280f6279a83fbbe628c167` 经 [PR #22](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/22) 合入。Ubuntu、macOS 和 Porting Record 检查通过。`git ls-remote` 核实 GitHub `main` 为 `a2ea385bc646c82ee5d3064fb396d1fa9f6b0120`，远端树与 PR 头一致。
