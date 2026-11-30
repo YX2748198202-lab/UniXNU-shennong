@@ -126,8 +126,15 @@ configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place AR
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Verify diagnostic SEC, DXE, GOP, board BDS and DarwinBoot-to-XNU on the target. Separately verify the normal UniXNU menu, expected boot entries, visible volumes and full Payload handoff."]
-limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup, single-core CPU topology parsing, boot CPU data publication, current-thread setup and early rtclock conversion passed on the boot core. The native startup table reached STARTUP_SUB_LOCKS and the long-term timer queue readbacks passed. The boot CPU running flag, local timer deadline, processor publication and processor-set linkage passed. Timer IRQ delivery, SMP and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
-next_action = ["Validate the owned RAM span and advance native arm_vm_init. Extend the separately verified menu to input and normal entries."]
+limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup, single-core CPU topology parsing, boot CPU data publication, current-thread setup and early rtclock conversion passed on the boot core. The native startup table reached STARTUP_SUB_LOCKS and the long-term timer queue readbacks passed. The boot CPU running flag, local timer deadline, processor publication and processor-set linkage passed. Native arm_vm_init allocated and zeroed its first two tables within Image-backed RAM on hardware. Timer IRQ delivery, SMP and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
+next_action = ["Bound the next native arm_vm_init mapping stage using the loader-owned RAM interval. Extend the separately verified menu to input and normal entries."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "e7533493a7d8637ebd47bd0ad67d5f164825f81c"
+command = "Run adb reboot bootloader and fastboot boot of mapped-vm-bootstrap. Observe the stripe below blue."
+result = "2026-11-30 12:17 China time, H3/L7 checkpoint. SHA-256 e5e7f20c58328cd1d287ac0163b37881eb736b691de3f28ddd3faeaa5f498d94. Fastboot download and Booting OKAY, exit 0. Bright green below blue confirmed both native 4 KiB page writes and the 8 KiB cursor advance before avail_end and mapping expansion."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -536,14 +543,28 @@ result = "2026-11-29. The iPhone profile selects the measured OS UUID in the fix
 id = "memory"
 status = "host-verified"
 components = []
-paths = ["dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py"]
-inputs = ["Board DTB reservations and EFI memory map not yet available"]
+paths = ["dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py", "scripts/audit-fd-overlap.py", "scripts/audit-shim-layout.py", "tests/test_firmware_audit.py", "tests/test_shim_layout.py", "scripts/build-shennong-xnu-entry.py", "scripts/build-shennong-uefi-h1.py"]
+inputs = ["Pinned slot-B merged FDT and the diagnostic Image-backed UEFI loader head. Complete board DMA and DRAM ownership are pending."]
 configuration = ["No board RAM node; SMMU disabled"]
 procedure = ["Verify refusal for real input without DRAM; then verify refusal with only synthetic DRAM"]
-findings = ["The pinned ADT path refuses production DTS without RAM and refuses synthetic RAM without timebase-frequency", "The first in-place board firmware reached the SEC volume-decompression checkpoint using guarded Image-backed memory."]
+findings = ["The pinned ADT path refuses production DTS without RAM and refuses synthetic RAM without timebase-frequency", "The first in-place board firmware reached the SEC volume-decompression checkpoint using guarded Image-backed memory.", "The native VM candidate enforces the bounds of the first two 4 KiB writes and includes a fresh diagnostic seed. The host rejected zero seeds and changes outside the seed field."]
 completion = ["Validate reserved regions and DMA ownership alongside the handoff memory map"]
-limits = ["L5 SEC-only evidence concerns this payload. DXE memory-map handoff, other RAM and DMA ownership remain unverified."]
-next_action = ["Verify DXE dispatch with the same in-place layout before extending the memory map."]
+limits = ["Device evidence covers two 4 KiB tables in the diagnostic loader head. Extended mappings, the full board memory map and DMA ownership remain unverified."]
+next_action = ["Derive the next native mapping write bounds and effective physical-memory limit from the pinned kernel and loader."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "e7533493a7d8637ebd47bd0ad67d5f164825f81c"
+command = "Run adb reboot bootloader and fastboot boot of mapped-vm-bootstrap. Observe the stripe below blue."
+result = "2026-11-30 12:17 China time, H3/L7 checkpoint. SHA-256 e5e7f20c58328cd1d287ac0163b37881eb736b691de3f28ddd3faeaa5f498d94. Fastboot download and Booting OKAY, exit 0. Bright green below blue confirmed both native 4 KiB page writes and the 8 KiB cursor advance before avail_end and mapping expansion."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "e7533493a7d8637ebd47bd0ad67d5f164825f81c"
+command = "Build --vm-bootstrap STOCK_FDT and mapped-vm-bootstrap. Compare regenerated Mach-O and seed-normalized ADT, reject invalid fixtures, and decode both FVs."
+result = "2026-11-30 L3/L4. First two native page-table writes are bounded to the Image-backed interval. The image contains the pinned loader, source Mach-O and 984-byte diagnostic ADT."
+
 [[area.evidence]]
 kind = "host"
 reference = "tests/test_devicetree.py"
