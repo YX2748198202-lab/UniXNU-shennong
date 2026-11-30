@@ -41,10 +41,13 @@ modes.add_argument("--vm-bootstrap", type=Path, metavar="STOCK_FDT",
                    help="verify the first two native VM bootstrap table allocations")
 modes.add_argument("--vm-mappings", type=Path, metavar="STOCK_FDT",
                    help="bound the native VM memory limit and verify the first L1 table expansion")
+modes.add_argument("--vm-segments", type=Path, metavar="STOCK_FDT",
+                   help="verify native Mach-O segment reads before arm_vm_prot_init")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-vm_fdt = args.vm_bootstrap or args.vm_mappings
+vm_mappings = args.vm_mappings or args.vm_segments
+vm_fdt = args.vm_bootstrap or vm_mappings
 continue_after_rtclock = startup_fdt is not None or vm_fdt is not None
 stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock or startup_fdt or vm_fdt
 check_rtclock = args.early_rtclock is not None or continue_after_rtclock
@@ -318,13 +321,14 @@ if args.processor_init is not None:
 vm_call = 0xfffffff0079e0a10
 vm_tables_hook = 0xfffffff0074103f4
 vm_mappings_hook = 0xfffffff0074104d4
+vm_segments_hook = 0xfffffff007410b18
 if vm_fdt is not None:
     assert le_u32(binary, mapped(vm_call)) == 0x97e8bde9
     assert struct.unpack_from('<8I', binary, mapped(0xfffffff0074101b4)) == (
         0xd10643ff, 0xa9136ffc, 0xa91467fa, 0xa9155ff8, 0xa91657f6, 0xa9174ff4, 0xa9187bfd, 0x910603fd)
     assert struct.unpack_from('<4I', binary, mapped(vm_tables_hook - 12)) == (
         0xf9400260, 0x52820001, 0x94175b4c, 0xb0ffeb08)
-    if args.vm_mappings is not None:
+    if vm_mappings is not None:
         assert struct.unpack_from('<4I', binary, mapped(0xfffffff007410438)) == (
             0xf9408f73, 0xeb1c027f, 0xb0ffeb0a, 0x54000482)
         assert struct.unpack_from('<4I', binary, mapped(vm_mappings_hook - 8)) == (
@@ -338,6 +342,20 @@ if vm_fdt is not None:
     }
     for address, name in vm_symbols.values():
         assert f"{address:016x} S {name}\n" in symtab
+
+if args.vm_segments is not None:
+    # The pinned arm_vm_init has published the segment fields before this call.
+    assert le_u32(binary, mapped(vm_segments_hook)) == 0x97fffb56
+    assert "fffffff00740f870 S _arm_vm_prot_init\n" in symtab
+    addresses = {cols[2]: int(cols[0], 16) for line in symtab.splitlines()
+                 if len(cols := line.split()) == 3 and cols[1] in ("s", "S")}
+    segment_rows = []
+    for segment, stem in ((b"__TEXT", "TEXT"), (b"__TEXT_EXEC", "TEXTEXEC"),
+                          (b"__DATA_CONST", "DATACONST"), (b"__DATA", "DATA")):
+        vmaddr, vmsize, _, _ = segments[segment]
+        assert vmsize > 0
+        segment_rows.append((addresses[f"_seg{stem}B"], addresses[f"_segSize{stem}"],
+                             vmaddr, vmsize))
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -1124,7 +1142,24 @@ vm_call_witness:
     ldr x30, =xnu_vm_return
     b xnu_native_vm_init
 
-#if defined(SHENNONG_VM_MAPPINGS)
+#if defined(SHENNONG_VM_SEGMENTS)
+.global vm_segments_witness
+vm_segments_witness:
+    ldr x22, [sp, #0x160]
+    ldr x23, [sp, #0x158]
+    adr x8, vm_segment_rows
+    mov w9, #4
+1:
+    ldp x10, x11, [x8], #16
+    ldp x12, x13, [x8], #16
+    ldr x10, [x10]
+    ldr x11, [x11]
+    cmp x10, x12
+    ccmp x11, x13, #0, eq
+    b.ne arm_init_failed
+    subs w9, w9, #1
+    b.ne 1b
+#elif defined(SHENNONG_VM_MAPPINGS)
 .global vm_mappings_witness
 vm_mappings_witness:
     ldr x22, [sp, #0x160]
@@ -1312,7 +1347,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_MAPPINGS)
+#if defined(SHENNONG_VM_SEGMENTS)
+    mov w15, #0xff00
+    movk w15, #0xffff, lsl #16
+#elif defined(SHENNONG_VM_MAPPINGS)
     mov w15, #0xffff
     movk w15, #0xff00, lsl #16
 #elif defined(SHENNONG_VM_BOOTSTRAP)
@@ -1433,6 +1471,11 @@ halt:
     wfe
     b halt
 ''')
+if args.vm_segments is not None:
+    with asm.open("a", encoding="utf-8") as stream:
+        stream.write("\n.p2align 3\nvm_segment_rows:\n")
+        for row in segment_rows:
+            stream.write("    .quad " + ", ".join(hex(value) for value in row) + "\n")
 if check_timer:
     # Reuse the tested SEC diagnostic font at build time.
     import re
@@ -1530,9 +1573,12 @@ if vm_fdt is not None:
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                           for key, (address, _) in vm_symbols.items())
     linked_symbols.append(f'--defsym=xnu_vm_return={vm_call + 4:#x}')
-if args.vm_mappings is not None:
+if vm_mappings is not None:
     cc.append('-DSHENNONG_VM_MAPPINGS')
-    linked_symbols.append('--defsym=xnu_avail_end=0xfffffff007182000')
+    if args.vm_segments is not None:
+        cc.append('-DSHENNONG_VM_SEGMENTS')
+    else:
+        linked_symbols.append('--defsym=xnu_avail_end=0xfffffff007182000')
 if args.processor_init is not None:
     cc.append('-DSHENNONG_PROCESSOR_INIT')
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -1582,7 +1628,9 @@ if check_mmu:
         hooks.append((processor_return_hook, 'processor_return_witness'))
     if vm_fdt is not None:
         hooks.append((vm_call, 'vm_call_witness'))
-        if args.vm_mappings is not None:
+        if args.vm_segments is not None:
+            hooks.append((vm_segments_hook, 'vm_segments_witness'))
+        elif args.vm_mappings is not None:
             hooks.append((vm_mappings_hook, 'vm_mappings_witness'))
         else:
             hooks.append((vm_tables_hook, 'vm_tables_witness'))
@@ -1615,6 +1663,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native Mach-O segment reads, before arm_vm_prot_init'
+                         if args.vm_segments is not None else
                          'after the native VM memory-limit and initial L1 expansion checks'
                          if args.vm_mappings is not None else
                          'after native VM bootstrap zeroes its first two table pages'
