@@ -128,7 +128,7 @@ FindSplash(const unsigned char *fdt, const unsigned char *image)
     return 0;
 }
 
-#if defined(H1_MEASURE) || defined(H2_BDS_STATUS)
+#if defined(H1_MEASURE) || defined(H2_BDS_STATUS) || defined(FIRMWARE_MEMORY)
 enum {
     MeasureWidth = 5,
     MeasureHeight = 7,
@@ -161,16 +161,25 @@ PutGlyph(volatile uint32_t *pixel, unsigned x, unsigned y, const uint8_t *glyph)
 }
 
 static void
+PutValueAt(volatile uint32_t *pixel, unsigned x, unsigned line,
+           const uint8_t *label, uint64_t value, unsigned digits)
+{
+    const unsigned y = MeasureFirstRow + line * MeasureSpacing;
+    PutGlyph(pixel, x, y, label);
+    for (unsigned i = 0; i < digits; ++i) {
+        const unsigned digit = (value >> ((digits - 1 - i) * 4)) & 15u;
+        PutGlyph(pixel, x + (i + 2) * (MeasureWidth + 1) * MeasureScaleX, y, HexGlyphs[digit]);
+    }
+}
+
+#ifndef FIRMWARE_MEMORY
+static void
 PutValue(volatile uint32_t *pixel, unsigned line, const uint8_t *label,
          uint64_t value, unsigned digits)
 {
-    const unsigned y = MeasureFirstRow + line * MeasureSpacing;
-    PutGlyph(pixel, MeasureMargin, y, label);
-    for (unsigned i = 0; i < digits; ++i) {
-        const unsigned digit = (value >> ((digits - 1 - i) * 4)) & 15u;
-        PutGlyph(pixel, MeasureMargin + (i + 2) * (MeasureWidth + 1) * MeasureScaleX, y, HexGlyphs[digit]);
-    }
+    PutValueAt(pixel, MeasureMargin, line, label, value, digits);
 }
+#endif
 
 _Static_assert(MeasureFirstRow + 3 * MeasureSpacing + MeasureHeight * MeasureScaleY <= BandRows * 6,
                "measurement rows must fit in the verified marker footprint");

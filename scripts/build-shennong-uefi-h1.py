@@ -176,7 +176,7 @@ DARWINBOOT_NATIVE_WINDOW_SHA256 = "2d0ea212902fe60d667e007a6025d08f157c3e80155ef
 DARWINBOOT_NATIVE_MAPPED_SHA256 = "acaa2c62ea1c2edf25c315d8cdedd6de2178d477a4843a7c9acfee303e069636"
 
 
-def prepare_h2_volume(work, inputs, expected):
+def prepare_h2_volume(work, inputs, expected, report_live_memory):
     driver, kernel, adt = inputs
     if hashlib.sha256(driver.read_bytes()).hexdigest() != expected:
         raise ValueError("DarwinBoot binary does not match the pinned AArch64 RELEASE build")
@@ -186,7 +186,13 @@ def prepare_h2_volume(work, inputs, expected):
                  "H1Sec.c", "FirmwareHandoff.c"):
         shutil.copyfile(PROBE / name, staging / name)
     inf = staging / "FirmwareBds.inf"
-    replace(inf, "  FirmwareBds.c\n", "  FirmwareBds.c\n  FirmwareHandoff.c\n")
+    if report_live_memory:
+        for name in ("FirmwareMemory.c", "FirmwareMemory.h"):
+            shutil.copyfile(PROBE / name, staging / name)
+        replace(inf, "  FirmwareBds.c\n", "  FirmwareBds.c\n  FirmwareMemory.c\n")
+        replace(inf, "  HobLib\n", "  HobLib\n  FdtLib\n")
+    else:
+        replace(inf, "  FirmwareBds.c\n", "  FirmwareBds.c\n  FirmwareHandoff.c\n")
     replace(inf, "  EmbeddedPkg/EmbeddedPkg.dec\n",
             "  EmbeddedPkg/EmbeddedPkg.dec\n  UniXNUPkg/UniXNUPkg.dec\n")
     replace(inf, "  HobLib\n", "  HobLib\n  BaseMemoryLib\n")
@@ -285,7 +291,7 @@ def configure_board_gic(work, edk, geometry):
 
 def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
               h2_files=None, heap_size=HEAP_SIZE, darwinboot_sha256=DARWINBOOT_SHA256,
-              fd_size=FD_SIZE, mapped_inputs=False, menu_app=None):
+              fd_size=FD_SIZE, mapped_inputs=False, menu_app=None, report_live_memory=False):
     stack_base = FD_BASE + fd_size
     heap_base = stack_base + STACK_SIZE
     board = work / "Platforms/Xiaomi/shennongPkg"
@@ -340,7 +346,7 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
         fv_components.extend(MENU_DRIVERS)
         dsc_components.extend(MENU_DRIVERS)
     if h2_files:
-        fv_files = prepare_h2_volume(work, h2_files, darwinboot_sha256)
+        fv_files = prepare_h2_volume(work, h2_files, darwinboot_sha256, report_live_memory)
         gop = "SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf"
         fv_components.append(gop)
         dsc_components.append(gop + checkpoint_component[len(checkpoint):])
@@ -350,12 +356,14 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
     text = dsc.read_text().split("[Components]", 1)[0]
     if "PcdCPUCoresStackBase|0xA760D000" not in text:
         raise ValueError("unexpected shennong DSC stack binding")
+    memory_flags = (f" -DFIRMWARE_REPORT_LIVE_MEMORY -DFIRMWARE_FDT_BASE={FDT_WINDOW_BASE:#x}ULL"
+                    f" -DFIRMWARE_FDT_END={FDT_WINDOW_END:#x}ULL") if report_live_memory else ""
     dsc.write_text(text.replace("PcdCPUCoresStackBase|0xA760D000",
                                 f"PcdCPUCoresStackBase|{stack_base:#x}") +
                    "[BuildOptions]\n" +
                    f"  *_CLANGPDB_AARCH64_CC_FLAGS = -DFIRMWARE_IMAGE_BASE={IMAGE_BASE:#x}ULL" +
                    (" -DFIRMWARE_BDS" if geometry else " -DFIRMWARE_UEFI_APP" if uefi_app else "") +
-                   (" -DFIRMWARE_H2" if h2_files else "") +
+                   (" -DFIRMWARE_H2" if h2_files else "") + memory_flags +
                    (" -DFIRMWARE_MENU_WITNESS" if menu_app else "") +
                    (" -DFIRMWARE_H2_MAPPED_INPUTS" if mapped_inputs else "") + "\n\n" +
                    "[Components]\n" + "".join(f"  {entry}\n" for entry in dsc_components))
@@ -477,8 +485,12 @@ def main():
                             help="require the diagnostic-only DarwinBoot and Mach-O/ADT pair")
     h2_profile.add_argument("--h2-native-entry", choices=H2_NATIVE_HEAP_SIZE,
                             help="pack the pinned source XNU checkpoint and select its memory/input policy")
+    parser.add_argument("--report-live-memory", action="store_true",
+                        help="inspect ABL's live FDT from UEFI BDS and halt before XNU")
     args = parser.parse_args()
 
+    if args.report_live_memory and args.h2_native_entry != "mapped-arm-init-timebase":
+        parser.error("--report-live-memory requires --h2-native-entry mapped-arm-init-timebase")
     if args.firmware_source and args.unixnu_source is None:
         parser.error("--firmware-source requires --unixnu-source")
     if (args.board_bds or args.uefi_app or args.menu_witness) and not args.firmware_source:
@@ -622,7 +634,7 @@ def main():
                    "-Y", "FLASH", "-Y", "DEPEX"]
     configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
               heap_size, darwinboot_sha256, fd_size, args.h2_native_entry in H2_NATIVE_MAPPED_PROFILES,
-              args.menu_witness)
+              args.menu_witness, args.report_live_memory)
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
@@ -648,6 +660,8 @@ def main():
     suffix = "h2" if args.h2_inputs else "bds" if geometry else "app" if args.uefi_app else "h1"
     if args.menu_witness:
         suffix = "menu"
+    if args.report_live_memory:
+        suffix = "live-memory"
     path = out / f"shennong-unixnu-uefi-{suffix}.img"
     path.write_bytes(result)
     print(f"Firmware volume at {FD_BASE:#x}, Image length {len(image)}, v0 length {len(result)}")

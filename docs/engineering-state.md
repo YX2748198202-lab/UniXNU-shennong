@@ -2,7 +2,9 @@
 
 ## 当前接力点（2026-12-01）
 
-- **H3/L7 文字输出候选已构建（L3/L4，实机待授权）。** 候选使用 XNU 原始 PE_putc 输出 XNU CONSOLE OK，并读回首字形。验收看蓝带下方白带以及白带下方的文字。[构建与验收条件](#h3-xnu-帧缓冲文字候选2026-12-01)
+- **H3/L7 当前已通过启动核与定时器检查点。** 00:23 实机浅蓝带与读回条件相符，00:24 核验原厂 Android 恢复。[定时器证据与交付](#h3-启动核与定时器候选2026-12-01)
+- **ABL 实时 FDT 内存取证通过（L5 子项）。** 00:36 的 BDS 屏幕确认 15 个非零内存段，00:41 已核验原厂 Android 恢复。当前正在核对 XNU 的 DRAM 属性语义和空洞处理。整机可分配范围、保留区归属及 DMA 待确认。[取证候选](#abl-实时-fdt-内存候选2026-12-01)
+- **原始 XNU 帧缓冲文字已通过实机。** 00:12 屏幕显示完整的 `XNU CONSOLE OK`。[实机证据](#h3-xnu-帧缓冲文字候选2026-12-01)
 
 - **帧缓冲控制台初始化已同步。** 交付提交 6ace1b7969c09892efa85a9f9701221a6171ce1a 经 [PR #23](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/23) 合入。远端 main 核验为 83a3d28767b9cf98cb6a9b6308ec04ef41e864cf，树与交付提交一致。Ubuntu 和 Porting Record CI 通过，合入时 macOS Runner 尚在排队。
 
@@ -382,6 +384,27 @@
 
 - 北京时间 00:23:30，经授权执行 `adb reboot bootloader`（退出 0）和 `fastboot boot shennong-unixnu-uefi-h2.img`。Fastboot 验证 shennong、Bootloader 模式、解锁、槽 B 可启动且标记成功。下载和启动均为 OKAY，总耗时 0.284 秒，退出 0。操作者确认蓝带下方为浅蓝带，本节列出的各项读回通过。00:24:52 只读 ADB 确认恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。
 - 下一项需要实机 DRAM 证据。固定 XNU `osfmk/arm/arm_init.c:635–670` 区分了内核管理的内存与整机 DRAM，并要求 `/chosen/dram-base` 和 `dram-size`。候选附加的参考 FDT 的 `/memory/reg` 四个单元均为零，只能用该 FDT 的已解析保留区做静态交叠检查。整机 DRAM 基址、大小与交接归属仍为 UNKNOWN。
+
+- 定时器节点经 [PR #25](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/25) 合入。交付提交 `a47802cb5cb9e2f56b47a2766f95d7f9237de827` 的树与远端 `main` 的 `8e01aaa283aac443839d8c6018c0dc6267c28290` 一致，并已用 `git ls-remote` 与祖先检查核验。初次 Porting Record 检查指出构建脚本还涉及内存和镜像组装，补齐两项后通过。Porting Record、Ubuntu 和 macOS 检查均通过。
+
+### ABL 实时 FDT 内存候选（2026-12-01）
+
+- 基线 `8e01aaa283aac443839d8c6018c0dc6267c28290` 加候选源码。沿用定时器候选构建参数，加 `--report-live-memory`。板级 BDS 从 `gFdtHobGuid` 取得 ABL 实际传入的 FDT，复查 FDT 映射窗和 splash 保留区，读取根节点内存项、保留表和静态保留区。BDS 显示摘要后停在 `wfe`，无 DarwinBoot 调用。固件仍使用 RAM 变量，BDS 要求 Block I/O、文件系统与 Fault Tolerant Write 协议均未安装。
+- 主机 ASan/UBSan 覆盖两种单元宽度、多段和显示截断、保留项交叠以及 FDT 字节保持不变。附加参考 FDT 返回 0 个非零段、1 个零长度段、41 个已解析的保留项、17 个未解析项、0 个 Image 交叠。该统计来自静态参考输入。
+- L3/L4 镜像 5,636,096 字节，SHA-256 `5e10aec4b2e989ca5ca336ebc61474091b891b9e2299e883336697dd9b1c8337`。Android v0、gzip 和两层固件卷回读通过。Image 范围 `[0xa8080000, 0xafed0000)`，与参考 FDT 的 41 个可解析区间无交叠。与定时器镜像相比 BootShim 和 Image 前缀字节一致，21 个内层 FFS 只有 BDS 变化，DEPEX 一致。
+- 北京时间 00:36:37，经授权执行 `adb reboot bootloader`（退出 0）及 `fastboot boot shennong-unixnu-uefi-live-memory.img`。只读预检确认 `shennong / 23116PN5BC`、原厂 Android 已启动、槽 B。Bootloader Fastboot 确认机型、解锁、槽 B 可启动且标记成功。下载与 Booting 均返回 OKAY，退出 0，总耗时 0.267 秒。00:41 的独立只读 ADB 检查确认原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
+- 屏幕十六进制字段 `A` 为标志位，`B` 为非零内存段数，`C` 的两个数字为地址、大小各自的单元数，`D` 为 FDT 字节数，`E` 为零长度段数，`F/G` 为已解析、未解析保留项数，`H` 为 Image 交叠项数。下方最多四行 `B` 和 `S`，分别为段基址与长度。`A` 位 `1/2/4/8` 依次代表头部错误、内存项不全、保留区不全、显示截断。
+- **真机屏幕验收（L5 子项）。** 操作者照片显示 `B=00000F`、`C=22`、`D=12F964`（1,243,492 字节）、`E=000001`、`F=000029` 和 `G=000011`，分别确认 15 个非零段、一个零长度段、41 个已解析保留项和 17 个未解析保留项。屏幕可列出四段，完整段列表未采集。圆角处的 `A` 和 `H` 精确值记为 UNKNOWN。保留项是条目数，可能描述同一物理区间。
+- 照片可读的四个基址为 `0x816e0800`、`0x81a40000`、`0x81cf5000`、`0x81f20000`，第一段长度为 `0x31f800`。后三段长度被摄像头部分遮挡。2026-11-29 原厂 Recovery 只读 `/proc/iomem` 独立记录了下列 `System RAM` 区间。Recovery 的起止地址为闭区间，表中转换为半开区间。
+
+| BDS 照片中的基址 | 原厂 Recovery 的对应区间 |
+| --- | --- |
+| `0x816e0800` | `[0x816e1000, 0x81a00000)` |
+| `0x81a40000` | `[0x81a40000, 0x81bff000)` |
+| `0x81cf5000` | `[0x81cf5000, 0x81d00000)` |
+| `0x81f20000` | `[0x81f20000, 0x824a0000)` |
+
+- **适用范围。** 实时 FDT 证实 ABL 交接时提供多段内存，附加静态参考只报告零长度段。Recovery 的内存登记也含 4 GiB 以上区间，其来源为 Recovery 内核。完整 ABL 段表、未解析保留区、整机内存归属和 DMA 仍待核验。下一步核对 XNU 的 `/chosen/dram-base`、`dram-size` 和 `is_dram_addr` 如何处理空洞，保留已验证的连续 Image 装载区。原图和日志留在仓库外。
 
 ## 交付分支（2026-11-29）
 
