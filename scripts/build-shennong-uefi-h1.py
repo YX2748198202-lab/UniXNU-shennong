@@ -31,7 +31,7 @@ H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-sta
                             "mapped-vm-segments", "mapped-vm-protection", "mapped-vm-ttbr",
                             "mapped-vm-active", "mapped-vm-return", "mapped-arm-init-console",
                             "mapped-arm-init-kprintf", "mapped-arm-init-video", "mapped-arm-init-text", "mapped-arm-init-timebase",
-                            "mapped-machine-startup", "mapped-vm-page-init")
+                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -161,6 +161,7 @@ H3_VM_KERNEL_SHA256 = {
     "mapped-arm-init-timebase": "471c0b16142ef9e218132a71834e9d4422570e734f9164333fde5adc4929a016",
     "mapped-machine-startup": "9c8cc660589edf4c7135d06f2e06f4567d90eb6a39ba3be7be212908ea0cae38",
     "mapped-vm-page-init": "34fbc0b0708a1971179bf7c2daece61a4d415d6898b91f0001f065a3888503da",
+    "mapped-vm-page-alloc": "791526031b992f1c940edc256c14d976b02eafeca61bf89ee8fe67f4336f23a9",
 }
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
 H3_STARTUP_INIT_KERNEL_SHA256 = "52e5024330bc17b7d7a214f285506729060369bf3bce786547d4430ff8350410"
@@ -567,6 +568,7 @@ def main():
                 "mapped-arm-init-timebase": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-machine-startup": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-vm-page-init": H3_VM_RETURN_ADT_SHAPE_SHA256,
+                "mapped-vm-page-alloc": H3_VM_RETURN_ADT_SHAPE_SHA256,
             }.get(args.h2_native_entry, H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
             expected = (H3_VM_KERNEL_SHA256[args.h2_native_entry], adt_shape_sha256)
         if fixture_digests != expected:

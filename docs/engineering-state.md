@@ -2,6 +2,8 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 首批 VM 页映射通过。** 01:42 金色带确认页桶与锁在诊断 RAM 内分配成功，首尾 EL1 可写翻译通过。下一项为运行并读回原始初始化循环与标签位图。[构建与实机证据](#h3-首次-vm-物理页映射候选2026-12-01)
+
 - **H3/L7 的 VM 页初始化检查点通过。** 01:22（北京时间）薄荷绿带确认 `VM_KERN_MEMORY_ANY` 读回，停点在 `PMAP_STEAL` 前。[候选证据](#h3-vm_page_bootstrap-候选2026-12-01)
 - **H3/L7 的 `machine_startup` 检查点通过。** 01:01 粉带确认原始 `machine_conf` 返回及 `machine_info` 读回，停在 `kernel_bootstrap` 前。[构建与真机证据](#h3-machine_startup-候选2026-12-01)
 - **H3/L7 当前已通过启动核与定时器检查点。** 00:23 实机浅蓝带与读回条件相符，00:24 核验原厂 Android 恢复。[定时器证据与交付](#h3-启动核与定时器候选2026-12-01)
@@ -426,6 +428,15 @@
 - 01:11（北京时间），主机重新计算镜像 SHA-256，并通过只读 ADB 确认 shennong 已回到原厂 Android、槽 B，启动完成。
 - 01:22:17（北京时间），经专项授权执行 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img`，均退出 0。只读 Fastboot 预检确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功。下载和启动均为 OKAY，总耗时 0.266 秒。操作者确认蓝带下方有薄荷绿带。01:24:54 只读 ADB 确认原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
 - **验收范围。** 薄荷绿带 `0xff20e090` 确认原始代码写入的 `VM_KERN_MEMORY_ANY` 指针与预期静态条目相同，引用计数为 2、标签为 255。停点在 `PMAP_STEAL` 之前。整机 DRAM、VM 页分配及完整 H3 等待后续验收。
+
+### H3 首次 VM 物理页映射候选（2026-12-01）
+
+- 构建基线为 GitHub `main` 的 `12edc5767e47b8f7807326d19e6a804aad8038fc` 加本候选源码。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/vm/vm_resident.c:1082,1156–1165,1231–1351` 进入 `STARTUP_SUB_PMAP_STEAL` 并分配页桶和锁。ARM pmap 的虚址窗与物理页游标见 `osfmk/arm/pmap/pmap.c:2306–2307,2686–2753`。
+- `--vm-page-alloc STOCK_FDT` 保留原始阶段回调，在两处原始分配调用前检查 loader RAM 预算、4 KiB 页对齐和空闲叶描述符。分配后读回两处地址、虚拟游标和首尾的 EL1 可写物理翻译。金色带（`0xffffae00`）确认这些检查通过，红带表示诊断检查失败。候选在页桶和锁初始化循环前停止。板级完整 DRAM 归属、正常 VM 页队列和完整 H3 待验证。
+- `--h2-native-entry mapped-vm-page-alloc` 构建 Android v0 镜像，5,627,904 字节，SHA-256 `7394ed6e6d536cb9f2475b8279d52f2876f9fb6468d057645746333ff11a8655`。Android v0、gzip 和两层固件卷回读通过。相较薄荷绿带候选，BootShim 不变，21 个内层 FFS 中仅 Mach-O 与诊断 ADT 变化。解压 Image 仍为 `[0xa8080000, 0xafed0000)`，参考 FDT 的 41 个已解析区间无交叠，17 项待核验。构建、回读与原始实机证据保存在仓库外。
+- 固定 UniXNU 的 14 个 Porting Record 领域和 27 项主机测试通过。
+- 北京时间 01:42:08，经专项授权执行 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img`，两条命令均退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且已标记成功。下载和启动均为 OKAY，总耗时 0.269 秒。操作者确认蓝带下方为金色带，达到本节 H3/L7 检查点。01:43:25–34 只读 ADB 核验回到原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。
+- 下一次候选沿固定 XNU `osfmk/vm/vm_resident.c:1165–1179` 执行并读回页桶、锁及标签位图。单独核算 `pmap_startup` 对 resident page 数组和自由页队列的依赖。
 
 ## 交付分支（2026-11-29）
 
