@@ -4,7 +4,8 @@
 
 - **启动核与处理器集合通过真机验收（2026-11-30 00:52，中国时间，H3/L7）。** 操作者看到蓝带下方紫带。原始 `cpu_init` 与 `processor_bootstrap` 返回，启动核运行标志、定时器截止值、处理器数组登记及集合链接读回吻合。00:54 已核验恢复原厂 Android。[实机证据](#h3-启动核与处理器集合实机验收2026-11-30)
 - **原始 VM 初始页表通过真机检查（2026-11-30 12:17，中国时间，H3/L7 检查点）。** Fastboot 下载和启动均返回 OKAY。操作者看到蓝带下方亮绿带，确认 `arm_vm_init` 分配并清零前两张 4 KiB 页表，物理分配游标前进 8 KiB。12:22 只读 ADB 确认恢复原厂 Android 16、槽 B，系统已完成启动。[真机证据](#h3-原始-vm-初始页表实机验收2026-11-30)
-- **下一项。** 按固定 XNU 的映射路径核算动态页表写入和可用物理内存边界。后续页表、SMP、定时器中断和完整 L7 待验证。
+- **初始 VM 页表已交付。** PR #14 合入 GitHub `main`，远端核验为 `d17888d4f73028443bea74987866e242e12108a8`。交付树一致，Porting Record 和 Ubuntu/macOS 检查均通过。
+- **VM 可用范围与一级页表扩展通过真机验收（2026-11-30 12:35，中国时间，H3/L7 检查点）。** 蓝带下方青带确认 `avail_end`、`real_avail_end`、首批一级描述符与二级表清零、分配游标读回一致。12:36 已确认恢复原厂 Android。完整 VM 初始化、SMP 和定时器中断待验证。[真机证据](#h3-vm-可用范围与一级页表扩展实机验收2026-11-30)
 - **启动核与处理器集合已交付。** PR #13 合入 GitHub `main`，远端 SHA 为 `e7533493a7d8637ebd47bd0ad67d5f164825f81c`。七个交付文件、Porting Record 及 Ubuntu/macOS CI 均已核验。
 - **启动锁与定时器队列已交付。** PR #12 合入 GitHub `main`，远端 SHA 为 `c0f63ce0455d8b6aa60ad43e2e750176a4c27ea5`。七个交付文件、Porting Record 及 Ubuntu/macOS CI 均已核验。
 
@@ -254,6 +255,15 @@
 - 原始 `early_random` 要求启动器提供 64 字节熵，依据 `osfmk/prng/prng_random.c:54–66,186–210` 和 `pexpert/gen/pe_gen.c:175–210`。本轮使用构建主机为一次 RAM 诊断生成的 64 字节随机种子。独立构建所得 Mach-O 逐字节一致，两份 ADT 仅种子不同，封装器拒绝全零种子和其他形状变化。
 - 使用 `--vm-bootstrap STOCK_FDT` 和 `--h2-native-entry mapped-vm-bootstrap`。测试脚本 blob 为 `1b3cde9bb422d862be7c6caf6d5b6dcddccd12cf` 和 `a5dc0857beb6261e9f6f508f467cb828809a4043`。当前本地 Android v0 镜像 5,627,904 字节，SHA-256 为 `e5e7f20c58328cd1d287ac0163b37881eb736b691de3f28ddd3faeaa5f498d94`。两层固件卷和三项内嵌载荷读回通过，BootShim 不变，内层 21 项仅 Mach-O 与 ADT 变化。41 个静态 FDT 范围与 Image 无交叠，17 个待解析。种子和含种子的产物保存在仓库外。
 - 中国时间 12:17:53，`adb reboot bootloader` 退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁及槽 B 可启动、标记成功、重试计数 6。`fastboot boot shennong-unixnu-uefi-h2.img` 下载和启动均返回 OKAY，退出 0，总耗时 0.269 秒。操作者看到蓝带下方亮绿带。该标记确认两页依次位于 `TopOfKernelData` 和下一页，游标前进 8 KiB，两页读回均为零。候选在写入 `avail_end` 和扩展页表前停住。12:22 只读 ADB 确认恢复原厂 Android 16、槽 B，系统已完成启动。
+
+### H3 VM 可用范围与一级页表扩展实机验收（2026-11-30）
+
+- 设备基线 `d17888d4f73028443bea74987866e242e12108a8`，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。固定 DarwinBoot 的 `Driver/DarwinBoot.c:26,667–699,726–748,1045–1087` 与 `Driver/MemoryWindow.h:22` 表明 256 MiB 是带排除项的名义窗口。加载器分配连续 head，已用区末端追加 32 MiB。诊断仅把 XNU 内的启动参数副本限制在该 head 与 Image RAM 交集内，保留上两轮的启动镜像布局和内存外设设置。
+- 固定 XNU 路径见 `osfmk/arm/arm_init.c:475–511` 和 `osfmk/arm64/arm_vm_init.c:1792–1818,1833–1898,1947–1988`。镜像内的可用物理范围、不到 1 GiB 的随机偏移和 16 MiB 补充区使原始首轮一级页表循环至多分配两张 4 KiB 二级页表。合计四张页的写入预检位于保留区内。
+- 使用 `--vm-mappings STOCK_FDT` 与 `--h2-native-entry mapped-vm-mappings`。候选 5,619,712 字节，SHA-256 `7cd7b43e64cdf1d1286b1ac0f8d82166cb299f56e97ff8af5ae0fe291174beaf`。独立 XNU 样件逐字节复现，两份 ADT 仅诊断随机种子不同。两层固件卷及三个固定输入回读通过。BootShim 不变，21 个内层 FFS 中仅 Mach-O 和 ADT 改变。41 个已解析 FDT 区间与 Image 无交叠，17 个待解析。主机 27 项测试和 14 个 Porting Record 领域通过。
+- 蓝带下方青带要求原始 `avail_end` 和 `real_avail_end` 匹配限额，一级描述符指向依次分配的二级页表，二级表全部为零且物理游标与页数一致。红带表示至少一项检查失败。停点在初始 Mach-O 段处理和 TTBR 切换之前。脚本 blob 为 `4bf433917a99a8386d8617880ef48c5ca3276319` 与 `504709815c1274795493dfe8ff7b54def199829e`。
+- 中国时间 12:35:13，已授权的 `adb reboot bootloader` 退出 0。Fastboot 确认 `shennong`、Bootloader 模式、已解锁、槽 B 可启动且标记成功，重试计数 6。`fastboot boot shennong-unixnu-uefi-h2.img` 下载与启动均返回 `OKAY`，退出 0，耗时 0.267 秒。操作者确认蓝带下方出现青带。12:36:52 只读 ADB 核验恢复原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。
+- 主机预查了同一 Mach-O 中接下来的两个边界。下一项是在 `_arm_vm_prot_init` 的调用点 `0xfffffff007410b18`，用 `LC_SEGMENT_64` 核验 XNU 读取的段地址与长度。固定 XNU `osfmk/arm64/arm_vm_init.c:1997–2104` 在该位置已读完段信息，尚未生成段保护映射。其后 `:2148–2163` 会切换 TTBR1 并用空表替换 TTBR0，现有标记通过 TTBR0 的同址入口退出。测试切换本身前，需先在新页表中验证诊断出口的映射。
 
 ## 交付分支（2026-11-29）
 

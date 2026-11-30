@@ -27,7 +27,7 @@ H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-sta
                             "mapped-bootstrap-tables", "mapped-bootstrap-mmu", "mapped-arm-init",
                             "mapped-platform-expert", "mapped-boot-timer", "mapped-cpu-topology",
                             "mapped-boot-cpu-data", "mapped-early-rtclock", "mapped-startup-init",
-                            "mapped-processor-init", "mapped-vm-bootstrap")
+                            "mapped-processor-init", "mapped-vm-bootstrap", "mapped-vm-mappings")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -137,6 +137,7 @@ H2_MMU_ENTRY_FIXTURE_SHA256 = ("cfced36fdf5bbeec6e411c3cf2c441f575805eb1e1993ffc
 
 # Each native profile halts at a bounded checkpoint in source-built XNU.
 H2_NATIVE_KERNEL_SHA256 = "d149ec470f596f19b40d6b538f2a0eae34819a6b0fd3dac3c9b3454f263767a9"
+H3_VM_MAPPINGS_KERNEL_SHA256 = "a71f5b0f53c0aefe4e1cd852acab40ec2e81216542d7a0e92ae590d7706c2fe3"
 H3_VM_BOOTSTRAP_KERNEL_SHA256 = "40906e509d908e7c528764f7ef028a938c349bf9af1a041d84451663ef687a49"
 H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256 = "fb7730667c9929995f03ba6f1a8c8cc983c453ac95ed9046c92daeb15f377c54"
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
@@ -507,7 +508,7 @@ def main():
             expected = (H3_STARTUP_INIT_KERNEL_SHA256, H3_CPU_TOPOLOGY_SHA256[1])
         elif args.h2_native_entry == "mapped-processor-init":
             expected = (H3_PROCESSOR_INIT_KERNEL_SHA256, H3_CPU_TOPOLOGY_SHA256[1])
-        elif args.h2_native_entry == "mapped-vm-bootstrap":
+        elif args.h2_native_entry in ("mapped-vm-bootstrap", "mapped-vm-mappings"):
             # Only the private one-run seed bytes may vary in this fixture.
             adt = args.h2_inputs[2].read_bytes()
             tag = struct.pack("<32sI", b"random-seed", 64)
@@ -520,7 +521,9 @@ def main():
                 parser.error("VM bootstrap ADT seed must be complete and nonzero")
             normalized = adt[:seed_start] + bytes(64) + adt[seed_end:]
             fixture_digests = (fixture_digests[0], hashlib.sha256(normalized).hexdigest())
-            expected = (H3_VM_BOOTSTRAP_KERNEL_SHA256, H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
+            vm_kernel_sha256 = (H3_VM_MAPPINGS_KERNEL_SHA256 if args.h2_native_entry == "mapped-vm-mappings"
+                                else H3_VM_BOOTSTRAP_KERNEL_SHA256)
+            expected = (vm_kernel_sha256, H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
         if fixture_digests != expected:
             parser.error("--h2-native-entry requires the pinned source XNU checkpoint and ADT")
         darwinboot_sha256 = DARWINBOOT_NATIVE_MAPPED_SHA256
