@@ -2,9 +2,13 @@
 
 ## 当前接力点（2026-11-30）
 
+- **H3/L7 首条原始 `kprintf` 检查点通过（2026-11-30 23:49，北京时间）。** Fastboot 下载和启动均为 OKAY，退出 0。操作者看到蓝带下方亮绿带，确认原始调用返回、启动阶段仍为 4、串口模式为 0，且 `PE_kputc` 指向 `console_write_unbuffered`。23:51:52 只读 ADB 确认已恢复原厂 Android。下一项是移除本诊断路径中未经确认的 BCM2837 panic-log 映射，验证小米帧缓冲控制台初始化。 [实机与构建证据](engineering-state.md#h3-首条原始-kprintf-候选2026-11-30)
+
+- **早期调试节点已同步。** 交付提交 `5d859bfab772ad7722b3074993b907ad26907b81` 经 [PR #21](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/21) 合入。Ubuntu、macOS 和 Porting Record CI 均通过。`git ls-remote` 确认 GitHub `main` 为 `2f1bf6f72315a90fe58682890ea2e03e0dc4aea2`，交付树与远端一致。
+
 - **H3/L7 的 `arm_init` 早期调试检查点通过（2026-11-30 23:39，北京时间）。** Fastboot 下载与启动均返回 OKAY，退出 0。操作者更正后确认蓝带下方是紫带。原始 `arm_init` 保持新页表，经过 `PE_consistent_debug_inherit`、`serial_init`，并从 `STARTUP_SUB_KPRINTF` 返回。读回启动阶段为 4，串口初始化返回 0。第一条 `kprintf`、物理 UART 和完整 H3 待验收。 [实机与构建证据](engineering-state.md#h3-arm_init-早期调试候选2026-11-30)
 
-- **下一项。** 核对第一条原始 `kprintf` 和随后控制台初始化路径，复用已验收的新页表与 RAM 内镜像封装。23:44:05 只读 ADB 确认已恢复原厂 Android 16、槽 B，系统已完成启动。
+- **原厂恢复。** 23:44:05 只读 ADB 确认原厂 Android 16 已完成启动，槽 B。
 
 - **`arm_vm_init` 返回节点已同步。** PR #20 的交付分支提交为 `285bf69a8be27bab1307b9ce33a16bf87f29c867`。`git ls-remote` 核验 GitHub `main` 为 `bfcaf58703efdc34c45ea19fea0332346f8e84a4`，交付树与远端一致。PR 上的 Ubuntu、macOS 和 Porting Record CI 均已通过。
 

@@ -53,10 +53,13 @@ modes.add_argument("--vm-return", type=Path, metavar="STOCK_FDT",
                    help="verify native arm_vm_init return after bounded pmap and L3 table allocation")
 modes.add_argument("--arm-init-console", type=Path, metavar="STOCK_FDT",
                    help="verify native arm_init reaches early kprintf startup with no UART")
+modes.add_argument("--arm-init-kprintf", type=Path, metavar="STOCK_FDT",
+                   help="verify native kprintf and serial selection before platform video setup")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-vm_return = args.vm_return or args.arm_init_console
+arm_init_console = args.arm_init_console or args.arm_init_kprintf
+vm_return = args.vm_return or arm_init_console
 vm_active = args.vm_active or vm_return
 vm_ttbr = args.vm_ttbr or vm_active
 vm_protection = args.vm_protection or vm_ttbr
@@ -457,7 +460,7 @@ if vm_return is not None:
     assert le_u32(binary, mapped(0xfffffff0074110d4)) == 0x97ff825c  # bl _pmap_bootstrap
     assert le_u32(binary, mapped(0xfffffff007411408)) == 0xd65f03c0  # ret
 
-if args.arm_init_console is not None:
+if arm_init_console is not None:
     console_hook = 0xfffffff0079e0a3c
     # The intervening instructions do not address SP or repurpose x22/x23.
     # The native calls preserve those registers and use stack below SP.
@@ -467,6 +470,19 @@ if args.arm_init_console is not None:
         0xb0ffb4e0)
     startup_phase_address = 0xfffffff007169280
     assert f"{startup_phase_address:016x} s _startup_phase\n" in symtab
+
+    if args.arm_init_kprintf is not None:
+        # Keep the original kprintf and serial selection. Stop before the
+        # pinned PE_create_console path can map the Apple panic-log area.
+        console_hook = 0xfffffff0079e0b58
+        assert struct.unpack_from("<7I", binary, mapped(0xfffffff0079e0a3c)) == (
+            0xb0ffb4e0, 0x91155400, 0x97ff172f, 0xf0ffbc74,
+            0x91232294, 0xb900029f, 0x90ffb320)
+        assert le_u32(binary, mapped(console_hook)) == 0x97ff152a  # bl _PE_create_console
+        pe_kputc = 0xfffffff007201d48
+        console_write_unbuffered = 0xfffffff0073e0a58
+        assert f"{pe_kputc:016x} S _PE_kputc\n" in symtab
+        assert f"{console_write_unbuffered:016x} S _console_write_unbuffered\n" in symtab
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -1301,6 +1317,15 @@ arm_init_console_witness:
     ldr w9, [x9]
     cmp w9, #4
     ccmp w19, #0, #0, eq
+#ifdef SHENNONG_ARM_INIT_KPRINTF
+    // Serial mode is read via the original arm_init x20 alias.
+    ldr w9, [x20]
+    ccmp w9, #0, #0, eq
+    ldr x9, =xnu_pe_kputc
+    ldr x9, [x9]
+    ldr x10, =xnu_console_write_unbuffered
+    ccmp x9, x10, #0, eq
+#endif
     cset x15, eq
     b console_restore_tables
 #else
@@ -1885,7 +1910,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_ARM_INIT_CONSOLE)
+#if defined(SHENNONG_ARM_INIT_KPRINTF)
+    // 0xff00ff00 = RGB(0, 255, 0).
+    mov w15, #0xff00
+    movk w15, #0xff00, lsl #16
+#elif defined(SHENNONG_ARM_INIT_CONSOLE)
     // 0xff8000ff = RGB(128, 0, 255).
     mov w15, #0xff
     movk w15, #0xff80, lsl #16
@@ -2149,9 +2178,13 @@ if vm_mappings is not None:
             linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                                   for key, (address, _) in vm_return_symbols.items())
             linked_symbols.append(f'--defsym=xnu_active_resume={ttbr_complete_hook + 4:#x}')
-            if args.arm_init_console is not None:
+            if arm_init_console is not None:
                 cc.append('-DSHENNONG_ARM_INIT_CONSOLE')
                 linked_symbols.append(f'--defsym=xnu_console_startup_phase={startup_phase_address:#x}')
+                if args.arm_init_kprintf is not None:
+                    cc.append('-DSHENNONG_ARM_INIT_KPRINTF')
+                    linked_symbols.extend([f'--defsym=xnu_pe_kputc={pe_kputc:#x}',
+                                           f'--defsym=xnu_console_write_unbuffered={console_write_unbuffered:#x}'])
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
                                '--defsym=xnu_arm_vm_prot_init=0xfffffff00740f870',
                                f'--defsym=xnu_vm_prot_resume={vm_segments_hook + 4:#x}',
@@ -2217,7 +2250,7 @@ if check_mmu:
         hooks.append((processor_return_hook, 'processor_return_witness'))
     if vm_fdt is not None:
         hooks.append((vm_call, 'vm_call_witness'))
-        if args.arm_init_console is not None:
+        if arm_init_console is not None:
             hooks.append((console_hook, 'arm_init_console_witness'))
         if vm_ttbr is not None:
             hooks.extend([(vm_segments_hook, 'vm_ttbr_allocation_witness'),
@@ -2260,6 +2293,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native kprintf and serial selection, before PE_create_console'
+                         if args.arm_init_kprintf is not None else
                          'after original arm_init reaches STARTUP_SUB_KPRINTF with no serial device'
                          if args.arm_init_console is not None else
                          'after native arm_vm_init returns with pmap and both L3 batches initialized'

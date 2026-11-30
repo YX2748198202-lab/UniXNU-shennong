@@ -2,9 +2,13 @@
 
 ## 当前接力点（2026-11-30）
 
+- **H3/L7 首条原始 `kprintf` 检查点通过（2026-11-30 23:49，北京时间）。** Fastboot 下载和启动均为 OKAY，退出 0。操作者看到蓝带下方亮绿带，确认原始调用返回、启动阶段仍为 4、串口模式为 0，且 `PE_kputc` 指向 `console_write_unbuffered`。下一项是移除本诊断路径中未经确认的 BCM2837 panic-log 映射，验证小米帧缓冲控制台初始化。 [实机与构建证据](#h3-首条原始-kprintf-候选2026-11-30)
+
+- **早期调试节点已同步。** 交付提交 `5d859bfab772ad7722b3074993b907ad26907b81` 经 [PR #21](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/21) 合入。Ubuntu、macOS 和 Porting Record CI 均通过。`git ls-remote` 确认 GitHub `main` 为 `2f1bf6f72315a90fe58682890ea2e03e0dc4aea2`，交付树与远端一致。
+
 - **H3/L7 的 `arm_init` 早期调试检查点通过（2026-11-30 23:39，北京时间）。** Fastboot 下载与启动均返回 OKAY，退出 0。操作者更正后确认蓝带下方是紫带。原始 `arm_init` 保持新页表，经过 `PE_consistent_debug_inherit`、`serial_init`，并从 `STARTUP_SUB_KPRINTF` 返回。读回启动阶段为 4，串口初始化返回 0。第一条 `kprintf`、物理 UART 和完整 H3 待验收。 [实机与构建证据](#h3-arm_init-早期调试候选2026-11-30)
 
-- **下一项。** 核对第一条原始 `kprintf` 和随后控制台初始化路径，复用已验收的新页表与 RAM 内镜像封装。23:44:05 只读 ADB 确认已恢复原厂 Android 16、槽 B，系统已完成启动。
+- **原厂恢复。** 23:44:05 只读 ADB 确认原厂 Android 16 已完成启动，槽 B。
 
 - **`arm_vm_init` 返回节点已同步。** PR #20 的交付分支提交为 `285bf69a8be27bab1307b9ce33a16bf87f29c867`。`git ls-remote` 核验 GitHub `main` 为 `bfcaf58703efdc34c45ea19fea0332346f8e84a4`，交付树与远端一致。PR 上的 Ubuntu、macOS 和 Porting Record CI 均已通过。
 
@@ -333,6 +337,15 @@
 - 23:39:54（北京时间），执行 `adb reboot bootloader`，退出 0。Fastboot 确认 `shennong`、Bootloader 模式、已解锁且槽 B 可启动并标记成功。对上述 SHA-256 镜像执行 `fastboot boot`，下载和启动均为 OKAY，退出 0，总耗时 0.267 秒。操作者将最初报告的颜色更正为蓝带下方紫带，与成功分支 `0xff8000ff` 对应。成功标记在启动阶段 4、原始 `serial_init` 返回 0、旧页表恢复和关闭转换检查之后写入。
 - 实测覆盖单启动核和诊断 ADT，停在原始 `kprintf` 调用前。物理 UART、正常控制台输出和完整 H3 仍待验证。23:44:05（北京时间），只读 ADB 核对 `shennong / 23116PN5BC`、原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`，Fastboot 枚举 0 台。
 - 交付前 `bash scripts/check-host.sh UNIXNU_SOURCE OUTPUT_DIR origin/main` 通过 27 项主机测试及 14 个 Porting Record 领域检查。
+
+### H3 首条原始 kprintf 候选（2026-11-30）
+
+- 基线 GitHub `main` `2f1bf6f72315a90fe58682890ea2e03e0dc4aea2`，使用固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。原始调用链见 `osfmk/arm/arm_init.c:532–580`。新模式保留位于 `0xfffffff0079e0a44` 的 `kprintf` 调用，在 `0xfffffff0079e0b58` 替换 `PE_create_console` 调用。固定 Mach-O 的符号与指令断言确认停点和回读地址。`pexpert/arm/pe_kprintf.c:58–72` 定义串口不可用时的 `console_write_unbuffered` 回退。
+- 固定 Mach-O 的 `PE_create_console` 在 `0xfffffff0079a6014–0xfffffff0079a6020` 对 Apple panic-log 物理地址 `0x3c0fc000` 请求映射 16 KiB。它随后读取映射地址并可能在 `0xfffffff0079a6090` 调用 `bzero`。源码见 `pexpert/arm/pe_init.c:103–108,520–533`。此区域在 shennong 上的归属为 UNKNOWN。此次候选在调用前拦截，后续需在设备配置移除固定 Apple panic-log 地址，并验证原机帧缓冲映射后再运行平台视频初始化。
+- 使用 `--arm-init-kprintf STOCK_FDT` 与 `--h2-native-entry mapped-arm-init-kprintf`。5,619,712 字节镜像 SHA-256 `1af9a6677059e85c311124216470b50de68d0c92fc9cb26270639f1692dc07f0`。两层 FV 与 Android v0 回读通过。21 个 FFS 中仅 Mach-O 和 ADT 改变，固定 BootShim 与 DarwinBoot 一致，41 个已解析 FDT 区间无交叠，17 个仍未解析。`--arm-init-console` 对照 Mach-O 与 23:39 实机载荷一致。
+- 亮绿带表示原始 `kprintf` 已返回、阶段值仍为 4、串口初始化返回 0、串口模式为 0，且 `PE_kputc` 指向 `console_write_unbuffered`。红带表示读回失败。真机物理 UART、实际文本输出和完整控制台仍待验收。此镜像沿用 RAM 临时启动路径。
+- 23:49:31（北京时间），经授权执行 `adb reboot bootloader`，退出 0。Fastboot 核对 shennong、Bootloader 模式、解锁与槽 B 可启动且标记成功。上述 SHA-256 镜像使用 `fastboot boot` 临时启动，下载及启动均为 OKAY，退出 0，耗时 0.268 秒。操作者确认蓝带下方是亮绿带，与通过分支 `0xff00ff00` 对应。23:51:52（北京时间），只读 ADB 确认设备回到原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。本节点通过 27 项主机测试与 14 个 Porting Record 领域检查。
+- 固定 XNU 的 `pexpert/pexpert/arm64/BCM2837.h:63–64` 定义了该旧 panic-log 地址及长度。下一版需要只隔离诊断路径的旧映射，并核对 native framebuffer 映射实际覆盖范围。
 
 ## 交付分支（2026-11-29）
 
