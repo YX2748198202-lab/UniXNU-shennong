@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 启动核与定时器检查点通过（2026-12-01 00:23，北京时间）。** 操作者确认蓝带下方有浅蓝带。启动核空闲配置、重置入口与时基字段读回吻合，架构定时器控制位通过，IRQ/FIQ 仍屏蔽。00:24:52 只读 ADB 确认恢复原厂 Android，槽 B，启动完成。下一步核对实机交接的 DRAM 范围，再推进 `machine_startup`。[构建与实机证据](engineering-state.md#h3-启动核与定时器候选2026-12-01)
+- **帧缓冲文字节点已同步。** 交付提交 `6edde404584322117251f7e4d0b09f99161f4f3d` 经 [PR #24](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/24) 合入。远端 `main` 核验为 `9d7b50e3a25bdaa45accfe721300881de04a825f`，交付树一致。Porting Record、Ubuntu 与一轮 macOS 检查通过。
+
 - **H3/L7 帧缓冲文字实机通过（2026-12-01 00:12，北京时间）。** RAM 临时启动后，操作者看到蓝带下方白带和完整的 `XNU CONSOLE OK`。原始 `PE_putc` 写入、光标和首字形读回通过。00:13:51 只读 ADB 确认恢复原厂 Android，槽 B，启动完成。下一项是 `arm_init` 的启动核 idle 初始化与晚期 Platform Expert，先核对 Qualcomm 路径所用的计数器和寄存器。[构建与实机证据](engineering-state.md#h3-xnu-帧缓冲文字候选2026-12-01)
 
 - **帧缓冲控制台初始化已同步。** 交付提交 6ace1b7969c09892efa85a9f9701221a6171ce1a 经 [PR #23](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/23) 合入。远端 main 核验为 83a3d28767b9cf98cb6a9b6308ec04ef41e864cf，树与交付提交一致。Ubuntu 和 Porting Record CI 通过，合入时 macOS Runner 尚在排队。
