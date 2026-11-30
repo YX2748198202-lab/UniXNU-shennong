@@ -59,10 +59,12 @@ modes.add_argument("--arm-init-video", type=Path, metavar="STOCK_FDT",
                    help="verify native framebuffer console setup without the BCM2837 panic log")
 modes.add_argument("--arm-init-text", type=Path, metavar="STOCK_FDT",
                    help="verify bounded text output through the native early XNU console")
+modes.add_argument("--arm-init-timebase", type=Path, metavar="STOCK_FDT",
+                   help="verify native boot CPU idle state and masked architectural timer setup")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-arm_init_video = args.arm_init_video or args.arm_init_text
+arm_init_video = args.arm_init_video or args.arm_init_text or args.arm_init_timebase
 arm_init_kprintf = args.arm_init_kprintf or arm_init_video
 arm_init_console = args.arm_init_console or arm_init_kprintf
 vm_return = args.vm_return or arm_init_console
@@ -522,6 +524,29 @@ if arm_init_console is not None:
                 "vc_color_fore": (0xfffffff007af5404, "b _vc_color_fore"),
                 "iso_font": (0xfffffff0079fbfe0, "D _iso_font"),
             })
+        if args.arm_init_timebase is not None:
+            platform_halt = 0xfffffff0079e0ba8
+            # The literal pool requires 8-byte section alignment.
+            platform_tail = (platform_halt + 4 + 7) & ~7
+            platform_config_branch = 0xfffffff0079e0b88
+            platform_end = 0xfffffff0079e0d68
+            assert f"{platform_end:016x} s _io_map_init\n" in symtab
+            # Only this pinned native tail is reachable before the new halt.
+            assert struct.unpack_from("<17I", binary, mapped(console_hook + 4)) == (
+                0x97e8ae24, 0x102ae7a1, 0xd503201f, 0x52800020, 0x97ff143d,
+                0xd0ffbd08, 0x91069108, 0x39400108, 0x36000a48, 0x97e8f093,
+                0x52800020, 0x97e8ad96, 0x97e7f7a8, 0x97ff1999, 0x52800020,
+                0x97e8f5f0, 0xa9027fff)
+            video_symbols.update({
+                "late_soc_phys": (0xfffffff007acf450, "S _gSocPhys"),
+                "late_idle_enable": (0xfffffff007a8b058, "S _idle_enable"),
+                "late_reset_data": (0xfffffff007182180, "S _ResetHandlerData"),
+                "late_resume_cpu": (0xfffffff00741a000, "S _resume_idle_cpu"),
+                "late_kperf_status": (0xfffffff007a8a91c, "S _kperf_status"),
+                "late_kptimer": (0xfffffff0079fbf28, "d _kptimer"),
+                "late_stop_clocks": (0xfffffff007201da0, "S _bootarg_stop_clocks"),
+            })
+            assert le_u32(binary, mapped(0xfffffff0079a50e0)) == 0xd65f03c0  # pe_init_fiq
         for address, name in video_symbols.values():
             assert f"{address:016x} {name}\n" in symtab
 
@@ -1375,7 +1400,86 @@ arm_init_console_witness:
     ldr x10, [x10]
     ldr x11, =xnu_console_write_char
     ccmp x10, x11, #0, eq
-#ifdef SHENNONG_ARM_INIT_TEXT
+#if defined(SHENNONG_ARM_INIT_TIMEBASE)
+    b platform_guard
+
+    // Put the witnesses after the native instructions this candidate runs.
+    .pushsection .shennong_platform, "ax"
+platform_guard:
+    b.ne platform_failed
+    // Keep IRQ/FIQ masked and take the no-controller path in Platform Expert.
+    mrs x8, daif
+    and x8, x8, #0xc0
+    cmp x8, #0xc0
+    b.ne platform_failed
+    ldr x8, =xnu_late_soc_phys
+    ldr x8, [x8]
+    cbnz x8, platform_failed
+    // Require inactive profiling timers and debug clock hooks.
+    ldr x8, =xnu_late_kperf_status
+    ldar w8, [x8]
+    cmp w8, #2
+    b.eq platform_failed
+    ldr x8, =xnu_late_kptimer
+    ldr w8, [x8, #0x10]
+    cbnz w8, platform_failed
+    ldr x8, =xnu_late_stop_clocks
+    ldr w8, [x8]
+    cbnz w8, platform_failed
+    mov w0, #1
+    b xnu_idle_resume
+
+platform_witness:
+    // Check the original idle initialization published the expected state.
+    ldr x8, =xnu_late_idle_enable
+    ldr w8, [x8]
+    cmp w8, #1
+    b.ne platform_failed
+    ldr x8, =xnu_late_reset_data
+    ldp x9, x10, [x8]
+    cbnz x9, platform_failed
+    ldr x8, =xnu_cpu_data_entries
+    sub x8, x8, x22
+    add x8, x8, x23
+    cmp x10, x8
+    b.ne platform_failed
+    ldr x8, =xnu_boot_cpu_data
+    ldr x9, [x8, #0xa8]
+    ldr x10, =xnu_late_resume_cpu
+    sub x10, x10, x22
+    add x10, x10, x23
+    cmp x9, x10
+    b.ne platform_failed
+    ldr w9, [x8, #0x64]
+    mov w10, #0x7fffffff
+    cmp w9, w10
+    b.ne platform_failed
+    ldp x9, x10, [x8, #0x50]
+    orr x9, x9, x10
+    cbnz x9, platform_failed
+
+    // Confirm the native control writes while IRQ and FIQ remain masked.
+    isb
+    mrs x8, daif
+    and x8, x8, #0xc0
+    cmp x8, #0xc0
+    b.ne platform_failed
+    mrs x8, cntv_ctl_el0
+    and x8, x8, #3
+    cmp x8, #1
+    b.ne platform_failed
+    mrs x8, cntp_ctl_el0
+    and x8, x8, #3
+    cmp x8, #2
+    b.ne platform_failed
+    mov x15, #1
+    b console_restore_tables
+platform_failed:
+    mov x15, #0
+    b console_restore_tables
+    .ltorg
+    .popsection
+#elif defined(SHENNONG_ARM_INIT_TEXT)
     b arm_init_text_witness
 
     // This diagnostic halts before arm_init's platform tail. Place the
@@ -2115,7 +2219,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_ARM_INIT_TEXT)
+#if defined(SHENNONG_ARM_INIT_TIMEBASE)
+    // Sky blue = RGB(64, 192, 255).
+    mov w15, #0xc0ff
+    movk w15, #0xff40, lsl #16
+#elif defined(SHENNONG_ARM_INIT_TEXT)
     // White is the pass stripe for the native text and glyph readback.
     mov w15, #-1
 #elif defined(SHENNONG_ARM_INIT_VIDEO)
@@ -2401,6 +2509,9 @@ if vm_mappings is not None:
                     cc.append('-DSHENNONG_ARM_INIT_VIDEO')
                     if args.arm_init_text is not None:
                         cc.append('-DSHENNONG_ARM_INIT_TEXT')
+                    if args.arm_init_timebase is not None:
+                        cc.append('-DSHENNONG_ARM_INIT_TIMEBASE')
+                        linked_symbols.append(f'--defsym=xnu_idle_resume={console_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                                           for key, (address, _) in video_symbols.items())
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
@@ -2430,6 +2541,9 @@ section_layout = []
 main_section = []
 if args.arm_init_text is not None:
     section_layout = [f'--section-start=.shennong_text={console_text_start:#x}']
+    main_section = ['--only-section=.text']
+elif args.arm_init_timebase is not None:
+    section_layout = [f'--section-start=.shennong_platform={platform_tail:#x}']
     main_section = ['--only-section=.text']
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, *section_layout,
                 '-e', '_start', out/'entry.o', '-o', entry_elf], check=True)
@@ -2514,6 +2628,38 @@ if args.arm_init_text is not None:
     assert f"{console_text_start:016x} t arm_init_text_witness\n" in symbols
     modified[console_text_offset:console_text_offset + len(console_text_patch)] = console_text_patch
 
+if args.arm_init_timebase is not None:
+    platform_bin = out / 'platform-tail.bin'
+    subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_platform',
+                    entry_elf, platform_bin], check=True)
+    platform_patch = platform_bin.read_bytes()
+    platform_offset = mapped(platform_tail)
+    assert 0 < len(platform_patch) <= platform_end - platform_tail
+    assert mapped(platform_tail + len(platform_patch) - 1) == (
+        platform_offset + len(platform_patch) - 1)
+    platform_symbols = dict((label, int(address, 16)) for address, _, label in
+                            (line.split() for line in symbols.splitlines())
+                            if label in {"platform_guard", "platform_witness", "platform_failed"})
+    assert platform_symbols["platform_guard"] == platform_tail
+    target = platform_symbols["platform_witness"]
+    failed = platform_symbols["platform_failed"]
+    assert platform_tail < target < failed < platform_tail + len(platform_patch)
+    modified[platform_offset:platform_offset + len(platform_patch)] = platform_patch
+    halt_offset = mapped(platform_halt)
+    modified[halt_offset:halt_offset + 4] = branch(platform_halt, target)
+    mmu_hooks[platform_halt] = target
+
+    # Keep the native cpu_config_correct test, with a bounded failure
+    # target. Its original panic block overlaps the diagnostic tail.
+    config_offset = mapped(platform_config_branch)
+    distance = failed - platform_config_branch
+    assert distance % 4 == 0 and -(1 << 15) <= distance < (1 << 15)
+    instruction = le_u32(binary, config_offset)
+    assert instruction == 0x36000a48  # tbz w8, #0, original panic
+    instruction = (instruction & ~(0x3fff << 5)) | (((distance // 4) & 0x3fff) << 5)
+    struct.pack_into("<I", modified, config_offset, instruction)
+    mmu_hooks[platform_config_branch] = failed
+
 output=out / 'kernel.macho'
 
 output.write_bytes(modified)
@@ -2539,9 +2685,14 @@ if check_mmu:
     if args.arm_init_text is not None:
         diff.append((console_text_offset, len(console_text_patch)))
         summary["console_text_witness"] = hex(console_text_start)
+    if args.arm_init_timebase is not None:
+        diff.append((platform_offset, len(platform_patch)))
+        summary["platform_witness"] = hex(target)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native boot CPU idle, late platform setup and masked architectural timer controls'
+                         if args.arm_init_timebase is not None else
                          'after native console writes XNU CONSOLE OK and the first glyph is read back'
                          if args.arm_init_text is not None else
                          'after native video console and PE_init_printf, before CPU idle setup'
@@ -2597,7 +2748,10 @@ with (out/'entry.dis').open('w') as log:
 if check_arm_init:
     with (out/'arm-init.dis').open('w') as log:
         last = pe_return_hook if check_platform_expert else arm_init_post_hook
-        for start, end in ((mmu_post_hook, 0xfffffff00741a3a0), (arm_init, last + 4)):
+        ranges = [(mmu_post_hook, 0xfffffff00741a3a0), (arm_init, last + 4)]
+        if args.arm_init_timebase is not None:
+            ranges.append((console_hook, platform_tail + len(platform_patch)))
+        for start, end in ranges:
             subprocess.run(['llvm-objdump', '-d', f'--start-address={start:#x}',
                             f'--stop-address={end:#x}', output], stdout=log, check=True)
 print(json.dumps(summary,indent=2))

@@ -372,6 +372,17 @@
 - 北京时间 00:12:34，经授权执行 `adb reboot bootloader`（退出 0）及 `fastboot boot shennong-unixnu-uefi-h2.img`。身份、Bootloader 模式、解锁以及槽 B 可启动且标记成功均通过只读核验。下载和 Booting 均为 OKAY，总耗时 0.269 秒，退出 0。操作者看到蓝带下方白带与完整的 `XNU CONSOLE OK`，首行实机验收通过。00:13:51 只读 ADB 确认原厂 `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
 - 主机回归通过 27 项测试与 14 个 Porting Record 领域。下一项沿 `osfmk/arm/arm_init.c:591–609` 核查并执行启动核 idle 初始化与晚期 Platform Expert，记录时基回调等实际依赖。
 
+### H3 启动核与定时器候选（2026-12-01）
+
+- 文字节点交付提交 `6edde404584322117251f7e4d0b09f99161f4f3d` 经 PR #24 合入。以 `git ls-remote`、祖先检查和树对象核验远端 `main` 为 `9d7b50e3a25bdaa45accfe721300881de04a825f`。新候选基于该版本及本地源码。
+- 固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/arm/arm_init.c:602–656` 在控制台之后初始化启动核空闲状态、晚期 Platform Expert、CPU PIO、时基和定时器控制。诊断 ADT 未提供物理控制器和 CPU PIO 区间。入口检查 `gSocPhys=0`、IRQ/FIQ 屏蔽与非活跃的分析计时器、调试时钟路径。见 `pexpert/arm/pe_identify_machine.c:199–244`、`pexpert/arm/hwtrace/hwtrace.c:479–488,508–524`、`osfmk/arm64/machine_routines.c:1201–1224,2401–2406`。
+- 最终补丁保留固定 Mach-O 中的原始调用 `0xfffffff0079e0b68–0xfffffff0079e0ba4`，在读取 /chosen 的 DRAM 属性前停下。首版回读发现链接段地址与 Mach-O 写入地址相差 4 字节，未上机。最终段从 `0xfffffff0079e0bb0` 起对齐并核对链接符号。CPU 配置失败分支保留原条件，改为返回可识别红带，避免跳入已改写的旧 panic 块。
+- `--arm-init-timebase STOCK_FDT` 与 `--h2-native-entry mapped-arm-init-timebase`。5,627,904 字节，SHA-256 `bb4a5104059682f9c9e230def6fc546b3605e80ea043428b6af0003ead83c0f6`。Mach-O SHA-256 `471c0b16142ef9e218132a71834e9d4422570e734f9164333fde5adc4929a016`。相较实测文字版，BootShim 相同，21 个内层 FFS 中仅 Mach-O 与 ADT 改变。两层 FV 和 Android v0 回读通过。Image 范围不变，与 41 个已解析的 FDT 范围无交叠，17 个待解析。对照模式的文字 Mach-O 与真机版逐字节一致。27 项主机测试、14 个 Porting Record 领域通过。
+- 浅蓝带 `0xff40c0ff` 确认启动核 idle 标志、重置入口、时基字段、`CNTV_CTL_EL0[1:0]=1`、`CNTP_CTL_EL0[1:0]=2` 及 `DAIF.I/F` 屏蔽状态。红带表示保护条件或读回失败。此候选覆盖架构定时器控制位。GIC IRQ 投递、实际低功耗、DRAM 归属、完整 XNU 启动待验收。
+
+- 北京时间 00:23:30，经授权执行 `adb reboot bootloader`（退出 0）和 `fastboot boot shennong-unixnu-uefi-h2.img`。Fastboot 验证 shennong、Bootloader 模式、解锁、槽 B 可启动且标记成功。下载和启动均为 OKAY，总耗时 0.284 秒，退出 0。操作者确认蓝带下方为浅蓝带，本节列出的各项读回通过。00:24:52 只读 ADB 确认恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。
+- 下一项需要实机 DRAM 证据。固定 XNU `osfmk/arm/arm_init.c:635–670` 区分了内核管理的内存与整机 DRAM，并要求 `/chosen/dram-base` 和 `dram-size`。候选附加的参考 FDT 的 `/memory/reg` 四个单元均为零，只能用该 FDT 的已解析保留区做静态交叠检查。整机 DRAM 基址、大小与交接归属仍为 UNKNOWN。
+
 ## 交付分支（2026-11-29）
 
 GitHub 默认分支 `main` 是已验收里程碑的交付目标。此次交付包含 H1 真机标记 `5c686f3`、原厂 Android 恢复 `69c6492`、SEC 测量镜像主机验收 `a7444cd` 和交接布局预检 `5309631`。测量候选的真机结果见下文。

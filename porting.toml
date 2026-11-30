@@ -130,6 +130,20 @@ limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the syn
 next_action = ["Continue the native boot CPU idle setup and late Platform Expert initialization.", "Extend the separately verified menu to input and normal entries."]
 
 [[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "9d7b50e3a25bdaa45accfe721300881de04a825f"
+command = "Run authorized fastboot boot and observe the boot CPU and timer readback marker. Confirm Android recovery with read-only ADB."
+result = "2026-12-01 00:23 China time, L7 checkpoint on this base plus the mapped-arm-init-timebase changes. Fastboot exited 0 in 0.284 seconds. The operator saw sky blue beneath blue. Native idle setup, reset entry, timebase fields and CNTV_CTL_EL0/CNTP_CTL_EL0 low bits passed, with IRQ and FIQ masked. Stock Android recovered on slot B. IRQ delivery remains pending."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "9d7b50e3a25bdaa45accfe721300881de04a825f"
+command = "Build mapped-arm-init-timebase and disassemble the preserved native tail and its guarded readback."
+result = "2026-12-01 L3/L4 on this base with the candidate changes. The Android v0 image and both firmware volumes passed readback. Disassembly shows preserved boot CPU idle and architectural timer setup with guarded readbacks."
+
+[[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
 revision = "83a3d28767b9cf98cb6a9b6308ec04ef41e864cf"
@@ -602,6 +616,20 @@ findings = ["GIC location and stride agree across sources; the fourth timer PPI 
 completion = ["Measure timer frequency and IRQs at UEFI handoff; prove PSCI and GIC operation"]
 limits = ["Android CPU capability and source constants do not establish firmware or XNU behavior"]
 next_action = ["Verify memory initialization next. Measure timer IRQ delivery and PSCI separately."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "9d7b50e3a25bdaa45accfe721300881de04a825f"
+command = "Run authorized fastboot boot and observe the boot CPU and timer readback marker. Confirm Android recovery with read-only ADB."
+result = "2026-12-01 00:23 China time, L7 checkpoint on this base plus the mapped-arm-init-timebase changes. Fastboot exited 0 in 0.284 seconds. The operator saw sky blue beneath blue. Native idle setup, reset entry, timebase fields and CNTV_CTL_EL0/CNTP_CTL_EL0 low bits passed, with IRQ and FIQ masked. Stock Android recovered on slot B. IRQ delivery remains pending."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "9d7b50e3a25bdaa45accfe721300881de04a825f"
+command = "Build mapped-arm-init-timebase and disassemble the preserved native tail and its guarded readback."
+result = "2026-12-01 L3/L4 on this base with the candidate changes. The Android v0 image and both firmware volumes passed readback. Disassembly shows preserved boot CPU idle and architectural timer setup with guarded readbacks."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
