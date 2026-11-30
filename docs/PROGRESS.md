@@ -2,7 +2,11 @@
 
 ## 当前接力点（2026-11-30）
 
-- **H3/L7 的 `kva_active` 检查点通过真机验收（2026-11-30 23:05，北京时间）。** `fastboot boot` 的下载与启动均返回 OKAY，退出 0。操作者看到蓝带正下方亮绿带，确认 `kva_active` 置位，且 `cpu_tte` 和 `invalid_tte` 经 physmap 分别翻译回对应的 TTBR 根表。镜像 SHA-256 `c8b5756c167d05557e2a47065a823e7fdb57154f9785e6e71b7c6dfcd9eca94f`。23:11:54 只读 ADB 确认已恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。下一项是核对 `pmap_bootstrap` 和 L3 页表分配的内存边界，推进至 `arm_vm_init` 返回。[实机与构建记录](engineering-state.md#h3-kva_active-候选2026-11-30)
+- **原始 `arm_vm_init` 完整返回通过真机验收（2026-11-30 23:27，北京时间，H3/L7 检查点）。** Fastboot 下载与启动返回 OKAY，退出 0。操作者看到蓝带正下方青带，确认原始返回、分配游标、low globals 和抢占计数读回符合预期。镜像 SHA-256 `d4ae24970d6c308873ab35b024929b308c29c0e9d31faf0448fefff87f752c28`。23:29:46 只读 ADB 确认恢复原厂 Android OS3.0.310.0.WNBCNXM、槽 B，sys.boot_completed=1。下一项是让原始 `arm_init` 在替换页表上继续执行，检查早期调试输出和控制台初始化的依赖。[构建与实机证据](engineering-state.md#h3-arm_vm_init-返回候选2026-11-30)
+
+- **`kva_active` 已交付。** PR #19 合入 GitHub `main`，远端 SHA 核验为 `e5f63c82b17add8d84a3c334786e7ca6f2acd986`。Porting Record 和 Ubuntu CI 通过。macOS 作业未分配 Runner 即被取消，已请求重跑。
+
+- **H3/L7 的 `kva_active` 检查点通过真机验收（2026-11-30 23:05，北京时间）。** `fastboot boot` 的下载与启动均返回 OKAY，退出 0。操作者看到蓝带正下方亮绿带，确认 `kva_active` 置位，且 `cpu_tte` 和 `invalid_tte` 经 physmap 分别翻译回对应的 TTBR 根表。镜像 SHA-256 `c8b5756c167d05557e2a47065a823e7fdb57154f9785e6e71b7c6dfcd9eca94f`。23:11:54 只读 ADB 确认已恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。随后完成 `arm_vm_init` 返回的实机验证，见上。[实机与构建记录](engineering-state.md#h3-kva_active-候选2026-11-30)
 
 - **TTBR 检查点已交付。** PR #18 的交付提交为 `c126a676a93fb8e556009f508caa3d1bb3dcc29e`，远端 `main` 经 `git ls-remote` 核验为 `f65fd42908875d70a2d475b496067aae24fc90dc`。Ubuntu/macOS 与 Porting Record CI 通过。
 
