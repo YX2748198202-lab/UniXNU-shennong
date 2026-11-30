@@ -2,7 +2,7 @@
 
 Xiaomi 14 Pro（23116PN5BC / shennong，SM8650）设备移植。最终目标是在真机运行 iPhone iOS 27 原生用户态。默认构建沿用 iPadOS 17.7.11（21H461）对照配置。H2/H3 真机镜像使用源码构建的 ARM64 XNU 与诊断 ADT。iPhone 27.0.1（24A446）是独立 ARM64e 构建候选，真机条件待核验。
 
-截至 2026-12-01（北京时间），小米 14 Pro 已通过 UEFI 真机启动（H1/L5）和 DarwinBoot 到源码构建 ARM64 XNU 的交接（H2/L6）。H3/L7 已验证原始 `arm_vm_init` 返回、替换页表下的早期 `arm_init` 初始化以及 XNU 原始控制台在屏幕显示完整的 `XNU CONSOLE OK`。 已进一步在真机确认启动核空闲配置、时基、架构定时器控制位，以及原始 `machine_startup` 内的 `machine_conf` 返回和字段读回。XNU 已进入原始 `kernel_bootstrap`，并在 `vm_page_bootstrap` 中完成静态分配标签的实机读回。下一步是验证 `PMAP_STEAL` 和首次物理页分配。板级 BDS 已在真机读到 ABL 交接 FDT 的 15 个非零内存段。GIC 中断投递、完整 DRAM 归属及内核的多段内存交接待验证。板级 BDS 直接调用 DarwinBoot。独立的 UniXNU 菜单已从只读 RAM 卷显示一个诊断条目。菜单输入、正常 Payload、完整内核初始化、UFS、根卷与用户态待验收。
+截至 2026-12-01（北京时间），小米 14 Pro 已通过 UEFI 真机启动（H1/L5）和 DarwinBoot 到源码构建 ARM64 XNU 的交接（H2/L6）。H3/L7 已验证原始 `arm_vm_init` 返回、替换页表下的早期 `arm_init` 初始化以及 XNU 原始控制台在屏幕显示完整的 `XNU CONSOLE OK`。 已进一步在真机确认启动核空闲配置、时基、架构定时器控制位，以及原始 `machine_startup` 内的 `machine_conf` 返回和字段读回。原始 `vm_page_bootstrap` 已在真机越过 `PMAP_STEAL`，并通过页桶与锁分配的首尾物理映射读回。下一步是验证这些对象和标签位图的初始化。板级 BDS 已在真机读到 ABL 交接 FDT 的 15 个非零内存段。GIC 中断投递、完整 DRAM 归属及内核的多段内存交接待验证。板级 BDS 直接调用 DarwinBoot。独立的 UniXNU 菜单已从只读 RAM 卷显示一个诊断条目。菜单输入、正常 Payload、完整内核初始化、UFS、根卷与用户态待验收。
 
 - [当前进度](docs/PROGRESS.md) · [官方阶段对应关系](docs/bringup.md#官方-bring-up-阶段对应关系)
 - [子系统状态与 Host/Device 证据](porting.toml)
