@@ -2,8 +2,9 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 的 `machine_startup` 检查点通过。** 01:01 粉带确认原始 `machine_conf` 返回及 `machine_info` 读回，停在 `kernel_bootstrap` 前。[构建与真机证据](#h3-machine_startup-候选2026-12-01)
 - **H3/L7 当前已通过启动核与定时器检查点。** 00:23 实机浅蓝带与读回条件相符，00:24 核验原厂 Android 恢复。[定时器证据与交付](#h3-启动核与定时器候选2026-12-01)
-- **ABL 实时 FDT 内存取证通过（L5 子项）。** 00:36 的 BDS 屏幕确认 15 个非零内存段，00:41 已核验原厂 Android 恢复。当前正在核对 XNU 的 DRAM 属性语义和空洞处理。整机可分配范围、保留区归属及 DMA 待确认。[取证候选](#abl-实时-fdt-内存候选2026-12-01)
+- **ABL 实时 FDT 内存取证通过（L5 子项）。** 00:36 的 BDS 屏幕确认 15 个非零内存段，00:41 已核验原厂 Android 恢复。已核对 XNU 的单区间 DRAM 判定，见 machine_startup 候选。整机可分配范围、保留区归属及 DMA 待确认。[取证候选](#abl-实时-fdt-内存候选2026-12-01)
 - **原始 XNU 帧缓冲文字已通过实机。** 00:12 屏幕显示完整的 `XNU CONSOLE OK`。[实机证据](#h3-xnu-帧缓冲文字候选2026-12-01)
 
 - **帧缓冲控制台初始化已同步。** 交付提交 6ace1b7969c09892efa85a9f9701221a6171ce1a 经 [PR #23](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/23) 合入。远端 main 核验为 83a3d28767b9cf98cb6a9b6308ec04ef41e864cf，树与交付提交一致。Ubuntu 和 Porting Record CI 通过，合入时 macOS Runner 尚在排队。
@@ -405,6 +406,14 @@
 | `0x81f20000` | `[0x81f20000, 0x824a0000)` |
 
 - **适用范围。** 实时 FDT 证实 ABL 交接时提供多段内存，附加静态参考只报告零长度段。Recovery 的内存登记也含 4 GiB 以上区间，其来源为 Recovery 内核。完整 ABL 段表、未解析保留区、整机内存归属和 DMA 仍待核验。下一步核对 XNU 的 `/chosen/dram-base`、`dram-size` 和 `is_dram_addr` 如何处理空洞，保留已验证的连续 Image 装载区。原图和日志留在仓库外。
+
+### H3 machine_startup 候选（2026-12-01）
+
+- 基线 `a6701d9f69c6235a402e0a29d455f654bad89a53` 加本候选源码。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/arm/arm_init.c:635–670` 分别使用内核管理的内存和 `/chosen/dram-base`、`dram-size`。同一版本的 `osfmk/mach/arm/vm_param.h:302–303` 将 DRAM 判定写成单一区间，`osfmk/arm/pmap/pmap.c:5834–5864` 根据该判定处理映射。ABL 照片只覆盖 15 段中的 4 段，整机 DRAM 属性与保留区归属仍为 UNKNOWN。
+- `--machine-startup STOCK_FDT` 保持已实测的装载区及页表。诊断分支检查整机 DRAM 全局值仍为零，调用原始 `early_random` 并按源码掩码初始化栈保护值，再进入原始 `machine_startup`。该例程保留原始 `machine_conf` 调用，只将进入 `kernel_bootstrap` 的最终分支改接检查点。依据为 `osfmk/arm64/machine_routines.c:500–515` 和固定 Mach-O 的 `_machine_conf`、`_machine_startup` 反汇编。
+- 用 `--h2-native-entry mapped-machine-startup` 封装。Android v0 镜像 5,632,000 字节，SHA-256 `a080d0233e613a78904d5a3a3808b2e9b695ceb4739dfcf812b23acd822de00d`。诊断 Mach-O SHA-256 `9c8cc660589edf4c7135d06f2e06f4567d90eb6a39ba3be7be212908ea0cae38`。Android v0、gzip 和两层 FV 回读通过。BootShim 与已实测定时器候选相同，21 个内层 FFS 仅 Mach-O 与诊断 ADT 改变。Image 仍为 `[0xa8080000, 0xafed0000)`。参考 FDT 的 41 个可解析区间均无交叠，17 项归属待核验。构建、回读和设备日志保存在仓库外。
+- 北京时间 01:01:14，经专项授权执行 `adb reboot bootloader`（退出 0）和 `fastboot boot shennong-unixnu-uefi-h2.img`。只读预检确认机型、Bootloader 模式、解锁、槽 B 可启动且标记成功。下载与启动均为 OKAY，总耗时 0.266 秒，退出 0。操作者确认蓝带下方有粉带，验证 `machine_info.memory_size` 与诊断范围的 `mem_size` 一致，三个启动核计数字段均为 1。 01:04:01 只读 ADB 确认恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
+- 下一项是从 `osfmk/kern/startup.c:426–455` 的原始 `kernel_bootstrap` 起点核对 `vm_mem_bootstrap` 的写入与映射范围。完整 H3、GIC IRQ、SMP 和整机 DRAM 管理待验收。
 
 ## 交付分支（2026-11-29）
 
