@@ -4,7 +4,9 @@
 
 - **启动核与处理器集合通过真机验收（2026-11-30 00:52，中国时间，H3/L7）。** 操作者看到蓝带下方紫带。原始 `cpu_init` 与 `processor_bootstrap` 返回，启动核运行标志、定时器截止值、处理器数组登记及集合链接读回吻合。00:54 已核验恢复原厂 Android。[实机证据](engineering-state.md#h3-启动核与处理器集合实机验收2026-11-30)
 - **原始 VM 初始页表通过真机检查（2026-11-30 12:17，中国时间，H3/L7 检查点）。** Fastboot 下载和启动均返回 OKAY。操作者看到蓝带下方亮绿带，确认 `arm_vm_init` 分配并清零前两张 4 KiB 页表，物理分配游标前进 8 KiB。12:22 只读 ADB 确认恢复原厂 Android 16、槽 B，系统已完成启动。[真机证据](engineering-state.md#h3-原始-vm-初始页表实机验收2026-11-30)
-- **下一项。** 按固定 XNU 的映射路径核算动态页表写入和可用物理内存边界。后续页表、SMP、定时器中断和完整 L7 待验证。
+- **初始 VM 页表已交付。** PR #14 合入 GitHub `main`，远端核验为 `d17888d4f73028443bea74987866e242e12108a8`。交付树一致，Porting Record 和 Ubuntu/macOS 检查均通过。
+- **VM 可用范围与一级页表扩展通过真机验收（2026-11-30 12:35，中国时间，H3/L7 检查点）。** 蓝带下方青带确认 `avail_end`、`real_avail_end`、首批一级描述符与二级表清零、分配游标读回一致。12:36 已确认恢复原厂 Android。完整 VM 初始化、SMP 和定时器中断待验证。[真机证据](engineering-state.md#h3-vm-可用范围与一级页表扩展实机验收2026-11-30)
+- **后续验证边界（L0）。** 已从固定 XNU 源码与候选反汇编定位 `arm_vm_prot_init` 调用点。下一项是在该调用前用 Mach-O 段表交叉核验 XNU 的读回值。测试 TTBR 切换前需核验当前诊断出口在新页表中的映射。
 - **启动核与处理器集合已交付。** PR #13 合入 GitHub `main`，远端 SHA 为 `e7533493a7d8637ebd47bd0ad67d5f164825f81c`。七个交付文件、Porting Record 及 Ubuntu/macOS CI 均已核验。
 - **启动锁与定时器队列已交付。** PR #12 合入 GitHub `main`，远端 SHA 为 `c0f63ce0455d8b6aa60ad43e2e750176a4c27ea5`。七个交付文件、Porting Record 及 Ubuntu/macOS CI 均已核验。
 

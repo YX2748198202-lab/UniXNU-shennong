@@ -39,11 +39,14 @@ modes.add_argument("--processor-init", type=Path, metavar="STOCK_FDT",
                    help="verify native boot-CPU and boot processor-set initialization")
 modes.add_argument("--vm-bootstrap", type=Path, metavar="STOCK_FDT",
                    help="verify the first two native VM bootstrap table allocations")
+modes.add_argument("--vm-mappings", type=Path, metavar="STOCK_FDT",
+                   help="bound the native VM memory limit and verify the first L1 table expansion")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-continue_after_rtclock = startup_fdt is not None or args.vm_bootstrap is not None
-stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock or startup_fdt or args.vm_bootstrap
+vm_fdt = args.vm_bootstrap or args.vm_mappings
+continue_after_rtclock = startup_fdt is not None or vm_fdt is not None
+stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock or startup_fdt or vm_fdt
 check_rtclock = args.early_rtclock is not None or continue_after_rtclock
 check_boot_cpu_data = args.boot_cpu_data is not None or check_rtclock
 check_timer = args.boot_timer or stock_cpu_fdt is not None
@@ -87,7 +90,7 @@ if stock_cpu_fdt is not None:
         parser.error("measured boot affinity must match one representable stock CPU")
     node = runpy.run_path(str(Path(__file__).with_name("build-shennong-h2-fixture.py")))["adt_node"]
     chosen_properties = [("darwinboot-memory-excluded", bytes(32 * 16))]
-    if args.vm_bootstrap is not None:
+    if vm_fdt is not None:
         # The bounded RAM diagnostic consumes a fresh seed at arm_vm_init.
         chosen_properties.append(("random-seed", secrets.token_bytes(64)))
     chosen = node("chosen", chosen_properties)
@@ -314,12 +317,19 @@ if args.processor_init is not None:
 
 vm_call = 0xfffffff0079e0a10
 vm_tables_hook = 0xfffffff0074103f4
-if args.vm_bootstrap is not None:
+vm_mappings_hook = 0xfffffff0074104d4
+if vm_fdt is not None:
     assert le_u32(binary, mapped(vm_call)) == 0x97e8bde9
     assert struct.unpack_from('<8I', binary, mapped(0xfffffff0074101b4)) == (
         0xd10643ff, 0xa9136ffc, 0xa91467fa, 0xa9155ff8, 0xa91657f6, 0xa9174ff4, 0xa9187bfd, 0x910603fd)
     assert struct.unpack_from('<4I', binary, mapped(vm_tables_hook - 12)) == (
         0xf9400260, 0x52820001, 0x94175b4c, 0xb0ffeb08)
+    if args.vm_mappings is not None:
+        assert struct.unpack_from('<4I', binary, mapped(0xfffffff007410438)) == (
+            0xf9408f73, 0xeb1c027f, 0xb0ffeb0a, 0x54000482)
+        assert struct.unpack_from('<4I', binary, mapped(vm_mappings_hook - 8)) == (
+            0xf9009956, 0x17ffffe9, 0x90ffdfb4, 0x91000294)
+        assert "fffffff007182000 S _avail_end\n" in symtab
     vm_symbols = {
         "native_vm_init": (0xfffffff0074101b4, "_arm_vm_init"),
         "invalid_tte": (0xfffffff00716fb98, "_invalid_tte"),
@@ -1071,7 +1081,7 @@ rtclock_convert_failed:
     b arm_init_failed
 rtclock_passed:
 #if defined(SHENNONG_VM_BOOTSTRAP)
-.global vm_call_witness, vm_tables_witness
+.global vm_call_witness
 vm_call_witness:
     // DarwinBoot.c:1045–1087 allocates a contiguous head before handing over
     // TopOfKernelData. Keep both native 4 KiB writes inside this image arena.
@@ -1089,14 +1099,87 @@ vm_call_witness:
     b.ls arm_init_failed
     tst x11, #0xfff
     b.ne arm_init_failed
+#if defined(SHENNONG_VM_MAPPINGS)
+    adds x12, x11, #4, lsl #12
+#else
     adds x12, x11, #2, lsl #12
+#endif
     b.cs arm_init_failed
     mov x13, #0xafed0000
     cmp x12, x13
     b.hi arm_init_failed
+#if defined(SHENNONG_VM_MAPPINGS)
+    // Restrict the copied boot_args to the allocated head. PlaceImage uses
+    // the same block offset for the estimate and placement; the pinned
+    // loader reserves another 32 MiB after Used in its 256 MiB window.
+    mov w12, #0x2000000
+    adds x12, x11, x12
+    b.cs arm_init_failed
+    cmp x12, x13
+    csel x12, x12, x13, ls
+    sub x12, x12, x10
+    str x12, [x1, #0x18]
+    str x12, [x1, #0x478]
+#endif
     ldr x30, =xnu_vm_return
     b xnu_native_vm_init
 
+#if defined(SHENNONG_VM_MAPPINGS)
+.global vm_mappings_witness
+vm_mappings_witness:
+    ldr x22, [sp, #0x160]
+    ldr x23, [sp, #0x158]
+    ldp x8, x9, [x26, #0x10]
+    add x8, x8, x9
+    ldr x9, =xnu_avail_end
+    ldp x10, x11, [x9]
+    cmp x10, x8
+    b.ne arm_init_failed
+    cmp x11, x8
+    b.ne arm_init_failed
+
+    // At this exit x19 is one stride beyond the last L1 slot the
+    // original loop visited. The capped head, sub-1 GiB slide and
+    // 16 MiB padding bound that loop to at most two 1 GiB strides.
+    ldr x9, [x27, #0x118]
+    sub x10, x19, x9
+    tst x10, #0x3fffffff
+    b.ne arm_init_failed
+    lsr x10, x10, #30
+    sub x8, x10, #1
+    cmp x8, #1
+    b.hi arm_init_failed
+    ubfx x9, x9, #30, #8
+    ldr x11, [x26, #0x20]
+    add x11, x11, #2, lsl #12
+    add x13, x11, x10, lsl #12
+    ldr x14, =xnu_avail_start
+    ldr x14, [x14]
+    cmp x14, x13
+    b.ne arm_init_failed
+    ldr x12, =xnu_cpu_tte
+    ldr x12, [x12]
+    add x12, x12, x9, lsl #3
+    orr x8, x11, #0x3
+    orr x8, x8, #0x2000000000000000
+1:
+    ldr x9, [x12], #8
+    cmp x9, x8
+    b.ne arm_init_failed
+    add x8, x8, #1, lsl #12
+    subs x10, x10, #1
+    b.ne 1b
+    sub x9, x22, x23
+    add x11, x11, x9
+    add x13, x13, x9
+2:
+    ldp x8, x9, [x11], #16
+    orr x8, x8, x9
+    cbnz x8, arm_init_failed
+    cmp x11, x13
+    b.lo 2b
+#else
+.global vm_tables_witness
 vm_tables_witness:
     // The original VM prologue saved the aliases used for the display exit.
     ldr x22, [sp, #0x160]
@@ -1126,6 +1209,7 @@ vm_tables_witness:
     cbnz x8, arm_init_failed
     cmp x10, x12
     b.lo 1b
+#endif
 #elif defined(SHENNONG_STARTUP_INIT)
 .global timer_return_witness
 timer_return_witness:
@@ -1228,7 +1312,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_BOOTSTRAP)
+#if defined(SHENNONG_VM_MAPPINGS)
+    mov w15, #0xffff
+    movk w15, #0xff00, lsl #16
+#elif defined(SHENNONG_VM_BOOTSTRAP)
     mov w15, #0xff00
     movk w15, #0xff80, lsl #16
 #elif defined(SHENNONG_PROCESSOR_INIT)
@@ -1438,11 +1525,14 @@ if startup_fdt is not None:
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                           for key, (address, _) in startup_symbols.items())
     linked_symbols.append(f'--defsym=xnu_first_unrun={first_unrun:#x}')
-if args.vm_bootstrap is not None:
+if vm_fdt is not None:
     cc.append('-DSHENNONG_VM_BOOTSTRAP')
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                           for key, (address, _) in vm_symbols.items())
     linked_symbols.append(f'--defsym=xnu_vm_return={vm_call + 4:#x}')
+if args.vm_mappings is not None:
+    cc.append('-DSHENNONG_VM_MAPPINGS')
+    linked_symbols.append('--defsym=xnu_avail_end=0xfffffff007182000')
 if args.processor_init is not None:
     cc.append('-DSHENNONG_PROCESSOR_INIT')
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -1490,8 +1580,12 @@ if check_mmu:
         hooks.append((timer_return_hook, 'timer_return_witness'))
     if args.processor_init is not None:
         hooks.append((processor_return_hook, 'processor_return_witness'))
-    if args.vm_bootstrap is not None:
-        hooks += [(vm_call, 'vm_call_witness'), (vm_tables_hook, 'vm_tables_witness')]
+    if vm_fdt is not None:
+        hooks.append((vm_call, 'vm_call_witness'))
+        if args.vm_mappings is not None:
+            hooks.append((vm_mappings_hook, 'vm_mappings_witness'))
+        else:
+            hooks.append((vm_tables_hook, 'vm_tables_witness'))
     for at, label in hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                       if line.endswith(f' T {label}'))
@@ -1521,8 +1615,10 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after the native VM memory-limit and initial L1 expansion checks'
+                         if args.vm_mappings is not None else
                          'after native VM bootstrap zeroes its first two table pages'
-                         if args.vm_bootstrap is not None else
+                         if vm_fdt is not None else
                          'after native boot CPU and processor-set initialization'
                          if args.processor_init is not None else
                          'after native startup locks and timer call queue, before cpu_init'
