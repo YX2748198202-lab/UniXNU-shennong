@@ -124,10 +124,24 @@ paths = ["package/ShennongProbe/*", "scripts/build-handoff.sh", "scripts/test-da
 inputs = ["Pinned Mu Basecore, DarwinBoot, and the matched shennong slot-B merged FDT", "Pinned uefi-sheng 874f830a, Mu Basecore cfb93724 and Android 16 slot-B ABL/merged FDT."]
 configuration = ["Standalone AARCH64 CLANGPDB diagnostic and minimal in-place ARM64 SEC in an Android v0 envelope", "AArch64 RELEASE SEC/DXE volume with Image-backed FD, stack and heap. No storage modules in this candidate.", "H2 embeds pinned DarwinBoot, a synthetic Mach-O and matching ADT in a read-only FV. The tested retry uses an Image-backed 40 MiB DXE heap and RAM variables."]
 procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately with UBSan", "Build with scripts/build-shennong-uefi-h1.py from pinned sources, check the final module dependency expression and collect hardware markers after authorized fastboot boot."]
-findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
+findings = ["The mapped-vm-active candidate retains the hardware-tested BootShim, DarwinBoot and other firmware modules. The authorized temporary boot reached the active-aperture success marker.", "PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Verify diagnostic SEC, DXE, GOP, board BDS and DarwinBoot-to-XNU on the target. Separately verify the normal UniXNU menu, expected boot entries, visible volumes and full Payload handoff."]
 limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup, single-core CPU topology parsing, boot CPU data publication, current-thread setup and early rtclock conversion passed on the boot core. The native startup table reached STARTUP_SUB_LOCKS and the long-term timer queue readbacks passed. The boot CPU running flag, local timer deadline, processor publication and processor-set linkage passed. Native arm_vm_init allocated and zeroed its first two tables within Image-backed RAM on hardware. The native VM mapping candidate caps the kernel boot argument copy to the loader-owned head. On hardware it verified both physical limits and the initial L1/L2 expansion. Timer IRQ delivery, SMP and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
-next_action = ["Verify kva_active publication and table pointers through the physical aperture after native TTBR replacement. Extend the separately verified menu to input and normal entries."]
+next_action = ["Continue native arm_vm_init through pmap_bootstrap and the bounded L3 allocation loops. Extend the separately verified menu to input and normal entries."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "f65fd42908875d70a2d475b496067aae24fc90dc"
+command = "With operator approval, run adb reboot bootloader and fastboot boot of mapped-vm-active and read the result stripe."
+result = "2026-11-30 23:05 China time, H3/L7 checkpoint. SHA-256 c8b5756c167d05557e2a47065a823e7fdb57154f9785e6e71b7c6dfcd9eca94f. Fastboot download and Booting OKAY, exit 0. Bright green below blue confirms original kva_active publication and both physmap translations to the corresponding TTBR roots. Read-only ADB verified stock Android recovery at 23:11 China time, slot B, with boot completed."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "f65fd42908875d70a2d475b496067aae24fc90dc"
+command = "Build mapped-vm-active with the pinned RAM-only loader and decode both firmware volumes."
+result = "2026-11-30 L3/L4. The verified TTBR envelope is retained. The changed Mach-O and diagnostic ADT passed readback. See the device evidence for the H3/L7 result."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -589,10 +603,24 @@ paths = ["dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py", "scripts/audit
 inputs = ["Pinned slot-B merged FDT and the diagnostic Image-backed UEFI loader head. Complete board DMA and DRAM ownership are pending."]
 configuration = ["No board RAM node; SMMU disabled"]
 procedure = ["Verify refusal for real input without DRAM; then verify refusal with only synthetic DRAM"]
-findings = ["The pinned ADT path refuses production DTS without RAM and refuses synthetic RAM without timebase-frequency", "The first in-place board firmware reached the SEC volume-decompression checkpoint using guarded Image-backed memory.", "The native VM candidate enforces the bounds of the first two 4 KiB writes and includes a fresh diagnostic seed. The host rejected zero seeds and changes outside the seed field."]
+findings = ["The host-built active-aperture candidate guards both global pages before replacing TTBRs and checks the resulting physmap aliases.", "The pinned ADT path refuses production DTS without RAM and refuses synthetic RAM without timebase-frequency", "The first in-place board firmware reached the SEC volume-decompression checkpoint using guarded Image-backed memory.", "The native VM candidate enforces the bounds of the first two 4 KiB writes and includes a fresh diagnostic seed. The host rejected zero seeds and changes outside the seed field."]
 completion = ["Validate reserved regions and DMA ownership alongside the handoff memory map"]
-limits = ["Device evidence covers the initial tables and L1/L2 expansion in the bounded loader head. The four first-page descriptors and replacement TTBRs passed on hardware. Active physical-aperture pointers, full board memory ownership and DMA remain unverified."]
-next_action = ["Verify the physical-aperture aliases for cpu_tte and invalid_tte after kva_active."]
+limits = ["Device evidence covers the initial tables and L1/L2 expansion in the bounded loader head. The four first-page descriptors and replacement TTBRs passed on hardware. The two active physical-aperture pointers passed translation readback. Full board memory ownership and DMA remain unverified."]
+next_action = ["Check stack mappings and the page-allocation budget under active tables, then verify native arm_vm_init return."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "f65fd42908875d70a2d475b496067aae24fc90dc"
+command = "With operator approval, run adb reboot bootloader and fastboot boot of mapped-vm-active and read the result stripe."
+result = "2026-11-30 23:05 China time, H3/L7 checkpoint. SHA-256 c8b5756c167d05557e2a47065a823e7fdb57154f9785e6e71b7c6dfcd9eca94f. Fastboot download and Booting OKAY, exit 0. Bright green below blue confirms original kva_active publication and both physmap translations to the corresponding TTBR roots. Read-only ADB verified stock Android recovery at 23:11 China time, slot B, with boot completed."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "f65fd42908875d70a2d475b496067aae24fc90dc"
+command = "Build --vm-active STOCK_FDT twice and compare the Mach-O, seed-normalized ADT and previous --vm-ttbr control."
+result = "2026-11-30 L3/L4. Two builds match after normalizing the ADT seed, and the TTBR control is unchanged. The corresponding device result is recorded separately."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -837,10 +865,17 @@ paths = [".gitignore", "package/README.md", "proprietary-files.txt", "scripts/bu
 inputs = ["Pinned iPadOS 17.7.11 (21H461) profile, public XNU source and Mu Basecore"]
 configuration = ["Keep prelink and crypto components in the config; no proprietary asset or image in Git"]
 procedure = ["Build generic EFI, inspect hashes; run XNU preflight separately"]
-findings = ["The 5,627,904-byte mapped-bootstrap-mmu Android v0 image retained the previous BootShim and changed only the Mach-O among 21 inner FFS files. The nested volumes, pinned DarwinBoot and ADT passed readback. The image SHA-256 and device result are in docs/engineering-state.md.", "Generic EFI and source-only ARM64 XNU built. The upstream packaging entry point is available. Public CI runs its structural preflight only", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT.", "The fourth H2 candidate changes only the pinned DarwinBoot entry in the nested FV.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed.", "The public action runs the official packaging entry point with --no-deps --check to validate the release plan. The local 21H461 plan resolves 59 ordered patches.", "The bootstrap-table candidate preserved the Android v0 shim and 20 of 21 firmware files. Decoder readback matched the pinned Mach-O and unchanged ADT and loader.", "The native VM package pins the diagnostic Mach-O and seed-normalized ADT. Android v0 and both FVs round-tripped, with the shim and 19 of 21 inner files unchanged from the processor candidate.", "The bounded VM mapping candidate retains the same Android v0 layout, loader, shim and all other inner files. Its new Mach-O and ADT round-tripped through both firmware volumes."]
+findings = ["The mapped-vm-active package changes only the Mach-O and fixture ADT among 21 firmware files from mapped-vm-ttbr. Its BootShim is unchanged.", "The 5,627,904-byte mapped-bootstrap-mmu Android v0 image retained the previous BootShim and changed only the Mach-O among 21 inner FFS files. The nested volumes, pinned DarwinBoot and ADT passed readback. The image SHA-256 and device result are in docs/engineering-state.md.", "Generic EFI and source-only ARM64 XNU built. The upstream packaging entry point is available. Public CI runs its structural preflight only", "Both staged firmware containers reproduce byte-for-byte from pinned source and reviewed local inputs.", "The fixed 40 MiB H2 source package reproduced the tested Android v0 image byte for byte. The final FV contains the pinned DarwinBoot, synthetic Mach-O and its ADT.", "The fourth H2 candidate changes only the pinned DarwinBoot entry in the nested FV.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed.", "The public action runs the official packaging entry point with --no-deps --check to validate the release plan. The local 21H461 plan resolves 59 ordered patches.", "The bootstrap-table candidate preserved the Android v0 shim and 20 of 21 firmware files. Decoder readback matched the pinned Mach-O and unchanged ADT and loader.", "The native VM package pins the diagnostic Mach-O and seed-normalized ADT. Android v0 and both FVs round-tripped, with the shim and 19 of 21 inner files unchanged from the processor candidate.", "The bounded VM mapping candidate retains the same Android v0 layout, loader, shim and all other inner files. Its new Mach-O and ADT round-tripped through both firmware volumes."]
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 covers the diagnostic container and mapped Mach-O/ADT readback. Normal Payload, board release inputs and redistributable deliverables remain unqualified."]
 next_action = ["Qualify board release inputs in an operator-controlled checkout and validate the menu and normal Payload volume."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "f65fd42908875d70a2d475b496067aae24fc90dc"
+command = "Decode Android v0 and both firmware volumes of mapped-vm-active, then compare the inner FFS entries."
+result = "2026-11-30 L4. SHA-256 c8b5756c167d05557e2a47065a823e7fdb57154f9785e6e71b7c6dfcd9eca94f (5627904 bytes). The Image has no overlap with 41 resolved FDT ranges. 17 remain unresolved."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"

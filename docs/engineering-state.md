@@ -293,6 +293,16 @@
 - 中国时间 18:22:22，经 `adb reboot bootloader`（退出 0）和单设备校验后执行 `fastboot boot`。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功。下载及启动均返回 OKAY，退出 0，耗时 0.260 秒。操作者报告蓝带下方橙带，与成功分支 `0xffff8000` 一致。18:24:19 只读 ADB 确认已恢复原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
 - 下一项验证 `kva_active` 生效后 `cpu_tte` 和 `invalid_tte` 的物理窗口映射，边界见同一源码的 2158–2169 行。
 
+### H3 kva_active 候选（2026-11-30）
+
+- 基线 `f65fd42908875d70a2d475b496067aae24fc90dc`。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/arm64/arm_vm_init.c:375–387,2150–2163`，以及相同 Mach-O 的符号与反汇编。候选运行原始 `kva_active` 和两次 `phystokv` 更新，在 `0xfffffff007410d5c` 检查两指针均落在 physmap 且经 `AT S1E1R` 翻译回对应 TTBR 根表。在切换前核验代码块和两张全局变量页的描述符。读回结束后恢复引导页表，走同址帧缓冲出口。
+- 用 `--vm-active STOCK_FDT` 构建 XNU 见证载荷，用 `--h2-native-entry mapped-vm-active` 封装。构建脚本 `build-shennong-xnu-entry.py` 和 `build-shennong-uefi-h1.py` 的 Git blob 分别为 `bde34fd320c33aa48dabf25ea7c8ac9acb01dffc`、`b020fdd2f609baccefa6b4f63410e0b6f2141588`。初版诊断为 2,976 字节，超出 2,880 字节保留区。省去已验收的部分拓扑与栈读回后缩至 2,824 字节。独立构建的 Mach-O 逐字节匹配，ADT 将两份独立生成的 64 字节种子归零后匹配。`--vm-ttbr` 对照 Mach-O 与 18:22 实机镜像所用载荷逐字节匹配。
+- Android v0 镜像为 5,627,904 字节，SHA-256 `c8b5756c167d05557e2a47065a823e7fdb57154f9785e6e71b7c6dfcd9eca94f`。封装回读核验 Android 校验字段、压缩 ARM64 Image、两层 FV、Mach-O 与 ADT。BootShim 和 21 个内层 FFS 中的 19 个条目逐字节一致，包含固定 DarwinBoot。诊断变更范围为设备 RAM 中的 XNU 指令、页表、全局变量和帧缓冲。回读的 Image 区间为 `[0xa8080000, 0xafed0000)`。配套 FDT 的 41 个已解析静态区间无交叠，17 个区间的解析状态仍为 UNKNOWN。27 项主机测试、配置与固定版本解析、14 个 Porting Record 领域检查通过。
+- 18:43:54（中国时间），候选哈希和只读上机预检通过。单机 ADB 确认 `shennong / 23116PN5BC`、原厂版本 `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
+
+- 23:05:40（北京时间），经授权执行 `adb reboot bootloader`，退出 0。Fastboot 确认 shennong 处于 Bootloader 模式且已解锁，槽 B 可启动并标记成功。对上述镜像执行 `fastboot boot`，下载及启动均返回 OKAY，耗时 0.270 秒，退出 0。操作者报告蓝带正下方亮绿带，符合成功分支 `0xff00ff00`。H3/L7 验证范围为 `kva_active` 置位和两张根表的物理窗口指针。23:11:54（北京时间），只读 ADB 确认已恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。
+- 下一项是推进 `arm_vm_init` 返回。固定 Mach-O 的 `0xfffffff0074110d4` 调用 `pmap_bootstrap`，随后走实际分配并清零 L3 表的路径，见固定源码 `osfmk/arm64/arm_vm_init.c:2258–2306,2327–2350`。推进到完整返回前须核验新页表下的启动栈和全局变量映射，并核算这两段分配是否在原有 RAM 上界内。
+
 ## 交付分支（2026-11-29）
 
 GitHub 默认分支 `main` 是已验收里程碑的交付目标。此次交付包含 H1 真机标记 `5c686f3`、原厂 Android 恢复 `69c6492`、SEC 测量镜像主机验收 `a7444cd` 和交接布局预检 `5309631`。测量候选的真机结果见下文。

@@ -47,10 +47,13 @@ modes.add_argument("--vm-protection", type=Path, metavar="STOCK_FDT",
                    help="verify native segment protection descriptors before activating the tables")
 modes.add_argument("--vm-ttbr", type=Path, metavar="STOCK_FDT",
                    help="verify the native TTBR replacement and execution on the new tables")
+modes.add_argument("--vm-active", type=Path, metavar="STOCK_FDT",
+                   help="verify native page-table pointers through the active physical aperture")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-vm_protection = args.vm_protection or args.vm_ttbr
+vm_ttbr = args.vm_ttbr or args.vm_active
+vm_protection = args.vm_protection or vm_ttbr
 vm_mappings = args.vm_mappings or args.vm_segments or vm_protection
 vm_fdt = args.vm_bootstrap or vm_mappings
 continue_after_rtclock = startup_fdt is not None or vm_fdt is not None
@@ -387,9 +390,9 @@ if args.vm_protection is not None:
                                         (b"__DATA_CONST", pxn),
                                         (b"__DATA", pxn))]
 
-if args.vm_ttbr is not None:
+if vm_ttbr is not None:
     ttbr_switch_hook = 0xfffffff007410d00
-    ttbr_complete_hook = 0xfffffff007410d24
+    ttbr_complete_hook = 0xfffffff007410d5c if args.vm_active is not None else 0xfffffff007410d24
     ttbr1_setter = 0xfffffff00741e7bc
     ttbr0_setter = 0xfffffff00741e7cc
     # The pinned setters and intervening path have no stack access and
@@ -411,6 +414,25 @@ if args.vm_ttbr is not None:
         vector, 0xfffffff007414000))
     assert "fffffff007414000 S _ExceptionVectorsBase\n" in symtab
     assert "fffffff00716fba0 S _invalid_ttep\n" in symtab
+    if args.vm_active is not None:
+        assert struct.unpack_from('<15I', binary, mapped(0xfffffff007410d24)) == (
+            0xb0ffeb08, 0xb9004114, 0xf9400360, 0xaa1603fb, 0xaa1803f6,
+            0x97fff942, 0xf0ffeae8, 0xd503201f, 0xf905d500, 0xf9400260,
+            0x97fff93d, 0xf0ffeae8, 0xd503201f, 0xf905cd00, 0xf940c708)
+        phystokv = 0xfffffff00740f240
+        assert "fffffff00740f240 S _phystokv\n" in symtab
+        assert phystokv >> 21 == ttbr_code_block >> 21
+        assert "fffffff007171040 s _kva_active\n" in symtab
+        assert "fffffff007171028 S _physmap_base\n" in symtab
+        assert "fffffff00716fbb0 S _cpu_ttep\n" in symtab
+        # The fixed phystokv return paths use x0 and x8-x11, without a stack.
+        # The guarded roots are inside the physical aperture or the linear
+        # boot-argument range, so the out-of-range panic path is unreachable.
+        writable_pages = (0xfffffff00716f000, 0xfffffff007171000)
+        data_base, data_size, _, _ = segments[b"__DATA_CONST"]
+        assert all(data_base <= page < data_base + data_size for page in writable_pages)
+        assert all(page >> 30 == ttbr_code_block >> 30 for page in writable_pages)
+        assert writable_pages[0] >> 21 == writable_pages[1] >> 21
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -1051,6 +1073,7 @@ topology_call_witness:
     // Run the original parser against the one-core ADT and verify the
     // public topology accessors. This does not start other cores.
     bl xnu_parse_cpu_topology
+#if !defined(SHENNONG_VM_ACTIVE)
     bl xnu_cpu_count
     cmp w0, #1
     b.ne arm_init_failed
@@ -1062,6 +1085,7 @@ topology_call_witness:
     mov w0, w28
     bl xnu_cpu_number
     cbnz w0, arm_init_failed
+#endif
 #ifdef SHENNONG_BOOT_CPU_DATA
     b xnu_after_topology
 
@@ -1072,6 +1096,9 @@ boot_cpu_data_witness:
     ldr x8, =xnu_boot_cpu_data
     cmp x19, x8
     b.ne arm_init_failed
+    // The active-aperture witness retains the boot CPU and thread identity
+    // guards and leaves the already tested topology and stack readbacks out.
+#if !defined(SHENNONG_VM_ACTIVE)
     ldr x8, =xnu_master_cpu
     ldr w9, [x8]
     cbnz w9, arm_init_failed
@@ -1095,6 +1122,7 @@ boot_cpu_data_witness:
     add x11, x11, x23
     cmp x9, x11
     b.ne arm_init_failed
+#endif
     ldr x8, =xnu_bootstrap_thread
     cmp x20, x8
     b.ne arm_init_failed
@@ -1256,37 +1284,117 @@ vm_ttbr_switch_witness:
     cmp x13, #3
     b.ne vm_ttbr_failed
     tbnz x10, #59, vm_ttbr_failed
+#if defined(SHENNONG_VM_ACTIVE)
+    tbnz x10, #62, vm_ttbr_failed
+#endif
     and x10, x10, #0xfffffffff000
     cmp x10, x4
     ccmp x10, x5, #2, hs
     b.hs vm_ttbr_failed
     add x10, x10, x11
     ubfx x13, x9, #21, #9
+#if defined(SHENNONG_VM_ACTIVE)
+    ldr x7, [x10, x13, lsl #3]
+#else
     ldr x10, [x10, x13, lsl #3]
+#endif
     sub x14, x9, x11
     tst x14, #0x1fffff
     b.ne vm_ttbr_failed
     ldr x12, =0x0040000000000481
     orr x12, x14, x12
+#if defined(SHENNONG_VM_ACTIVE)
+    eor x7, x7, x12
+    ldr x13, =0x0060ffffffe004c3
+    tst x7, x13
+#else
     eor x10, x10, x12
     ldr x13, =0x0060ffffffe004c3
     tst x10, x13
+#endif
     b.ne vm_ttbr_failed
-    // Hoist the original invalid-root load while the bootstrap map is
-    // still active. Both native setters then need only the code block.
+    // Read the empty root before the native setters. The active path also
+    // keeps x19 pointing to the native variable used after invalidation.
     ldr x19, =xnu_invalid_ttep
+#if defined(SHENNONG_VM_ACTIVE)
+    // Both writable global pages share the already validated L2 table.
+    ldr x6, =xnu_active_first_page
+    ubfx x13, x6, #21, #9
+    ldr x10, [x10, x13, lsl #3]
+    and x13, x10, #3
+    cmp x13, #3
+    b.ne vm_ttbr_failed
+    tbnz x10, #62, vm_ttbr_failed
+    and x10, x10, #0xfffffffff000
+    cmp x10, x4
+    ccmp x10, x5, #2, hs
+    b.hs vm_ttbr_failed
+    add x10, x10, x11
+    ldr x12, =0x0060fffffffff4c3
+    ldr x13, =0x0060000000000403
+    mov w15, #2
+1:
+    ubfx x8, x6, #12, #9
+    ldr x7, [x10, x8, lsl #3]
+    sub x8, x6, x11
+    orr x8, x8, x13
+    eor x7, x7, x8
+    tst x7, x12
+    b.ne vm_ttbr_failed
+    add x6, x6, #2, lsl #12
+    subs w15, w15, #1
+    b.ne 1b
+    ldr x6, [x19]
+    cmp x6, x4
+#else
     ldr x19, [x19]
     cmp x19, x4
+#endif
     b.ne vm_ttbr_failed
+#if !defined(SHENNONG_VM_ACTIVE)
     mov x15, x0
+#endif
     mrs x16, ttbr0_el1
     mrs x17, ttbr1_el1
     bl xnu_native_set_ttbr1
+#if defined(SHENNONG_VM_ACTIVE)
+    mov x0, x6
+#else
     mov x0, x19
+#endif
     bl xnu_native_set_ttbr0
     b xnu_ttbr_switch_resume
 
 vm_ttbr_complete_witness:
+#if defined(SHENNONG_VM_ACTIVE)
+    ldr x9, =xnu_kva_active
+    ldr w10, [x9]
+    cmp w10, #1
+    b.ne vm_ttbr_restore_failed
+    ldr x9, =xnu_physmap_base
+    ldp x12, x13, [x9]
+    ldr x11, =xnu_invalid_tte
+    mrs x7, ttbr0_el1
+    mov w15, #2
+1:
+    ldp x9, x10, [x11], #16
+    cmp x7, x10
+    b.ne vm_ttbr_restore_failed
+    mrs x7, ttbr1_el1
+    cmp x9, x12
+    ccmp x9, x13, #2, hs
+    b.hs vm_ttbr_restore_failed
+    at s1e1r, x9
+    isb
+    mrs x8, par_el1
+    tbnz x8, #0, vm_ttbr_restore_failed
+    and x8, x8, #0xfffffffff000
+    cmp x8, x10
+    b.ne vm_ttbr_restore_failed
+    subs w15, w15, #1
+    b.ne 1b
+    mov x15, #1
+#else
     mrs x8, ttbr0_el1
     cmp x8, x0
     b.ne vm_ttbr_restore_failed
@@ -1305,6 +1413,7 @@ vm_ttbr_complete_witness:
     add x14, x14, x9
     cmp x8, x14
     cset x15, eq
+#endif
     b vm_ttbr_restore
 vm_ttbr_restore_failed:
     mov x15, #0
@@ -1588,7 +1697,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_TTBR)
+#if defined(SHENNONG_VM_ACTIVE)
+    // 0xff00ff00 = RGB(0, 255, 0).
+    mov w15, #0xff00
+    movk w15, #0xff00, lsl #16
+#elif defined(SHENNONG_VM_TTBR)
     // 0xffff8000 = RGB(255, 128, 0).
     mov w15, #0x8000
     movk w15, #0xffff, lsl #16
@@ -1828,8 +1941,13 @@ if vm_fdt is not None:
     linked_symbols.append(f'--defsym=xnu_vm_return={vm_call + 4:#x}')
 if vm_mappings is not None:
     cc.append('-DSHENNONG_VM_MAPPINGS')
-    if args.vm_ttbr is not None:
+    if vm_ttbr is not None:
         cc.append('-DSHENNONG_VM_TTBR')
+        if args.vm_active is not None:
+            cc.append('-DSHENNONG_VM_ACTIVE')
+            linked_symbols.extend([f'--defsym=xnu_active_first_page={writable_pages[0]:#x}',
+                                   '--defsym=xnu_kva_active=0xfffffff007171040',
+                                   '--defsym=xnu_physmap_base=0xfffffff007171028'])
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
                                '--defsym=xnu_arm_vm_prot_init=0xfffffff00740f870',
                                f'--defsym=xnu_vm_prot_resume={vm_segments_hook + 4:#x}',
@@ -1895,7 +2013,7 @@ if check_mmu:
         hooks.append((processor_return_hook, 'processor_return_witness'))
     if vm_fdt is not None:
         hooks.append((vm_call, 'vm_call_witness'))
-        if args.vm_ttbr is not None:
+        if vm_ttbr is not None:
             hooks.extend([(vm_segments_hook, 'vm_ttbr_allocation_witness'),
                           (ttbr_switch_hook, 'vm_ttbr_switch_witness'),
                           (ttbr_complete_hook, 'vm_ttbr_complete_witness')])
@@ -1936,6 +2054,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after kva_active and translation readback of both physical-aperture table pointers'
+                         if args.vm_active is not None else
                          'after native TTBR0/1 switch, execution and translation readback'
                          if args.vm_ttbr is not None else
                          'after native segment protection readback, before TTBR changes'

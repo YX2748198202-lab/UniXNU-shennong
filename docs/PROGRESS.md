@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-11-30）
 
+- **H3/L7 的 `kva_active` 检查点通过真机验收（2026-11-30 23:05，北京时间）。** `fastboot boot` 的下载与启动均返回 OKAY，退出 0。操作者看到蓝带正下方亮绿带，确认 `kva_active` 置位，且 `cpu_tte` 和 `invalid_tte` 经 physmap 分别翻译回对应的 TTBR 根表。镜像 SHA-256 `c8b5756c167d05557e2a47065a823e7fdb57154f9785e6e71b7c6dfcd9eca94f`。23:11:54 只读 ADB 确认已恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。下一项是核对 `pmap_bootstrap` 和 L3 页表分配的内存边界，推进至 `arm_vm_init` 返回。[实机与构建记录](engineering-state.md#h3-kva_active-候选2026-11-30)
+
+- **TTBR 检查点已交付。** PR #18 的交付提交为 `c126a676a93fb8e556009f508caa3d1bb3dcc29e`，远端 `main` 经 `git ls-remote` 核验为 `f65fd42908875d70a2d475b496067aae24fc90dc`。Ubuntu/macOS 与 Porting Record CI 通过。
+
 - **TTBR 切换通过真机验收（2026-11-30 18:22，中国时间，H3/L7 检查点）。** 5,632,000 字节镜像的 SHA-256 为 `31abbdf96b95f8c0f531e1826ce2960ef6f5375ff79b33ae25e44f5835034c3a`。蓝带下方橙带确认两个原始 TTBR setter 执行、TLB 失效后新映射仍可执行，且诊断代码的物理地址翻译正确。18:24 用只读 ADB 确认回到原厂 Android。下一项是验证 `kva_active` 和两张页表的 physmap 指针。段权限节点经 PR #17 合入，远端 `main` 核验为 `9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f`。[复现和验收条件](engineering-state.md#h3-ttbr-切换候选2026-11-30)
 
 - **段权限检查通过真机验收（2026-11-30 13:03，中国时间，H3/L7 检查点）。** 镜像 SHA-256 `aa6dfdda907926a618ebaf56efce4929aff69826947c19d28199e89188b26f2b`。原始 `arm_vm_prot_init` 之后检查四个段首页的物理地址及权限，之后停在 TTBR 切换前。真机照片显示蓝带下方浅粉带，符合成功分支写入的像素值。13:05 用只读 ADB 确认恢复原厂 Android。下一项是验证 TTBR 切换后继续在高虚址执行。上一节点已合入 PR #16，远端 `main` 核验为 `3e29509a8fa8df78591e2f6572692c98b19ec681`。[候选证据](engineering-state.md#h3-段权限候选2026-11-30)
