@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 的 `machine_startup` 检查点通过（2026-12-01 01:01，北京时间）。** 小米 14 Pro 临时启动后，操作者看到蓝带下方粉带。原始 `machine_conf` 返回，`machine_info` 的内存和三个单核字段读回一致。停点在 `kernel_bootstrap` 之前。下一项沿原始 `kernel_bootstrap` 检查 `vm_mem_bootstrap` 的分配与映射依赖。[构建与真机证据](engineering-state.md#h3-machine_startup-候选2026-12-01)
+- **ABL 实时内存取证已同步。** [PR #26](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/26) 合入默认分支。`git ls-remote` 核验 `main` 为 `a6701d9f69c6235a402e0a29d455f654bad89a53`，树与交付提交 `8c461a2d259bb4c7167666c2845d5273a1db7e13` 一致。
+
 - **ABL 实时 FDT 内存取证通过（L5 子项，2026-12-01，北京时间）。** 00:36 的临时启动在板级 BDS 显示 15 个非零内存段、41 个已解析保留项和 17 个未解析项。00:41 只读 ADB 确认恢复原厂 Android，槽 B，启动完成。下一步核对 `machine_startup` 前的多段 DRAM 与空洞语义，保留已验证的连续装载区。整机 DRAM 归属及完整 H3/L7 待验收。[镜像、屏幕与恢复记录](engineering-state.md#abl-实时-fdt-内存候选2026-12-01)
 - **启动核与定时器节点已同步。** [PR #25](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/25) 合入默认分支。远端 `main` 核验为 `8e01aaa283aac443839d8c6018c0dc6267c28290`。Porting Record、Ubuntu 和 macOS 检查均通过。
 
