@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-01）
 
+- **ABL 实时 FDT 内存取证通过（L5 子项，2026-12-01，北京时间）。** 00:36 的临时启动在板级 BDS 显示 15 个非零内存段、41 个已解析保留项和 17 个未解析项。00:41 只读 ADB 确认恢复原厂 Android，槽 B，启动完成。下一步核对 `machine_startup` 前的多段 DRAM 与空洞语义，保留已验证的连续装载区。整机 DRAM 归属及完整 H3/L7 待验收。[镜像、屏幕与恢复记录](engineering-state.md#abl-实时-fdt-内存候选2026-12-01)
+- **启动核与定时器节点已同步。** [PR #25](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/25) 合入默认分支。远端 `main` 核验为 `8e01aaa283aac443839d8c6018c0dc6267c28290`。Porting Record、Ubuntu 和 macOS 检查均通过。
+
 - **H3/L7 启动核与定时器检查点通过（2026-12-01 00:23，北京时间）。** 操作者确认蓝带下方有浅蓝带。启动核空闲配置、重置入口与时基字段读回吻合，架构定时器控制位通过，IRQ/FIQ 仍屏蔽。00:24:52 只读 ADB 确认恢复原厂 Android，槽 B，启动完成。下一步核对实机交接的 DRAM 范围，再推进 `machine_startup`。[构建与实机证据](engineering-state.md#h3-启动核与定时器候选2026-12-01)
 - **帧缓冲文字节点已同步。** 交付提交 `6edde404584322117251f7e4d0b09f99161f4f3d` 经 [PR #24](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/24) 合入。远端 `main` 核验为 `9d7b50e3a25bdaa45accfe721300881de04a825f`，交付树一致。Porting Record、Ubuntu 与一轮 macOS 检查通过。
 
