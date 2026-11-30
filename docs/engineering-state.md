@@ -1,6 +1,10 @@
 # UniXNU-shennong 工程状态
 
-## 当前接力点（2026-11-30）
+## 当前接力点（2026-12-01）
+
+- **H3/L7 帧缓冲控制台初始化检查点通过（2026-12-01 00:01，北京时间）。** Fastboot 下载与启动均为 OKAY，退出 0。操作者看到蓝带下方琥珀橙带。原始视频控制台初始化及 PE_init_printf(FALSE) 返回，首页 EL1 可写翻译和 PE_putc 函数指针读回通过。00:02:28 只读 ADB 确认已恢复原厂 Android。下一项是验证 XNU 在帧缓冲上实际输出文字。[构建与实机证据](#h3-帧缓冲控制台实机验收2026-12-01)
+
+- **首条原始 `kprintf` 已同步。** 交付提交 `9b14e0fdc75f697465280f6279a83fbbe628c167` 经 [PR #22](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/22) 合入。Ubuntu、macOS 和 Porting Record 检查通过。`git ls-remote` 核实 GitHub `main` 为 `a2ea385bc646c82ee5d3064fb396d1fa9f6b0120`，远端树与 PR 头一致。
 
 - **H3/L7 首条原始 `kprintf` 检查点通过（2026-11-30 23:49，北京时间）。** Fastboot 下载和启动均为 OKAY，退出 0。操作者看到蓝带下方亮绿带，确认原始调用返回、启动阶段仍为 4、串口模式为 0，且 `PE_kputc` 指向 `console_write_unbuffered`。下一项是移除本诊断路径中未经确认的 BCM2837 panic-log 映射，验证小米帧缓冲控制台初始化。 [实机与构建证据](#h3-首条原始-kprintf-候选2026-11-30)
 
@@ -346,6 +350,13 @@
 - 亮绿带表示原始 `kprintf` 已返回、阶段值仍为 4、串口初始化返回 0、串口模式为 0，且 `PE_kputc` 指向 `console_write_unbuffered`。红带表示读回失败。真机物理 UART、实际文本输出和完整控制台仍待验收。此镜像沿用 RAM 临时启动路径。
 - 23:49:31（北京时间），经授权执行 `adb reboot bootloader`，退出 0。Fastboot 核对 shennong、Bootloader 模式、解锁与槽 B 可启动且标记成功。上述 SHA-256 镜像使用 `fastboot boot` 临时启动，下载及启动均为 OKAY，退出 0，耗时 0.268 秒。操作者确认蓝带下方是亮绿带，与通过分支 `0xff00ff00` 对应。23:51:52（北京时间），只读 ADB 确认设备回到原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。本节点通过 27 项主机测试与 14 个 Porting Record 领域检查。
 - 固定 XNU 的 `pexpert/pexpert/arm64/BCM2837.h:63–64` 定义了该旧 panic-log 地址及长度。下一版需要只隔离诊断路径的旧映射，并核对 native framebuffer 映射实际覆盖范围。
+
+### H3 帧缓冲控制台实机验收（2026-12-01）
+
+- 设备基线 `a2ea385bc646c82ee5d3064fb396d1fa9f6b0120` 加本候选源码。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `pexpert/pexpert/arm64/BCM2837.h:63–64` 与 `pexpert/arm/pe_init.c:103–108,520–533` 定义了旧 panic-log 映射及可能的区域清零，shennong 上该物理范围归属为 UNKNOWN。固定 Mach-O 上保留 `PE_create_console` 栈序言和 `initialize_screen` 尾调用，在 `0xfffffff0079a6010` 保留尾部所需的模式值，在 `0xfffffff0079a6014` 跳至 `0xfffffff0079a6094`，绕过旧映射、读取和清零。
+- 以 `--arm-init-video STOCK_FDT` 生成 Mach-O 和诊断 ADT，以 `--h2-native-entry mapped-arm-init-video` 组装 Android v0。5,623,808 字节，SHA-256 `357809311bf272a207995b78242b6142a31563b27d7885baa78154ee0a29adde`。两层固件卷与启动封装回读通过。与 kprintf 版相比，BootShim、DarwinBoot 和其余 19 个内层文件一致，仅诊断 Mach-O 和 ADT 改变。Image 占用 `[0xa8080000, 0xafed0000)`，与 41 个已解析 FDT 区间无交叠，17 个区间仍未解析。重新构建的 `--arm-init-kprintf` 对照 Mach-O 与 23:49 实机版逐字节一致。
+- 非零 EFI GOP 帧缓冲输入沿用已验证的 `0xfc400000`、1440×3200、步幅 5760、32 bpp，候选先核对四项。原始 `PE_init_printf(FALSE)` 返回后、`cpu_machine_idle_init` 前执行读回。蓝带正下方琥珀橙带（`0xffffa000`）表示 `vinfo` 首页通过 EL1 可写地址翻译、物理页与帧缓冲吻合，且 `PE_putc` 指向 `console_write_char`。红带表示读回失败。实际文本输出、完整帧缓冲映射、面板初始化和物理 UART 待验证。
+- Windows 只读预检核实镜像大小和哈希，以及 `shennong / 23116PN5BC` 原厂 Android 已完成启动、槽 B。北京时间 00:01:22 经授权使用 adb reboot bootloader（退出 0）与 fastboot boot。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功，重试计数为 6。下载与启动均为 OKAY，总耗时 0.268 秒，退出 0。操作者确认蓝带下方有琥珀橙带，与通过分支一致。00:02:28 只读 ADB 核验原厂 Android 16 OS3.0.310.0.WNBCNXM、槽 B、sys.boot_completed=1，Fastboot 枚举 0 台。
 
 ## 交付分支（2026-11-29）
 
