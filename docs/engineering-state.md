@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-11-30）
 
+- **H3/L7 的 `arm_vm_init` 返回检查点已通过。** 2026-11-30 23:27（北京时间）操作者看到蓝带下方青带。原始函数返回并通过分配游标、low globals 和抢占计数读回。下一步是验证返回后 `arm_init` 的调用链。[构建与实机证据](#h3-arm_vm_init-返回候选2026-11-30)
+
+- **`kva_active` 已交付。** PR #19 合入 GitHub `main`，远端 SHA 核验为 `e5f63c82b17add8d84a3c334786e7ca6f2acd986`。Porting Record 和 Ubuntu CI 通过。macOS 作业未分配 Runner 即被取消，已请求重跑。
+
 - **TTBR 切换通过真机验收（2026-11-30 18:22，中国时间，H3/L7 检查点）。** 蓝带下方橙带确认两次切换及高虚址翻译。18:24 已核验恢复原厂 Android。段权限节点经 PR #17 合入，远端 `main` 核验为 `9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f`。[候选证据](#h3-ttbr-切换候选2026-11-30)
 
 - **段权限检查通过真机验收（2026-11-30 13:03，中国时间，H3/L7 检查点）。** 浅粉带验证原始保护例程返回且四个段首页读回通过。13:05 已核验恢复原厂 Android。上一节点经 PR #16 合入远端 `main`，SHA 为 `3e29509a8fa8df78591e2f6572692c98b19ec681`。[候选与实机验收条件](#h3-段权限候选2026-11-30)
@@ -302,6 +306,16 @@
 
 - 23:05:40（北京时间），经授权执行 `adb reboot bootloader`，退出 0。Fastboot 确认 shennong 处于 Bootloader 模式且已解锁，槽 B 可启动并标记成功。对上述镜像执行 `fastboot boot`，下载及启动均返回 OKAY，耗时 0.270 秒，退出 0。操作者报告蓝带正下方亮绿带，符合成功分支 `0xff00ff00`。H3/L7 验证范围为 `kva_active` 置位和两张根表的物理窗口指针。23:11:54（北京时间），只读 ADB 确认已恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。
 - 下一项是推进 `arm_vm_init` 返回。固定 Mach-O 的 `0xfffffff0074110d4` 调用 `pmap_bootstrap`，随后走实际分配并清零 L3 表的路径，见固定源码 `osfmk/arm64/arm_vm_init.c:2258–2306,2327–2350`。推进到完整返回前须核验新页表下的启动栈和全局变量映射，并核算这两段分配是否在原有 RAM 上界内。
+
+### H3 arm_vm_init 返回候选（2026-11-30）
+
+- 候选基线 `49ecbdfa2cf4d728db29e4ba7cc0042feb927522`。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/arm/pmap/pmap.c:2051–2067,2258–2292` 要求 ADT 含 `/defaults`。诊断 ADT 补空节点，使用固定内核的 2,048 ASID 默认值。两批 L3 页表和结尾见 `osfmk/arm64/arm_vm_init.c:2254–2381`。包装器从原始 `ret` 接回控制，读取 `avail_start`、`first_avail`、low globals 中的分配区间和抢占计数。
+- 通过 `--vm-return STOCK_FDT` 和 `--h2-native-entry mapped-vm-return` 构建。诊断在替换页表中以 `AT S1E1W` 核验启动栈四页和分配游标起 2 MiB 的物理地址回译，并要求后者连续可写。该 2 MiB 预算基于 4 KiB 页、至多 128 MiB 诊断 RAM、32 MiB 帧缓冲跨度及无 I/O 区间或 AuxKC 的固定 ADT。固定源码 `osfmk/arm/pmap/pmap_data.c:618–699` 的页元数据和 ASID 位图以及两批 L3 页的空间已计入。该检查针对加载器已分配的 RAM。
+- 诊断汇编在 2,880 字节保留区内占 2,864 字节。省去之前测试过的部分序言、Platform Expert 与定时器队列读回，保留原始初始化调用。两次独立 Mach-O 逐字节匹配，ADT 仅本次 64 字节种子不同。`--vm-active` 对照 Mach-O 与 23:05 真机版一致。
+- Android v0 镜像为 5,619,712 字节，SHA-256 `d4ae24970d6c308873ab35b024929b308c29c0e9d31faf0448fefff87f752c28`。两层固件卷和嵌入输入回读通过。BootShim、DarwinBoot 和其余 18 个固件条目保持一致，21 个内层条目只改变 Mach-O 和 ADT 两项。41 个已解析 FDT 静态区间与 Image 无交叠，17 个区间待解析。封装及诊断变更限于 RAM。只读预检确认 `shennong / 23116PN5BC` 运行原厂 Android `OS3.0.310.0.WNBCNXM`，槽 B，`sys.boot_completed=1`。
+- 23:27:48（北京时间），经授权执行 `adb reboot bootloader`，退出 0。Fastboot 确认 `shennong`、Bootloader 模式、已解锁及槽 B 可启动并标记成功。对上述 SHA-256 镜像执行 `fastboot boot`，下载与启动均返回 OKAY，耗时 0.269 秒，退出 0。操作者看到蓝带下方青带，对应成功值 `0xff00ffff`。原始 `arm_vm_init` 完整返回，且 `avail_start` 位于本次预检的分配区间内，等于 `first_avail` 和 low globals 记录的分配终点，启动线程抢占计数为 0。23:29:46 只读 ADB 确认恢复原厂 Android OS3.0.310.0.WNBCNXM、槽 B，sys.boot_completed=1。诊断结束后恢复引导 TTBR 并显示标记。
+
+- 该实测只覆盖启动核和 loader 持有的诊断 RAM。完整 L7、整机 DRAM 和 DMA 归属、SMP 与 IRQ 投递待验收。接下来从固定 Mach-O 的 `0xfffffff0079e0a14` 继续原始 `arm_init`，依次核验低全局条件分支、`PE_consistent_debug_inherit`、`serial_init` 和 `STARTUP_SUB_KPRINTF` 路径。真机 UART 可用性为 UNKNOWN。
 
 ## 交付分支（2026-11-29）
 
