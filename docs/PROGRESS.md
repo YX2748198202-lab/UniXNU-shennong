@@ -2,6 +2,8 @@
 
 ## 当前接力点（2026-11-30）
 
+- **段权限检查通过真机验收（2026-11-30 13:03，中国时间，H3/L7 检查点）。** 镜像 SHA-256 `aa6dfdda907926a618ebaf56efce4929aff69826947c19d28199e89188b26f2b`。原始 `arm_vm_prot_init` 之后检查四个段首页的物理地址及权限，之后停在 TTBR 切换前。真机照片显示蓝带下方浅粉带，符合成功分支写入的像素值。13:05 用只读 ADB 确认恢复原厂 Android。下一项是验证 TTBR 切换后继续在高虚址执行。上一节点已合入 PR #16，远端 `main` 核验为 `3e29509a8fa8df78591e2f6572692c98b19ec681`。[候选证据](engineering-state.md#h3-段权限候选2026-11-30)
+
 - **Mach-O 段读回通过真机验收（2026-11-30 12:43，中国时间，H3/L7 检查点）。** 蓝带下方黄带确认 `__TEXT`、`__TEXT_EXEC`、`__DATA_CONST`、`__DATA` 的虚址与长度均匹配 Mach-O 段表。12:45 已核验恢复原厂 Android。下一项是运行原始 `arm_vm_prot_init` 并检查新页表中的保护映射。[真机证据](engineering-state.md#h3-mach-o-段读回实机验收2026-11-30)
 - **一级页表扩展已交付。** PR #15 合入 GitHub `main`，远端核验为 `e175b8b9c5920b757e0be47586d2196fdcb000b5`。发布树、Porting Record、Ubuntu 和 macOS 检查均通过。
 

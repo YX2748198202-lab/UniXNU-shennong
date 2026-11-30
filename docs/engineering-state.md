@@ -2,6 +2,8 @@
 
 ## 当前接力点（2026-11-30）
 
+- **段权限检查通过真机验收（2026-11-30 13:03，中国时间，H3/L7 检查点）。** 浅粉带验证原始保护例程返回且四个段首页读回通过。13:05 已核验恢复原厂 Android。上一节点经 PR #16 合入远端 `main`，SHA 为 `3e29509a8fa8df78591e2f6572692c98b19ec681`。[候选与实机验收条件](#h3-段权限候选2026-11-30)
+
 - **Mach-O 段读回通过真机验收（2026-11-30 12:43，中国时间，H3/L7 检查点）。** 蓝带下方黄带确认 `__TEXT`、`__TEXT_EXEC`、`__DATA_CONST`、`__DATA` 的虚址与长度均匹配 Mach-O 段表。12:45 已核验恢复原厂 Android。下一项是运行原始 `arm_vm_prot_init` 并检查新页表中的保护映射。[真机证据](#h3-mach-o-段读回实机验收2026-11-30)
 - **一级页表扩展已交付。** PR #15 合入 GitHub `main`，远端核验为 `e175b8b9c5920b757e0be47586d2196fdcb000b5`。发布树、Porting Record、Ubuntu 和 macOS 检查均通过。
 
@@ -273,6 +275,13 @@
 - 测试基线 `4ef94b054e58e028182aba2cbd846c5cf1b58b8a`，交付基线 `e175b8b9c5920b757e0be47586d2196fdcb000b5`。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/arm64/arm_vm_init.c:1997–2104` 和 `libkern/kernel_mach_header.c:179–201` 定义读回。停在 `0xfffffff007410b18`，原始 `arm_vm_prot_init` 调用之前。四个段的期望值从固定 Mach-O 的 `LC_SEGMENT_64` 生成。
 - 使用 `--vm-segments STOCK_FDT` 和 `--h2-native-entry mapped-vm-segments`。两个脚本的 Git blob 为 `72484cd86963b102c572c968872db817af2cc888`、`4384f9ae388fb935d24e5be91a6681eec78ec3ea`。镜像为 5,627,904 字节，SHA-256 `63c78a1013894fb65894d09000d5be0dd9b0d73089b7a51e74e1dd860a18a1ff`。独立 Mach-O 逐字节复现。两份 ADT 仅诊断种子不同。Android v0、两层固件卷及内嵌三项输入读回通过。BootShim 不变，21 个内层 FFS 中仅 Mach-O 与 ADT 改动。41 个可解析的静态 FDT 区间无交叠，另有 17 个未解析。
 - 中国时间 12:43:23，已授权的 `adb reboot bootloader` 退出 0。Fastboot 核对机型与槽 B 健康状态后，`fastboot boot shennong-unixnu-uefi-h2.img` 下载和启动均返回 `OKAY`，退出 0，耗时 0.266 秒。操作者确认蓝带下方有黄带。12:45:10 用只读 ADB 确认原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。
+
+### H3 段权限候选（2026-11-30）
+
+- 基线 `3e29509a8fa8df78591e2f6572692c98b19ec681`。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/arm64/arm_vm_init.c:976–1185,1242–1457,2104`。候选从该处调用原始 `arm_vm_prot_init`。使用空的 `chosen/memory-map` 诊断节点，核验四个 Mach-O 段首页的物理地址、AP、PXN、UXN 和 AF。首版诊断占 2,952 字节，超过保留的 2,880 字节。去掉重复的时钟结果读取后为 2,832 字节。原始时钟初始化仍执行。
+- 用 `--vm-protection STOCK_FDT` 和 `--h2-native-entry mapped-vm-protection` 构建。脚本的 Git blob 为 `3588c5c39a884d9bd33687b04e17b383787f0897`、`c3054ff323b9a7f48cd349fd9e49656e0e2d814f`。Android v0 候选为 5,632,000 字节，SHA-256 `aa6dfdda907926a618ebaf56efce4929aff69826947c19d28199e89188b26f2b`。独立 Mach-O 逐字节匹配。ADT 仅 64 字节诊断种子变化。两层 FV 回读确认 BootShim 与其他 19 个 FFS 文件一致。41 个已解析的静态 FDT 区间无交叠，17 个仍未解析。27 项主机测试与 14 个 Porting Record 领域检查通过。三项反例均在开始封装前以退出码 2 拒绝：修改种子外字节、全零种子、套用上一候选的配置名。
+- 成功分支在 `0xfffffff007418e38–0xfffffff007418e40` 向帧缓冲写入 `0xffff80ff` 浅粉色，失败分支写入红色 `0xffff0000`。上机前将成功颜色误写为橙色。中国时间 13:03:39，经授权执行 `adb reboot bootloader`（退出 0）及 `fastboot boot`。Fastboot 查询确认 shennong、Bootloader 模式、已解锁及槽 B 可启动且标记成功。下载与启动均返回 OKAY，耗时 0.270 秒，退出 0。照片中蓝带正下方的浅粉带符合成功分支，确认四个段首页的物理地址、AP、PXN、UXN 和 AF 匹配。13:05:34 用只读 ADB 确认恢复原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。该候选的停点在低位全局页表构造、physmap 和 TTBR 切换之前。
+- 下一项先核验替代页表覆盖切换例程和诊断出口的高虚址，原始流程见 `osfmk/arm64/arm_vm_init.c:2106–2163`。固定 Mach-O 的两个原始切换点为 `0xfffffff007410d00` 与 `0xfffffff007410d14`，TLBI/DSB/ISB 后首条指令在 `0xfffffff007410d24`。两个原始 setter 为无栈叶函数。下一候选可在高虚址保存并读回原始和替代 TTBR，回到现有同址显示出口前恢复原表。
 
 ## 交付分支（2026-11-29）
 
