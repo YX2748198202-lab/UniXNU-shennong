@@ -788,6 +788,13 @@ next_action = ["Qualify board release inputs in an operator-controlled checkout 
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "4ef94b054e58e028182aba2cbd846c5cf1b58b8a"
+command = "Pack mapped-vm-segments and read back Android v0, both firmware volumes and their embedded inputs."
+result = "2026-11-30 L4. The shim and 19 of 21 inner firmware files match mapped-vm-mappings. The package contains the pinned native segment witness and a seed-normalized ADT."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "c0f63ce0455d8b6aa60ad43e2e750176a4c27ea5"
 command = "Build with --processor-init STOCK_FDT and mapped-processor-init. Reproduce the Mach-O and ADT and read back both FVs."
 result = "2026-11-30 L3/L4. SHA-256 df9950ecdae071d27ca895c2c08659452565bcb13ad1691f61664166c5537d97, 5627904 bytes. Only the Mach-O in the inner FV changed. The ADT and Mach-O reproduce byte for byte, and the startup-init control is unchanged."
