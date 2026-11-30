@@ -1,6 +1,10 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-11-30）
+## 当前接力点（2026-12-01）
+
+- **H3/L7 帧缓冲控制台初始化检查点通过（2026-12-01 00:01，北京时间）。** Fastboot 下载与启动均为 OKAY，退出 0。操作者看到蓝带下方琥珀橙带。原始视频控制台初始化及 PE_init_printf(FALSE) 返回，首页 EL1 可写翻译和 PE_putc 函数指针读回通过。00:02:28 只读 ADB 确认已恢复原厂 Android。下一项是验证 XNU 在帧缓冲上实际输出文字。[构建与实机证据](engineering-state.md#h3-帧缓冲控制台实机验收2026-12-01)
+
+- **首条原始 `kprintf` 已同步。** 交付提交 `9b14e0fdc75f697465280f6279a83fbbe628c167` 经 [PR #22](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/22) 合入。Ubuntu、macOS 和 Porting Record 检查通过。`git ls-remote` 核实 GitHub `main` 为 `a2ea385bc646c82ee5d3064fb396d1fa9f6b0120`，远端树与 PR 头一致。
 
 - **H3/L7 首条原始 `kprintf` 检查点通过（2026-11-30 23:49，北京时间）。** Fastboot 下载和启动均为 OKAY，退出 0。操作者看到蓝带下方亮绿带，确认原始调用返回、启动阶段仍为 4、串口模式为 0，且 `PE_kputc` 指向 `console_write_unbuffered`。23:51:52 只读 ADB 确认已恢复原厂 Android。下一项是移除本诊断路径中未经确认的 BCM2837 panic-log 映射，验证小米帧缓冲控制台初始化。 [实机与构建证据](engineering-state.md#h3-首条原始-kprintf-候选2026-11-30)
 

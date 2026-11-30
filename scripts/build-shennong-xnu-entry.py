@@ -55,10 +55,13 @@ modes.add_argument("--arm-init-console", type=Path, metavar="STOCK_FDT",
                    help="verify native arm_init reaches early kprintf startup with no UART")
 modes.add_argument("--arm-init-kprintf", type=Path, metavar="STOCK_FDT",
                    help="verify native kprintf and serial selection before platform video setup")
+modes.add_argument("--arm-init-video", type=Path, metavar="STOCK_FDT",
+                   help="verify native framebuffer console setup without the BCM2837 panic log")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-arm_init_console = args.arm_init_console or args.arm_init_kprintf
+arm_init_kprintf = args.arm_init_kprintf or args.arm_init_video
+arm_init_console = args.arm_init_console or arm_init_kprintf
 vm_return = args.vm_return or arm_init_console
 vm_active = args.vm_active or vm_return
 vm_ttbr = args.vm_ttbr or vm_active
@@ -471,7 +474,7 @@ if arm_init_console is not None:
     startup_phase_address = 0xfffffff007169280
     assert f"{startup_phase_address:016x} s _startup_phase\n" in symtab
 
-    if args.arm_init_kprintf is not None:
+    if arm_init_kprintf is not None:
         # Keep the original kprintf and serial selection. Stop before the
         # pinned PE_create_console path can map the Apple panic-log area.
         console_hook = 0xfffffff0079e0b58
@@ -483,6 +486,25 @@ if arm_init_console is not None:
         console_write_unbuffered = 0xfffffff0073e0a58
         assert f"{pe_kputc:016x} S _PE_kputc\n" in symtab
         assert f"{console_write_unbuffered:016x} S _console_write_unbuffered\n" in symtab
+
+    if args.arm_init_video is not None:
+        # Preserve the PE_create_console prologue and original video tail.
+        # Skip the intervening BCM2837 panic-region mapping and clear.
+        assert struct.unpack_from("<5I", binary, mapped(0xfffffff0079a6000)) == (
+            0xa9bd57f6, 0xa9014ff4, 0xa9027bfd, 0x910083fd, 0x52880013)
+        assert le_u32(binary, mapped(0xfffffff0079a6014)) == 0x52980000
+        assert struct.unpack_from("<5I", binary, mapped(0xfffffff0079a6094)) == (
+            0xf0ffc2c0, 0x91312000, 0xf9401408, 0xf100011f, 0x1a941681)
+        assert struct.unpack_from("<4I", binary, mapped(console_hook)) == (
+            0x97ff152a, 0x52800000, 0x97ff0f48, 0x52800020)
+        console_hook = 0xfffffff0079e0b64
+        video_symbols = {
+            "pe_putc": (0xfffffff007201ba0, "S _PE_putc"),
+            "console_write_char": (0xfffffff0073e0afc, "S _console_write_char"),
+            "vinfo": (0xfffffff007a8a970, "S _vinfo"),
+        }
+        for address, name in video_symbols.values():
+            assert f"{address:016x} {name}\n" in symtab
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -536,7 +558,10 @@ transition:
     cmp x11, #1440
     b.ne halt
     ldp x10, x11, [x0, #0x48]
-#if defined(SHENNONG_BOOTSTRAP_MMU)
+#if defined(SHENNONG_ARM_INIT_VIDEO)
+    cmp x10, #3200
+    b.ne halt
+#elif defined(SHENNONG_BOOTSTRAP_MMU)
     cmp x10, #650
 #elif defined(SHENNONG_BOOTSTRAP_TABLES)
     cmp x10, #600
@@ -545,7 +570,9 @@ transition:
 #else
     cmp x10, #500
 #endif
+#ifndef SHENNONG_ARM_INIT_VIDEO
     b.lo halt
+#endif
     cmp x11, #32
     b.ne halt
 
@@ -1311,6 +1338,25 @@ vm_call_witness:
 
 .global arm_init_console_witness
 arm_init_console_witness:
+#ifdef SHENNONG_ARM_INIT_VIDEO
+    // XNU's vc_info holds the mapped video pointer at byte offset 16.
+    // Probe the writable translation for the first framebuffer page.
+    ldr x9, =xnu_vinfo
+    ldr x9, [x9, #16]
+    at s1e1w, x9
+    isb
+    mrs x9, par_el1
+    ubfx x10, x9, #12, #40
+    mov w11, #0xc400
+    movk w11, #0xf, lsl #16
+    tst x9, #1
+    ccmp x10, x11, #0, eq
+    // Check the original PE_init_printf(FALSE) published the console writer.
+    ldr x10, =xnu_pe_putc
+    ldr x10, [x10]
+    ldr x11, =xnu_console_write_char
+    ccmp x10, x11, #0, eq
+#else
     // serial_init returns zero without a SoC node. The pinned startup
     // driver publishes phase 4 after completing the KPRINTF callbacks.
     ldr x9, =xnu_console_startup_phase
@@ -1325,6 +1371,7 @@ arm_init_console_witness:
     ldr x9, [x9]
     ldr x10, =xnu_console_write_unbuffered
     ccmp x9, x10, #0, eq
+#endif
 #endif
     cset x15, eq
     b console_restore_tables
@@ -1910,7 +1957,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_ARM_INIT_KPRINTF)
+#if defined(SHENNONG_ARM_INIT_VIDEO)
+    // 0xffffa000 = RGB(255, 160, 0).
+    mov w15, #0xa000
+    movk w15, #0xffff, lsl #16
+#elif defined(SHENNONG_ARM_INIT_KPRINTF)
     // 0xff00ff00 = RGB(0, 255, 0).
     mov w15, #0xff00
     movk w15, #0xff00, lsl #16
@@ -2185,6 +2236,10 @@ if vm_mappings is not None:
                     cc.append('-DSHENNONG_ARM_INIT_KPRINTF')
                     linked_symbols.extend([f'--defsym=xnu_pe_kputc={pe_kputc:#x}',
                                            f'--defsym=xnu_console_write_unbuffered={console_write_unbuffered:#x}'])
+                if args.arm_init_video is not None:
+                    cc.append('-DSHENNONG_ARM_INIT_VIDEO')
+                    linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
+                                          for key, (address, _) in video_symbols.items())
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
                                '--defsym=xnu_arm_vm_prot_init=0xfffffff00740f870',
                                f'--defsym=xnu_vm_prot_resume={vm_segments_hook + 4:#x}',
@@ -2271,7 +2326,14 @@ if check_mmu:
         offset = mapped(at)
         modified[offset:offset + 4] = branch(at, target)
         mmu_hooks[at] = target
-output=out/'kernel.macho'
+if args.arm_init_video is not None:
+    panic_log = 0xfffffff0079a6010
+    offset = mapped(panic_log)
+    modified[offset:offset + 4] = struct.pack("<I", 0x52800034)  # mov w20, #1
+    modified[offset + 4:offset + 8] = branch(panic_log + 4, 0xfffffff0079a6094)
+
+output=out / 'kernel.macho'
+
 output.write_bytes(modified)
 assert len(modified)==len(binary)
 diff=[(mapped(entry),4),(mapped(aligned_start),len(patch)),(mapped(witness_hook),4)]
@@ -2290,9 +2352,13 @@ if check_tables:
                    halt='after original bootstrap table writes and descriptor checks, before programming the MMU')
 if check_mmu:
     diff.extend((mapped(at), 4) for at in mmu_hooks)
+    if args.arm_init_video is not None:
+        diff.append((mapped(panic_log), 8))
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native video console and PE_init_printf, before CPU idle setup'
+                         if args.arm_init_video is not None else
                          'after native kprintf and serial selection, before PE_create_console'
                          if args.arm_init_kprintf is not None else
                          'after original arm_init reaches STARTUP_SUB_KPRINTF with no serial device'
