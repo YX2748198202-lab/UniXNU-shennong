@@ -28,7 +28,7 @@ H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-sta
                             "mapped-platform-expert", "mapped-boot-timer", "mapped-cpu-topology",
                             "mapped-boot-cpu-data", "mapped-early-rtclock", "mapped-startup-init",
                             "mapped-processor-init", "mapped-vm-bootstrap", "mapped-vm-mappings",
-                            "mapped-vm-segments", "mapped-vm-protection")
+                            "mapped-vm-segments", "mapped-vm-protection", "mapped-vm-ttbr")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -147,6 +147,7 @@ H3_VM_KERNEL_SHA256 = {
     "mapped-vm-mappings": H3_VM_MAPPINGS_KERNEL_SHA256,
     "mapped-vm-segments": "56ef4d4dd03d8be461f58b9cd9332efe9ff4faf4a6e29c3f940500aa69087f72",
     "mapped-vm-protection": "7e0aa090bf9e7fbb58ca1f3328099a9a96673fc03b07fdf8a3b14f5a986cfbcd",
+    "mapped-vm-ttbr": "d8c203aef3885453700b716f8023b738f0b247254652c0d8e011454e34b0a90c",
 }
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
 H3_STARTUP_INIT_KERNEL_SHA256 = "52e5024330bc17b7d7a214f285506729060369bf3bce786547d4430ff8350410"
@@ -530,7 +531,7 @@ def main():
             normalized = adt[:seed_start] + bytes(64) + adt[seed_end:]
             fixture_digests = (fixture_digests[0], hashlib.sha256(normalized).hexdigest())
             adt_shape_sha256 = (H3_VM_PROTECTION_ADT_SHAPE_SHA256
-                                if args.h2_native_entry == "mapped-vm-protection"
+                                if args.h2_native_entry in ("mapped-vm-protection", "mapped-vm-ttbr")
                                 else H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
             expected = (H3_VM_KERNEL_SHA256[args.h2_native_entry], adt_shape_sha256)
         if fixture_digests != expected:
