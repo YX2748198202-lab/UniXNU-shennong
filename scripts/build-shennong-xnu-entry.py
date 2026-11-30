@@ -63,10 +63,13 @@ modes.add_argument("--arm-init-timebase", type=Path, metavar="STOCK_FDT",
                    help="verify native boot CPU idle state and masked architectural timer setup")
 modes.add_argument("--machine-startup", type=Path, metavar="STOCK_FDT",
                    help="run native machine_startup and machine_conf with the bounded boot core")
+modes.add_argument("--vm-page-init", type=Path, metavar="STOCK_FDT",
+                   help="run native kernel_bootstrap through VM metadata setup before PMAP_STEAL")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-arm_init_timebase = args.arm_init_timebase or args.machine_startup
+machine_startup_fdt = args.machine_startup or args.vm_page_init
+arm_init_timebase = args.arm_init_timebase or machine_startup_fdt
 arm_init_video = args.arm_init_video or args.arm_init_text or arm_init_timebase
 arm_init_kprintf = args.arm_init_kprintf or arm_init_video
 arm_init_console = args.arm_init_console or arm_init_kprintf
@@ -550,7 +553,7 @@ if arm_init_console is not None:
                 "late_stop_clocks": (0xfffffff007201da0, "S _bootarg_stop_clocks"),
             })
             assert le_u32(binary, mapped(0xfffffff0079a50e0)) == 0xd65f03c0  # pe_init_fiq
-        if args.machine_startup is not None:
+        if machine_startup_fdt is not None:
             machine_startup = 0xfffffff00741bd30
             machine_bootstrap_branch = machine_startup + 16
             video_symbols.update({
@@ -569,6 +572,29 @@ if arm_init_console is not None:
             assert struct.unpack_from("<8I", binary, mapped(0xfffffff0079e0c28)) == (
                 0x97e82c25, 0x9270dc08, 0x1075dfc9, 0xd503201f,
                 0xf9000128, 0xf0ffbc60, 0x9133c000, 0x97e8ec3b)
+        if args.vm_page_init is not None:
+            kernel_bootstrap = 0xfffffff0072c7ae4
+            vm_mem_bootstrap = 0xfffffff0079dccd0
+            vm_page_bootstrap = 0xfffffff0079df0c0
+            vm_page_init_hook = 0xfffffff0079df888
+            # The witness unwinds only the three pinned native frames.
+            assert struct.unpack_from("<4I", binary, mapped(kernel_bootstrap)) == (
+                0xd10183ff, 0xa9044ff4, 0xa9057bfd, 0x910143fd)
+            assert struct.unpack_from("<4I", binary, mapped(vm_mem_bootstrap)) == (
+                0xd10083ff, 0xa9017bfd, 0x910043fd, 0xa9007fff)
+            assert struct.unpack_from("<8I", binary, mapped(vm_page_bootstrap)) == (
+                0xd10243ff, 0xa9036ffc, 0xa90467fa, 0xa9055ff8,
+                0xa90657f6, 0xa9074ff4, 0xa9087bfd, 0x910203fd)
+            assert struct.unpack_from("<9I", binary, mapped(vm_page_init_hook - 32)) == (
+                0x1053f308, 0xd503201f, 0x52800049, 0x72a01fe9, 0xb9001909,
+                0x90000549, 0xf9077128, 0x528000a0, 0x97ffe57d)
+            video_symbols.update({
+                "kernel_bootstrap": (kernel_bootstrap, "s _kernel_bootstrap"),
+                "vm_mem_bootstrap": (vm_mem_bootstrap, "s _vm_mem_bootstrap"),
+                "vm_page_bootstrap": (vm_page_bootstrap, "s _vm_page_bootstrap"),
+                "vm_sites_static": (0xfffffff007a87248, "S _vm_allocation_sites_static"),
+                "vm_sites": (0xfffffff007a876e8, "S _vm_allocation_sites"),
+            })
         for address, name in video_symbols.values():
             assert f"{address:016x} {name}\n" in symtab
 
@@ -1526,13 +1552,38 @@ machine_conf_witness:
     ccmp w11, #1, #0, eq
     b.ne platform_failed
 #endif
+#ifdef SHENNONG_VM_PAGE_INIT
+    b xnu_kernel_bootstrap
+#else
     mov x15, #1
     b console_restore_tables
+#endif
 platform_failed:
     mov x15, #0
     b console_restore_tables
     .ltorg
     .popsection
+#ifdef SHENNONG_VM_PAGE_INIT
+    // Replace the STARTUP_SUB_PMAP_STEAL call, after native queue,
+    // lock and allocation-tag initialization has finished.
+    .pushsection .shennong_vm_page_init, "ax"
+vm_page_init_witness:
+    adr x9, xnu_vm_sites + 0x7f8
+    ldr x9, [x9]
+    adr x10, xnu_vm_sites_static + 0x480
+    cmp x9, x10
+    ldr w9, [x10, #0x18]
+    mov w10, #2
+    movk w10, #0xff, lsl #16
+    ccmp w9, w10, #0, eq
+    cset x15, eq
+    ldr x23, [sp, #0x58]
+    ldr x22, [sp, #0x60]
+    // Drop vm_page_bootstrap, vm_mem_bootstrap and kernel_bootstrap.
+    add sp, sp, #0x110
+    b console_restore_tables
+    .popsection
+#endif
 #elif defined(SHENNONG_ARM_INIT_TEXT)
     b arm_init_text_witness
 
@@ -2273,7 +2324,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_MACHINE_STARTUP)
+#if defined(SHENNONG_VM_PAGE_INIT)
+    // Mint green confirms the native VM allocation-tag readback.
+    mov w15, #0xe090
+    movk w15, #0xff20, lsl #16
+#elif defined(SHENNONG_MACHINE_STARTUP)
     // Pink confirms the native machine_conf readbacks.
     mov w15, #0x68b4
     movk w15, #0xffff, lsl #16
@@ -2570,8 +2625,10 @@ if vm_mappings is not None:
                     if arm_init_timebase is not None:
                         cc.append('-DSHENNONG_ARM_INIT_TIMEBASE')
                         linked_symbols.append(f'--defsym=xnu_idle_resume={console_hook + 4:#x}')
-                    if args.machine_startup is not None:
+                    if machine_startup_fdt is not None:
                         cc.append('-DSHENNONG_MACHINE_STARTUP')
+                    if args.vm_page_init is not None:
+                        cc.append('-DSHENNONG_VM_PAGE_INIT')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                                           for key, (address, _) in video_symbols.items())
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
@@ -2604,6 +2661,8 @@ if args.arm_init_text is not None:
     main_section = ['--only-section=.text']
 elif arm_init_timebase is not None:
     section_layout = [f'--section-start=.shennong_platform={platform_tail:#x}']
+    if args.vm_page_init is not None:
+        section_layout.append(f'--section-start=.shennong_vm_page_init={vm_page_init_hook:#x}')
     main_section = ['--only-section=.text']
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, *section_layout,
                 '-e', '_start', out/'entry.o', '-o', entry_elf], check=True)
@@ -2720,13 +2779,27 @@ if arm_init_timebase is not None:
     struct.pack_into("<I", modified, config_offset, instruction)
     mmu_hooks[platform_config_branch] = failed
 
-    if args.machine_startup is not None:
+    if machine_startup_fdt is not None:
         machine_witness = next(int(line.split()[0], 16) for line in symbols.splitlines()
                                if line.endswith(' t machine_conf_witness'))
         assert target < machine_witness < failed
         offset = mapped(machine_bootstrap_branch)
         modified[offset:offset + 4] = branch(machine_bootstrap_branch, machine_witness)
         mmu_hooks[machine_bootstrap_branch] = machine_witness
+
+if args.vm_page_init is not None:
+    vm_page_init_bin = out / 'vm-page-init.bin'
+    subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_vm_page_init',
+                    entry_elf, vm_page_init_bin], check=True)
+    vm_page_init_patch = vm_page_init_bin.read_bytes()
+    vm_page_init_offset = mapped(vm_page_init_hook)
+    # Keep the witness within the unreachable pre-allocation portion
+    # of vm_page_bootstrap and assert the contiguous Mach-O mapping.
+    assert 0 < len(vm_page_init_patch) <= 0xfffffff0079df8d0 - vm_page_init_hook
+    assert mapped(vm_page_init_hook + len(vm_page_init_patch) - 1) == (
+        vm_page_init_offset + len(vm_page_init_patch) - 1)
+    assert f"{vm_page_init_hook:016x} t vm_page_init_witness\n" in symbols
+    modified[vm_page_init_offset:vm_page_init_offset + len(vm_page_init_patch)] = vm_page_init_patch
 
 output=out / 'kernel.macho'
 
@@ -2756,9 +2829,14 @@ if check_mmu:
     if arm_init_timebase is not None:
         diff.append((platform_offset, len(platform_patch)))
         summary["platform_witness"] = hex(target)
+    if args.vm_page_init is not None:
+        diff.append((vm_page_init_offset, len(vm_page_init_patch)))
+        summary["vm_page_init_witness"] = hex(vm_page_init_hook)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native VM queues and allocation tags, before STARTUP_SUB_PMAP_STEAL'
+                         if args.vm_page_init is not None else
                          'after native machine_conf returns and machine_info is checked, before kernel_bootstrap'
                          if args.machine_startup is not None else
                          'after native boot CPU idle, late platform setup and masked architectural timer controls'
@@ -2821,8 +2899,10 @@ if check_arm_init:
         ranges = [(mmu_post_hook, 0xfffffff00741a3a0), (arm_init, last + 4)]
         if arm_init_timebase is not None:
             ranges.append((console_hook, platform_tail + len(platform_patch)))
-        if args.machine_startup is not None:
+        if machine_startup_fdt is not None:
             ranges.append((machine_startup, machine_bootstrap_branch + 4))
+        if args.vm_page_init is not None:
+            ranges.append((vm_page_init_hook - 32, vm_page_init_hook + len(vm_page_init_patch)))
         for start, end in ranges:
             subprocess.run(['llvm-objdump', '-d', f'--start-address={start:#x}',
                             f'--stop-address={end:#x}', output], stdout=log, check=True)
