@@ -51,10 +51,13 @@ modes.add_argument("--vm-active", type=Path, metavar="STOCK_FDT",
                    help="verify native page-table pointers through the active physical aperture")
 modes.add_argument("--vm-return", type=Path, metavar="STOCK_FDT",
                    help="verify native arm_vm_init return after bounded pmap and L3 table allocation")
+modes.add_argument("--arm-init-console", type=Path, metavar="STOCK_FDT",
+                   help="verify native arm_init reaches early kprintf startup with no UART")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-vm_active = args.vm_active or args.vm_return
+vm_return = args.vm_return or args.arm_init_console
+vm_active = args.vm_active or vm_return
 vm_ttbr = args.vm_ttbr or vm_active
 vm_protection = args.vm_protection or vm_ttbr
 vm_mappings = args.vm_mappings or args.vm_segments or vm_protection
@@ -114,7 +117,7 @@ if stock_cpu_fdt is not None:
     boot = node(matching[0], [("state", b"running\0"), ("reg", struct.pack("<I", boot_affinity)),
                               ("device_type", b"cpu\0")])
     children = [chosen, node("cpus", children=[boot])]
-    if args.vm_return is not None:
+    if vm_return is not None:
         # pmap_compute_max_asids requires /defaults. Let the pinned kernel
         # choose MAX_ASIDS by omitting the optional pmap-max-asids property.
         children.append(node("defaults"))
@@ -442,7 +445,7 @@ if vm_ttbr is not None:
         assert all(page >> 30 == ttbr_code_block >> 30 for page in writable_pages)
         assert writable_pages[0] >> 21 == writable_pages[1] >> 21
 
-if args.vm_return is not None:
+if vm_return is not None:
     vm_return_symbols = {
         "mem_size": (0xfffffff007a8c1d0, "S _mem_size"),
         "first_avail": (0xfffffff007182130, "S _first_avail"),
@@ -453,6 +456,17 @@ if args.vm_return is not None:
         assert f"{address:016x} {name}\n" in symtab
     assert le_u32(binary, mapped(0xfffffff0074110d4)) == 0x97ff825c  # bl _pmap_bootstrap
     assert le_u32(binary, mapped(0xfffffff007411408)) == 0xd65f03c0  # ret
+
+if args.arm_init_console is not None:
+    console_hook = 0xfffffff0079e0a3c
+    # The intervening instructions do not address SP or repurpose x22/x23.
+    # The native calls preserve those registers and use stack below SP.
+    assert struct.unpack_from('<11I', binary, mapped(vm_call + 4)) == (
+        0xb0ffbc08, 0xd503201f, 0xb9451908, 0x34000048, 0x97e8d419,
+        0x97ff115a, 0x97ff17bf, 0xaa0003f3, 0x52800080, 0x97ffe111,
+        0xb0ffb4e0)
+    startup_phase_address = 0xfffffff007169280
+    assert f"{startup_phase_address:016x} s _startup_phase\n" in symtab
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -1272,6 +1286,24 @@ vm_call_witness:
     // Reserve a save area outside the callee's pinned 0x190-byte frame.
     sub sp, sp, #32
     bl xnu_native_vm_init
+#ifdef SHENNONG_ARM_INIT_CONSOLE
+    // Keep the old TTBR pair above SP until the continuation checkpoint.
+    mrs x9, tpidr_el1
+    ldr w9, [x9, #0x1d8]
+    cbnz w9, vm_restore_failed_after_return
+    b xnu_vm_return
+
+.global arm_init_console_witness
+arm_init_console_witness:
+    // serial_init returns zero without a SoC node. The pinned startup
+    // driver publishes phase 4 after completing the KPRINTF callbacks.
+    ldr x9, =xnu_console_startup_phase
+    ldr w9, [x9]
+    cmp w9, #4
+    ccmp w19, #0, #0, eq
+    cset x15, eq
+    b console_restore_tables
+#else
     ldp x16, x17, [sp], #16
     ldp x12, x13, [sp], #16
     ldr x9, =xnu_avail_start
@@ -1294,6 +1326,7 @@ vm_call_witness:
     cmp w9, #0
     cset x15, eq
     b vm_restore_tables
+#endif
 #else
     ldr x30, =xnu_vm_return
     b xnu_native_vm_init
@@ -1555,8 +1588,16 @@ vm_ttbr_restore:
 #ifdef SHENNONG_VM_RETURN
     ldp x23, x22, [sp, #0x158]
     b vm_restore_tables
+#ifdef SHENNONG_ARM_INIT_CONSOLE
 vm_restore_failed_after_return:
     mov x15, #0
+console_restore_tables:
+    ldp x16, x17, [sp]
+    add sp, sp, #32
+#else
+vm_restore_failed_after_return:
+    mov x15, #0
+#endif
 vm_restore_tables:
 #endif
     dsb sy
@@ -1844,7 +1885,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_RETURN)
+#if defined(SHENNONG_ARM_INIT_CONSOLE)
+    // 0xff8000ff = RGB(128, 0, 255).
+    mov w15, #0xff
+    movk w15, #0xff80, lsl #16
+#elif defined(SHENNONG_VM_RETURN)
     // 0xff00ffff = RGB(0, 255, 255).
     mov w15, #0xffff
     movk w15, #0xff00, lsl #16
@@ -2099,11 +2144,14 @@ if vm_mappings is not None:
             linked_symbols.extend([f'--defsym=xnu_active_first_page={writable_pages[0]:#x}',
                                    '--defsym=xnu_kva_active=0xfffffff007171040',
                                    '--defsym=xnu_physmap_base=0xfffffff007171028'])
-        if args.vm_return is not None:
+        if vm_return is not None:
             cc.append('-DSHENNONG_VM_RETURN')
             linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                                   for key, (address, _) in vm_return_symbols.items())
             linked_symbols.append(f'--defsym=xnu_active_resume={ttbr_complete_hook + 4:#x}')
+            if args.arm_init_console is not None:
+                cc.append('-DSHENNONG_ARM_INIT_CONSOLE')
+                linked_symbols.append(f'--defsym=xnu_console_startup_phase={startup_phase_address:#x}')
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
                                '--defsym=xnu_arm_vm_prot_init=0xfffffff00740f870',
                                f'--defsym=xnu_vm_prot_resume={vm_segments_hook + 4:#x}',
@@ -2169,6 +2217,8 @@ if check_mmu:
         hooks.append((processor_return_hook, 'processor_return_witness'))
     if vm_fdt is not None:
         hooks.append((vm_call, 'vm_call_witness'))
+        if args.arm_init_console is not None:
+            hooks.append((console_hook, 'arm_init_console_witness'))
         if vm_ttbr is not None:
             hooks.extend([(vm_segments_hook, 'vm_ttbr_allocation_witness'),
                           (ttbr_switch_hook, 'vm_ttbr_switch_witness'),
@@ -2210,8 +2260,10 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after original arm_init reaches STARTUP_SUB_KPRINTF with no serial device'
+                         if args.arm_init_console is not None else
                          'after native arm_vm_init returns with pmap and both L3 batches initialized'
-                         if args.vm_return is not None else
+                         if vm_return is not None else
                          'after kva_active and translation readback of both physical-aperture table pointers'
                          if vm_active is not None else
                          'after native TTBR0/1 switch, execution and translation readback'
