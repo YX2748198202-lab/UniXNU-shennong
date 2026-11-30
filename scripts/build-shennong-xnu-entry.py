@@ -45,10 +45,13 @@ modes.add_argument("--vm-segments", type=Path, metavar="STOCK_FDT",
                    help="verify native Mach-O segment reads before arm_vm_prot_init")
 modes.add_argument("--vm-protection", type=Path, metavar="STOCK_FDT",
                    help="verify native segment protection descriptors before activating the tables")
+modes.add_argument("--vm-ttbr", type=Path, metavar="STOCK_FDT",
+                   help="verify the native TTBR replacement and execution on the new tables")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-vm_mappings = args.vm_mappings or args.vm_segments or args.vm_protection
+vm_protection = args.vm_protection or args.vm_ttbr
+vm_mappings = args.vm_mappings or args.vm_segments or vm_protection
 vm_fdt = args.vm_bootstrap or vm_mappings
 continue_after_rtclock = startup_fdt is not None or vm_fdt is not None
 stock_cpu_fdt = args.cpu_topology or args.boot_cpu_data or args.early_rtclock or startup_fdt or vm_fdt
@@ -100,7 +103,7 @@ if stock_cpu_fdt is not None:
         chosen_properties.append(("random-seed", secrets.token_bytes(64)))
     # Native arm_vm_prot_init looks up chosen/memory-map. This RAM fixture
     # carries no TrustCache or AuxKC, so supply an empty container.
-    chosen_children = [node("memory-map")] if args.vm_protection is not None else []
+    chosen_children = [node("memory-map")] if vm_protection is not None else []
     chosen = node("chosen", chosen_properties, children=chosen_children)
     boot = node(matching[0], [("state", b"running\0"), ("reg", struct.pack("<I", boot_affinity)),
                               ("device_type", b"cpu\0")])
@@ -348,7 +351,7 @@ if vm_fdt is not None:
     for address, name in vm_symbols.values():
         assert f"{address:016x} S {name}\n" in symtab
 
-if args.vm_segments is not None or args.vm_protection is not None:
+if args.vm_segments is not None or vm_protection is not None:
     # The pinned arm_vm_init has published the segment fields before this call.
     assert le_u32(binary, mapped(vm_segments_hook)) == 0x97fffb56
     assert "fffffff00740f870 S _arm_vm_prot_init\n" in symtab
@@ -362,7 +365,7 @@ if args.vm_segments is not None:
         assert vmsize > 0
         segment_rows.append((addresses[f"_seg{stem}B"], addresses[f"_segSize{stem}"],
                              vmaddr, vmsize))
-if args.vm_protection is not None:
+if vm_protection is not None:
     # Each mapping call can allocate at most one L3 page per touched L2
     # slot. The pinned standalone image has no fileset or auxiliary ranges.
     assert le_u32(binary, 12) == 2
@@ -375,6 +378,7 @@ if args.vm_protection is not None:
     max_pages = 3 + sum((addr % l2_block + size + l2_block - 1) // l2_block + 2
                         for addr, size, _, _ in segments.values() if size)
     assert max_pages <= (1 << 20) // (1 << 12)
+if args.vm_protection is not None:
     # Compare read-only (AP[2]), privileged execute-never (PXN) and UXN.
     ro, pxn, uxn, af = 1 << 7, 1 << 53, 1 << 54, 1 << 10
     protection_rows = [(segments[name][0], ap | uxn | af)
@@ -382,6 +386,31 @@ if args.vm_protection is not None:
                                         (b"__TEXT_EXEC", ro),
                                         (b"__DATA_CONST", pxn),
                                         (b"__DATA", pxn))]
+
+if args.vm_ttbr is not None:
+    ttbr_switch_hook = 0xfffffff007410d00
+    ttbr_complete_hook = 0xfffffff007410d24
+    ttbr1_setter = 0xfffffff00741e7bc
+    ttbr0_setter = 0xfffffff00741e7cc
+    # The pinned setters and intervening path have no stack access and
+    # preserve x14-x17. Do not rely on this for other kernels.
+    assert struct.unpack_from('<10I', binary, mapped(ttbr_switch_hook)) == (
+        0x940036af, 0xf0ffeaf3, 0x912e8273, 0xf9400268, 0x9240bd00,
+        0x940036ae, 0xd508831f, 0xd5033b9f, 0xd5033fdf, 0xb0ffeb08)
+    assert struct.unpack_from('<8I', binary, mapped(ttbr1_setter)) == (
+        0xd5033f9f, 0xd5182020, 0xd5033fdf, 0xd65f03c0,
+        0xd5033b9f, 0xd5182000, 0xd5033fdf, 0xd65f03c0)
+    assert le_u32(binary, mapped(0xfffffff007410a24)) == 0xf9002ffa
+    assert le_u32(binary, mapped(0xfffffff007410c00)) == 0xf9402ffa
+    executable_start, executable_size, _, _ = segments[b"__TEXT_EXEC"]
+    ttbr_code_block = aligned_start & ~(l2_block - 1)
+    assert executable_start <= ttbr_code_block
+    assert ttbr_code_block + l2_block <= executable_start + executable_size
+    assert all(address >> 21 == ttbr_code_block >> 21 for address in (
+        ttbr_switch_hook, ttbr_complete_hook, ttbr1_setter, ttbr0_setter,
+        vector, 0xfffffff007414000))
+    assert "fffffff007414000 S _ExceptionVectorsBase\n" in symtab
+    assert "fffffff00716fba0 S _invalid_ttep\n" in symtab
 
 asm=out/'entry.S'
 asm.write_text(r'''// SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -942,6 +971,7 @@ boot_timer_witness:
     // CNTFRQ_EL0 and MPIDR_EL1 are read at the same EL1 entry under test.
     mrs x27, cntfrq_el0
     mrs x28, mpidr_el1
+#if !defined(SHENNONG_VM_TTBR)
     mov w8, #0x4240
     movk w8, #0xf, lsl #16
     udiv x10, x27, x8
@@ -955,17 +985,26 @@ boot_timer_witness:
     cmp w26, #16
     b.hs arm_init_failed
 
+#endif
     // pe_identify_machine returned without arm-io in this bounded ADT.
     // Feed only the timebase consumed by the original WFE configuration.
     ldr x25, =xnu_pe_timebase_hz
     ldr x8, [x25]
     cbnz x8, arm_init_failed
     mrs x24, cntkctl_el1
+#if !defined(SHENNONG_VM_TTBR)
     isb
     mrs x21, cntvct_el0
+#endif
     str x27, [x25]
     bl xnu_configure_apple_timer
     bl xnu_configure_wfe
+#if defined(SHENNONG_VM_TTBR)
+    // The native timer calls still run. Prior device tests cover these readbacks.
+    bl xnu_init_wfe
+    msr cntkctl_el1, x24
+    isb
+#else
     ldr x8, =xnu_arm64_eventi
     ldr w9, [x8]
     cmp w9, w26
@@ -990,9 +1029,12 @@ boot_timer_restore:
     mrs x9, cntkctl_el1
     cmp x9, x24
     csel x16, x16, xzr, eq
+#endif
     str xzr, [x25]
 #ifdef SHENNONG_CPU_TOPOLOGY
+#if !defined(SHENNONG_VM_TTBR)
     cbz x16, arm_init_return
+#endif
     // Full affinity must still match the measured boot core.
     ldr x9, =0xff00ffffff
     and x9, x28, x9
@@ -1079,7 +1121,7 @@ boot_cpu_data_witness:
 
 .global rtclock_return_witness
 rtclock_return_witness:
-#if !defined(SHENNONG_VM_PROTECTION)
+#if !defined(SHENNONG_VM_PROTECTION) && !defined(SHENNONG_VM_TTBR)
     // The protection checkpoint omits these already verified readbacks
     // to fit the original 2,880-byte witness area. Native rtclock still runs.
     ldr x8, =xnu_rtclock_values
@@ -1123,7 +1165,7 @@ rtclock_return_witness:
     str xzr, [x25]
     b rtclock_passed
 #endif
-#if !defined(SHENNONG_VM_PROTECTION)
+#if !defined(SHENNONG_VM_PROTECTION) && !defined(SHENNONG_VM_TTBR)
 rtclock_convert_failed:
     add sp, sp, #16
     str xzr, [x25]
@@ -1174,7 +1216,113 @@ vm_call_witness:
     ldr x30, =xnu_vm_return
     b xnu_native_vm_init
 
-#if defined(SHENNONG_VM_PROTECTION)
+#if defined(SHENNONG_VM_TTBR)
+.global vm_ttbr_allocation_witness, vm_ttbr_switch_witness, vm_ttbr_complete_witness
+vm_ttbr_allocation_witness:
+    // Bound the protection pages, low globals, dynamic L1 expansion and
+    // physmap edge pages to the loader-owned RAM.
+    ldr x8, =xnu_avail_start
+    ldr x8, [x8]
+    ldr x9, =xnu_avail_end
+    ldr x9, [x9]
+    adds x10, x8, #0x400, lsl #12
+    b.cs vm_ttbr_failed
+    cmp x10, x9
+    b.hi vm_ttbr_failed
+    ldr x30, =xnu_vm_prot_resume
+    b xnu_arm_vm_prot_init
+
+vm_ttbr_switch_witness:
+    // The same executable block covers the native setters, continuation,
+    // witness, and exception vector under the replacement table.
+    ldp x8, x9, [sp, #0x158]
+    sub x11, x9, x8
+    ldr x12, =xnu_cpu_tte
+    ldr x12, [x12]
+    sub x13, x12, x11
+    cmp x13, x0
+    b.ne vm_ttbr_failed
+    ldr x4, [sp, #0x58]
+    ldr x4, [x4, #0x20]
+    ldr x5, =xnu_avail_start
+    ldr x5, [x5]
+    cmp x13, x4
+    ccmp x13, x5, #2, hs
+    b.hs vm_ttbr_failed
+    ldr x9, =xnu_ttbr_code_block
+    ubfx x10, x9, #30, #8
+    ldr x10, [x12, x10, lsl #3]
+    and x13, x10, #3
+    cmp x13, #3
+    b.ne vm_ttbr_failed
+    tbnz x10, #59, vm_ttbr_failed
+    and x10, x10, #0xfffffffff000
+    cmp x10, x4
+    ccmp x10, x5, #2, hs
+    b.hs vm_ttbr_failed
+    add x10, x10, x11
+    ubfx x13, x9, #21, #9
+    ldr x10, [x10, x13, lsl #3]
+    sub x14, x9, x11
+    tst x14, #0x1fffff
+    b.ne vm_ttbr_failed
+    ldr x12, =0x0040000000000481
+    orr x12, x14, x12
+    eor x10, x10, x12
+    ldr x13, =0x0060ffffffe004c3
+    tst x10, x13
+    b.ne vm_ttbr_failed
+    // Hoist the original invalid-root load while the bootstrap map is
+    // still active. Both native setters then need only the code block.
+    ldr x19, =xnu_invalid_ttep
+    ldr x19, [x19]
+    cmp x19, x4
+    b.ne vm_ttbr_failed
+    mov x15, x0
+    mrs x16, ttbr0_el1
+    mrs x17, ttbr1_el1
+    bl xnu_native_set_ttbr1
+    mov x0, x19
+    bl xnu_native_set_ttbr0
+    b xnu_ttbr_switch_resume
+
+vm_ttbr_complete_witness:
+    mrs x8, ttbr0_el1
+    cmp x8, x0
+    b.ne vm_ttbr_restore_failed
+    mrs x8, ttbr1_el1
+    cmp x8, x15
+    b.ne vm_ttbr_restore_failed
+    mrs x8, sctlr_el1
+    tbz x8, #0, vm_ttbr_restore_failed
+    adr x9, vm_ttbr_complete_witness
+    at s1e1r, x9
+    isb
+    mrs x8, par_el1
+    tbnz x8, #0, vm_ttbr_restore_failed
+    and x8, x8, #0xfffffffff000
+    and x9, x9, #0x1ff000
+    add x14, x14, x9
+    cmp x8, x14
+    cset x15, eq
+    b vm_ttbr_restore
+vm_ttbr_restore_failed:
+    mov x15, #0
+vm_ttbr_restore:
+    dsb sy
+    msr ttbr0_el1, x16
+    msr ttbr1_el1, x17
+    isb
+    tlbi vmalle1is
+    dsb ish
+    isb
+    ldp x23, x22, [sp, #0x158]
+    mov x16, x15
+    b arm_init_return
+vm_ttbr_failed:
+    ldp x23, x22, [sp, #0x158]
+    b arm_init_failed
+#elif defined(SHENNONG_VM_PROTECTION)
 .global vm_protection_witness
 vm_protection_witness:
     ldp x23, x22, [sp, #0x158]
@@ -1440,7 +1588,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_PROTECTION)
+#if defined(SHENNONG_VM_TTBR)
+    // 0xffff8000 = RGB(255, 128, 0).
+    mov w15, #0x8000
+    movk w15, #0xffff, lsl #16
+#elif defined(SHENNONG_VM_PROTECTION)
     mov w15, #0x80ff
     movk w15, #0xffff, lsl #16
 #elif defined(SHENNONG_VM_SEGMENTS)
@@ -1676,7 +1828,17 @@ if vm_fdt is not None:
     linked_symbols.append(f'--defsym=xnu_vm_return={vm_call + 4:#x}')
 if vm_mappings is not None:
     cc.append('-DSHENNONG_VM_MAPPINGS')
-    if args.vm_protection is not None:
+    if args.vm_ttbr is not None:
+        cc.append('-DSHENNONG_VM_TTBR')
+        linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
+                               '--defsym=xnu_arm_vm_prot_init=0xfffffff00740f870',
+                               f'--defsym=xnu_vm_prot_resume={vm_segments_hook + 4:#x}',
+                               f'--defsym=xnu_native_set_ttbr1={ttbr1_setter:#x}',
+                               f'--defsym=xnu_native_set_ttbr0={ttbr0_setter:#x}',
+                               '--defsym=xnu_invalid_ttep=0xfffffff00716fba0',
+                               f'--defsym=xnu_ttbr_switch_resume={ttbr_switch_hook + 0x18:#x}',
+                               f'--defsym=xnu_ttbr_code_block={ttbr_code_block:#x}'])
+    elif args.vm_protection is not None:
         cc.append('-DSHENNONG_VM_PROTECTION')
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
                                '--defsym=xnu_arm_vm_prot_init=0xfffffff00740f870'])
@@ -1733,7 +1895,11 @@ if check_mmu:
         hooks.append((processor_return_hook, 'processor_return_witness'))
     if vm_fdt is not None:
         hooks.append((vm_call, 'vm_call_witness'))
-        if args.vm_protection is not None:
+        if args.vm_ttbr is not None:
+            hooks.extend([(vm_segments_hook, 'vm_ttbr_allocation_witness'),
+                          (ttbr_switch_hook, 'vm_ttbr_switch_witness'),
+                          (ttbr_complete_hook, 'vm_ttbr_complete_witness')])
+        elif args.vm_protection is not None:
             hooks.append((vm_segments_hook, 'vm_protection_witness'))
         elif args.vm_segments is not None:
             hooks.append((vm_segments_hook, 'vm_segments_witness'))
@@ -1770,6 +1936,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native TTBR0/1 switch, execution and translation readback'
+                         if args.vm_ttbr is not None else
                          'after native segment protection readback, before TTBR changes'
                          if args.vm_protection is not None else
                          'after native Mach-O segment reads, before arm_vm_prot_init'

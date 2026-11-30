@@ -2,6 +2,8 @@
 
 ## 当前接力点（2026-11-30）
 
+- **TTBR 切换通过真机验收（2026-11-30 18:22，中国时间，H3/L7 检查点）。** 蓝带下方橙带确认两次切换及高虚址翻译。18:24 已核验恢复原厂 Android。段权限节点经 PR #17 合入，远端 `main` 核验为 `9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f`。[候选证据](#h3-ttbr-切换候选2026-11-30)
+
 - **段权限检查通过真机验收（2026-11-30 13:03，中国时间，H3/L7 检查点）。** 浅粉带验证原始保护例程返回且四个段首页读回通过。13:05 已核验恢复原厂 Android。上一节点经 PR #16 合入远端 `main`，SHA 为 `3e29509a8fa8df78591e2f6572692c98b19ec681`。[候选与实机验收条件](#h3-段权限候选2026-11-30)
 
 - **Mach-O 段读回通过真机验收（2026-11-30 12:43，中国时间，H3/L7 检查点）。** 蓝带下方黄带确认 `__TEXT`、`__TEXT_EXEC`、`__DATA_CONST`、`__DATA` 的虚址与长度均匹配 Mach-O 段表。12:45 已核验恢复原厂 Android。下一项是运行原始 `arm_vm_prot_init` 并检查新页表中的保护映射。[真机证据](#h3-mach-o-段读回实机验收2026-11-30)
@@ -282,6 +284,14 @@
 - 用 `--vm-protection STOCK_FDT` 和 `--h2-native-entry mapped-vm-protection` 构建。脚本的 Git blob 为 `3588c5c39a884d9bd33687b04e17b383787f0897`、`c3054ff323b9a7f48cd349fd9e49656e0e2d814f`。Android v0 候选为 5,632,000 字节，SHA-256 `aa6dfdda907926a618ebaf56efce4929aff69826947c19d28199e89188b26f2b`。独立 Mach-O 逐字节匹配。ADT 仅 64 字节诊断种子变化。两层 FV 回读确认 BootShim 与其他 19 个 FFS 文件一致。41 个已解析的静态 FDT 区间无交叠，17 个仍未解析。27 项主机测试与 14 个 Porting Record 领域检查通过。三项反例均在开始封装前以退出码 2 拒绝：修改种子外字节、全零种子、套用上一候选的配置名。
 - 成功分支在 `0xfffffff007418e38–0xfffffff007418e40` 向帧缓冲写入 `0xffff80ff` 浅粉色，失败分支写入红色 `0xffff0000`。上机前将成功颜色误写为橙色。中国时间 13:03:39，经授权执行 `adb reboot bootloader`（退出 0）及 `fastboot boot`。Fastboot 查询确认 shennong、Bootloader 模式、已解锁及槽 B 可启动且标记成功。下载与启动均返回 OKAY，耗时 0.270 秒，退出 0。照片中蓝带正下方的浅粉带符合成功分支，确认四个段首页的物理地址、AP、PXN、UXN 和 AF 匹配。13:05:34 用只读 ADB 确认恢复原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 `_b`、`sys.boot_completed=1`。该候选的停点在低位全局页表构造、physmap 和 TTBR 切换之前。
 - 下一项先核验替代页表覆盖切换例程和诊断出口的高虚址，原始流程见 `osfmk/arm64/arm_vm_init.c:2106–2163`。固定 Mach-O 的两个原始切换点为 `0xfffffff007410d00` 与 `0xfffffff007410d14`，TLBI/DSB/ISB 后首条指令在 `0xfffffff007410d24`。两个原始 setter 为无栈叶函数。下一候选可在高虚址保存并读回原始和替代 TTBR，回到现有同址显示出口前恢复原表。
+
+### H3 TTBR 切换候选（2026-11-30）
+
+- 基线 `9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f`。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/arm64/arm_vm_init.c:2104–2163`。候选从新页表读取并核验两次切换所需的 2 MiB 代码块。在旧映射下预读空表地址，调用原始的 TTBR1 和 TTBR0 setter，通过原始 TLBI/DSB/ISB，再用 `AT S1E1R` 和 `PAR_EL1` 核验诊断代码的物理地址。读回后恢复两个旧 TTBR，再走同址显示出口。停在 `kva_active` 更新之前。
+- 用 `--vm-ttbr STOCK_FDT` 和 `--h2-native-entry mapped-vm-ttbr` 构建。两个脚本的 Git blob 为 `8fd6431df67f2b23b8f4ce3b21280bd723419e5e`、`74a179c5556b57afc1b195540093a3380da4ac91`。首版诊断 2,912 字节，超过 2,880 字节保留区。省去已经真机验证的 WFE 重复读回，保留原始初始化及寄存器恢复。最终为 2,792 字节。
+- 5,632,000 字节镜像 SHA-256 `31abbdf96b95f8c0f531e1826ce2960ef6f5375ff79b33ae25e44f5835034c3a`。独立 Mach-O 逐字节匹配，ADT 归零诊断种子后匹配。段权限对照 Mach-O 与已验收版本逐字节匹配。两层 FV 回读通过，BootShim 和其余 19 个内层 FFS 未变。41 个已解析的静态 FDT 区间无交叠，17 个仍未解析。27 项主机测试和 14 个 Porting Record 领域检查通过。
+- 中国时间 18:22:22，经 `adb reboot bootloader`（退出 0）和单设备校验后执行 `fastboot boot`。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功。下载及启动均返回 OKAY，退出 0，耗时 0.260 秒。操作者报告蓝带下方橙带，与成功分支 `0xffff8000` 一致。18:24:19 只读 ADB 确认已恢复原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
+- 下一项验证 `kva_active` 生效后 `cpu_tte` 和 `invalid_tte` 的物理窗口映射，边界见同一源码的 2158–2169 行。
 
 ## 交付分支（2026-11-29）
 

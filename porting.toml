@@ -127,7 +127,21 @@ procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately wi
 findings = ["PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Verify diagnostic SEC, DXE, GOP, board BDS and DarwinBoot-to-XNU on the target. Separately verify the normal UniXNU menu, expected boot entries, visible volumes and full Payload handoff."]
 limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup, single-core CPU topology parsing, boot CPU data publication, current-thread setup and early rtclock conversion passed on the boot core. The native startup table reached STARTUP_SUB_LOCKS and the long-term timer queue readbacks passed. The boot CPU running flag, local timer deadline, processor publication and processor-set linkage passed. Native arm_vm_init allocated and zeroed its first two tables within Image-backed RAM on hardware. The native VM mapping candidate caps the kernel boot argument copy to the loader-owned head. On hardware it verified both physical limits and the initial L1/L2 expansion. Timer IRQ delivery, SMP and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
-next_action = ["Check high virtual execution and descriptor readback after the native TTBR replacement. Extend the separately verified menu to input and normal entries."]
+next_action = ["Verify kva_active publication and table pointers through the physical aperture after native TTBR replacement. Extend the separately verified menu to input and normal entries."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f"
+command = "Run adb reboot bootloader and fastboot boot of mapped-vm-ttbr with operator approval. Observe the result stripe and check recovery through ADB."
+result = "2026-11-30 18:22 China time, H3/L7 checkpoint. SHA-256 31abbdf96b95f8c0f531e1826ce2960ef6f5375ff79b33ae25e44f5835034c3a. Fastboot download and Booting OKAY, exit 0. The operator observed orange below blue, confirming both original TTBR setters, register readback and the high virtual code translation after invalidation. Stock Android recovery verified at 18:24."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f"
+command = "Build mapped-vm-ttbr with the pinned RAM-only loader and read back the two firmware volumes."
+result = "2026-11-30 L3/L4. The candidate retains the verified BootShim and loader. The 27 host tests passed."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -577,8 +591,22 @@ configuration = ["No board RAM node; SMMU disabled"]
 procedure = ["Verify refusal for real input without DRAM; then verify refusal with only synthetic DRAM"]
 findings = ["The pinned ADT path refuses production DTS without RAM and refuses synthetic RAM without timebase-frequency", "The first in-place board firmware reached the SEC volume-decompression checkpoint using guarded Image-backed memory.", "The native VM candidate enforces the bounds of the first two 4 KiB writes and includes a fresh diagnostic seed. The host rejected zero seeds and changes outside the seed field."]
 completion = ["Validate reserved regions and DMA ownership alongside the handoff memory map"]
-limits = ["Device evidence covers the initial tables and L1/L2 expansion in the bounded loader head. The four first-page protection descriptors passed on hardware before the TTBR switch. Full board memory ownership and DMA remain unverified."]
-next_action = ["Prove that the replacement tables cover the high virtual diagnostic exit before testing the native TTBR switch."]
+limits = ["Device evidence covers the initial tables and L1/L2 expansion in the bounded loader head. The four first-page descriptors and replacement TTBRs passed on hardware. Active physical-aperture pointers, full board memory ownership and DMA remain unverified."]
+next_action = ["Verify the physical-aperture aliases for cpu_tte and invalid_tte after kva_active."]
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f"
+command = "Run adb reboot bootloader and fastboot boot of mapped-vm-ttbr with operator approval. Observe the result stripe and check recovery through ADB."
+result = "2026-11-30 18:22 China time, H3/L7 checkpoint. SHA-256 31abbdf96b95f8c0f531e1826ce2960ef6f5375ff79b33ae25e44f5835034c3a. Fastboot download and Booting OKAY, exit 0. The operator observed orange below blue, confirming both original TTBR setters, register readback and the high virtual code translation after invalidation. Stock Android recovery verified at 18:24."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f"
+command = "Build --vm-ttbr STOCK_FDT and compare two builds plus the mapped-vm-protection control."
+result = "2026-11-30 L3/L4. Reproduced the Mach-O and normalized ADT. The candidate validates the shared executable block before invoking both original setters, checks both TTBRs and the new mapping, and restores the original roots for the marker."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -813,6 +841,13 @@ findings = ["The 5,627,904-byte mapped-bootstrap-mmu Android v0 image retained t
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 covers the diagnostic container and mapped Mach-O/ADT readback. Normal Payload, board release inputs and redistributable deliverables remain unqualified."]
 next_action = ["Qualify board release inputs in an operator-controlled checkout and validate the menu and normal Payload volume."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "9f6c1bcdba56e0f9a3b9a47ed1bcc85567a1d14f"
+command = "Decode Android v0 and both firmware volumes of mapped-vm-ttbr."
+result = "2026-11-30 L4. SHA-256 31abbdf96b95f8c0f531e1826ce2960ef6f5375ff79b33ae25e44f5835034c3a. Only the Mach-O and diagnostic ADT differ from mapped-vm-protection."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
