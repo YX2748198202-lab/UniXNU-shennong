@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-01）
 
+- **原始 `machine_startup` 节点已同步。** 交付提交 `445986d37556f0b16252bf3697cec1f84c9d9d0d` 经 [PR #27](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/27) 合入 GitHub `main`，远端核验为 `58645c65ef19196b752766b86ad18d8c71c9fae9`，树与交付提交一致。01:04:01 只读 ADB 确认原厂 Android 恢复。
+- **H3/L7 的 VM 页初始化检查点通过（2026-12-01 01:22，北京时间）。** 操作者看到蓝带下方薄荷绿带，确认原始 `vm_page_bootstrap` 在 `PMAP_STEAL` 前写入的静态分配标签通过读回。01:24:54 只读 ADB 确认原厂 Android 恢复。下一项是在 loader 持有的 RAM 内验证 `PMAP_STEAL` 回调和首批物理页的映射。[实机证据](engineering-state.md#h3-vm_page_bootstrap-候选2026-12-01)
+
 - **H3/L7 的 `machine_startup` 检查点通过（2026-12-01 01:01，北京时间）。** 小米 14 Pro 临时启动后，操作者看到蓝带下方粉带。原始 `machine_conf` 返回，`machine_info` 的内存和三个单核字段读回一致。停点在 `kernel_bootstrap` 之前。下一项沿原始 `kernel_bootstrap` 检查 `vm_mem_bootstrap` 的分配与映射依赖。[构建与真机证据](engineering-state.md#h3-machine_startup-候选2026-12-01)
 - **ABL 实时内存取证已同步。** [PR #26](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/26) 合入默认分支。`git ls-remote` 核验 `main` 为 `a6701d9f69c6235a402e0a29d455f654bad89a53`，树与交付提交 `8c461a2d259bb4c7167666c2845d5273a1db7e13` 一致。
 

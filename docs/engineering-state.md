@@ -2,6 +2,7 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 的 VM 页初始化检查点通过。** 01:22（北京时间）薄荷绿带确认 `VM_KERN_MEMORY_ANY` 读回，停点在 `PMAP_STEAL` 前。[候选证据](#h3-vm_page_bootstrap-候选2026-12-01)
 - **H3/L7 的 `machine_startup` 检查点通过。** 01:01 粉带确认原始 `machine_conf` 返回及 `machine_info` 读回，停在 `kernel_bootstrap` 前。[构建与真机证据](#h3-machine_startup-候选2026-12-01)
 - **H3/L7 当前已通过启动核与定时器检查点。** 00:23 实机浅蓝带与读回条件相符，00:24 核验原厂 Android 恢复。[定时器证据与交付](#h3-启动核与定时器候选2026-12-01)
 - **ABL 实时 FDT 内存取证通过（L5 子项）。** 00:36 的 BDS 屏幕确认 15 个非零内存段，00:41 已核验原厂 Android 恢复。已核对 XNU 的单区间 DRAM 判定，见 machine_startup 候选。整机可分配范围、保留区归属及 DMA 待确认。[取证候选](#abl-实时-fdt-内存候选2026-12-01)
@@ -414,6 +415,17 @@
 - 用 `--h2-native-entry mapped-machine-startup` 封装。Android v0 镜像 5,632,000 字节，SHA-256 `a080d0233e613a78904d5a3a3808b2e9b695ceb4739dfcf812b23acd822de00d`。诊断 Mach-O SHA-256 `9c8cc660589edf4c7135d06f2e06f4567d90eb6a39ba3be7be212908ea0cae38`。Android v0、gzip 和两层 FV 回读通过。BootShim 与已实测定时器候选相同，21 个内层 FFS 仅 Mach-O 与诊断 ADT 改变。Image 仍为 `[0xa8080000, 0xafed0000)`。参考 FDT 的 41 个可解析区间均无交叠，17 项归属待核验。构建、回读和设备日志保存在仓库外。
 - 北京时间 01:01:14，经专项授权执行 `adb reboot bootloader`（退出 0）和 `fastboot boot shennong-unixnu-uefi-h2.img`。只读预检确认机型、Bootloader 模式、解锁、槽 B 可启动且标记成功。下载与启动均为 OKAY，总耗时 0.266 秒，退出 0。操作者确认蓝带下方有粉带，验证 `machine_info.memory_size` 与诊断范围的 `mem_size` 一致，三个启动核计数字段均为 1。 01:04:01 只读 ADB 确认恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
 - 下一项是从 `osfmk/kern/startup.c:426–455` 的原始 `kernel_bootstrap` 起点核对 `vm_mem_bootstrap` 的写入与映射范围。完整 H3、GIC IRQ、SMP 和整机 DRAM 管理待验收。
+
+### H3 vm_page_bootstrap 候选（2026-12-01）
+
+- 已验收的 `machine_startup` 节点经 PR #27 合入 GitHub `main`。核验远端 `58645c65ef19196b752766b86ad18d8c71c9fae9` 与交付提交 `445986d37556f0b16252bf3697cec1f84c9d9d0d` 的树一致。本候选基于该合入提交。
+- 固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/kern/startup.c:426–439` 和 `osfmk/vm/vm_init.c:100–120` 给出 `kernel_bootstrap` → `vm_mem_bootstrap` → `vm_page_bootstrap` 调用链。`osfmk/vm/vm_resident.c:922–1082` 初始化队列、锁、页颜色与静态分配标签，然后执行 `STARTUP_SUB_PMAP_STEAL`。启动子阶段先执行注册的回调。单核路径下，`osfmk/arm/cpu_common.c:738–764` 记录 per-CPU 元数据后返回。`osfmk/vm/vm_map.c:1293–1320` 通过 `osfmk/kern/zalloc.c:10595–10628` 使用静态早期 zone 缓冲区。之后 `osfmk/vm/vm_resident.c:1140–1182` 为桶和锁调用 `pmap_steal_memory`。映射循环见同文件 1231–1337，ARM 物理游标在 `osfmk/arm/pmap/pmap.c:2686–2753` 推进。扩展候选时，先确认链接后的启动回调及其写入范围，再核对物理游标、可用页数、首尾虚址翻译和页表占用。
+- 跨过 `PMAP_STEAL` 时保留诊断 ADT 不包含 `socd-trace-ram` 的条件。当前 ADT 回读无此节点。固定源码 `osfmk/kern/socd_client.c:55–81` 和 `pexpert/arm/pe_init.c:845–884` 表明缺少该节点时回调直接返回，节点存在时则会映射并写入板级日志 RAM。
+- `--vm-page-init STOCK_FDT` 保留已有的 `machine_conf` 读回，并将通过分支接回原始 `kernel_bootstrap`。检查点替换固定 Mach-O 的 PMAP_STEAL 调用，读取 `VM_KERN_MEMORY_ANY` 的条目指针和打包后的引用计数及标签。主机回读核对三个原生栈帧、链接地址和进入检查点前的分支目标。原先 `--machine-startup` 对照 Mach-O 与真机签名摘要逐字节一致。
+- 用 `--h2-native-entry mapped-vm-page-init` 封装。Android v0 镜像 5,632,000 字节，SHA-256 `cadca10727bd52a6eecf363b86168ee7e2bb1bd19565c683c79ef39b112e6318`。Android v0、gzip 和两层 FV 回读通过。相较 PR #27 的实机候选，BootShim 不变，21 个内层 FFS 仅 Mach-O 与诊断 ADT 变化。Image 仍为 `[0xa8080000, 0xafed0000)`。参考 FDT 的 41 个已解析区间无交叠，17 项归属待核验。
+- 01:11（北京时间），主机重新计算镜像 SHA-256，并通过只读 ADB 确认 shennong 已回到原厂 Android、槽 B，启动完成。
+- 01:22:17（北京时间），经专项授权执行 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img`，均退出 0。只读 Fastboot 预检确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且标记成功。下载和启动均为 OKAY，总耗时 0.266 秒。操作者确认蓝带下方有薄荷绿带。01:24:54 只读 ADB 确认原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
+- **验收范围。** 薄荷绿带 `0xff20e090` 确认原始代码写入的 `VM_KERN_MEMORY_ANY` 指针与预期静态条目相同，引用计数为 2、标签为 255。停点在 `PMAP_STEAL` 之前。整机 DRAM、VM 页分配及完整 H3 等待后续验收。
 
 ## 交付分支（2026-11-29）
 
