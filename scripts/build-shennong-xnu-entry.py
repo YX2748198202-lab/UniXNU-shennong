@@ -77,10 +77,12 @@ modes.add_argument("--pmap-first-free", type=Path, metavar="STOCK_FDT",
                    help="verify the native initialization and startup enqueue of the first free page")
 modes.add_argument("--pmap-batch", type=Path, metavar="STOCK_FDT",
                    help="verify a bounded 256-page native pmap_startup batch and free queues")
+modes.add_argument("--pmap-return", type=Path, metavar="STOCK_FDT",
+                   help="verify native pmap_startup returns with loader-owned RAM")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-pmap_first_free_fdt = args.pmap_first_free or args.pmap_batch
+pmap_first_free_fdt = args.pmap_first_free or args.pmap_batch or args.pmap_return
 pmap_first_page_fdt = args.pmap_first_page or pmap_first_free_fdt
 pmap_array_fdt = args.pmap_page_array or pmap_first_page_fdt
 vm_bucket_init_fdt = args.vm_bucket_init or pmap_array_fdt
@@ -699,6 +701,21 @@ if arm_init_console is not None:
                                 assert struct.unpack_from("<2I", binary, mapped(pmap_batch_release - 4)) == (
                                     0x940001f9, 0x17ffffbf)
                                 assert le_u32(binary, mapped(pmap_batch_exit)) == 0xb94b2f28
+                            if args.pmap_return is not None:
+                                pmap_return_tail = 0xfffffff0073aeac4
+                                pmap_return_call = vm_bucket_halt + 4
+                                assert le_u32(binary, mapped(pmap_return_tail)) == 0xb94b2f28
+                                assert le_u32(binary, mapped(pmap_return_call)) == 0xf94002b3
+                                assert struct.unpack_from("<2I", binary, mapped(0xfffffff0073aed5c)) == (
+                                    0x9102c3ff, 0xd65f03c0)  # ADD SP, SP, #0xb0; RET
+                                video_symbols.update({
+                                    "vm_max_kernel_address": (0xfffffff0070097c8, "S _vm_max_kernel_address"),
+                                    "vm_page_pages": (0xfffffff007a8a71c, "S _vm_page_pages"),
+                                    "vm_delayed_count": (0xfffffff007a84bcc, "S _vm_delayed_count"),
+                                    "vm_pressure_enabled": (0xfffffff007a84468, "S _vm_pressure_events_enabled"),
+                                    "vm_pressure_limit": (0xfffffff007aa9d74, "S _memorystatus_available_pages_pressure"),
+                                    "vm_memorystatus_available": (0xfffffff007a11b4c, "D _memorystatus_available_pages"),
+                                })
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -1940,6 +1957,21 @@ vm_first_page_witness:
     adrp x8, xnu_vm_page_secluded_target
     ldr w8, [x8, :lo12:xnu_vm_page_secluded_target]
     cbnz w8, vm_page_array_fail
+#ifdef SHENNONG_PMAP_RETURN
+    // Native releases index the 128 queue heads via this mask.
+    adrp x8, xnu_vm_colors
+    ldr w9, [x8, :lo12:xnu_vm_colors]
+    cbz w9, vm_page_array_fail
+    cmp w9, #128
+    b.hi vm_page_array_fail
+    sub w10, w9, #1
+    tst w9, w10
+    b.ne vm_page_array_fail
+    adrp x8, xnu_vm_color_mask
+    ldr w8, [x8, :lo12:xnu_vm_color_mask]
+    cmp w8, w10
+    b.ne vm_page_array_fail
+#endif
     mov w14, #0
     b vm_first_free_readback
 
@@ -2124,6 +2156,92 @@ vm_pmap_batch_check:
     add w3, w3, #1
     cmp w3, #256
     b.lo vm_pmap_batch_check
+#elif defined(SHENNONG_PMAP_RETURN)
+    // The array allocator already checked physical ownership and every
+    // writable descriptor page. The first enumeration checked the cursor
+    // and remaining count. Run the unchanged native loop only if all
+    // remaining physical pages plus the first fit the descriptor array.
+    adrp x8, xnu_avail_page_count
+    ldr w8, [x8, :lo12:xnu_avail_page_count]
+    add x8, x8, #1
+    cmp x8, x22
+    b.hi vm_page_array_fail
+    mov w23, #1
+    b xnu_pmap_first_free_resume
+
+vm_pmap_return_tail:
+    // Reach the original suffix only after the native enumeration
+    // exhausted the bounded interval. Check the pressure handler's early
+    // return and wakeup threshold before running the native tail.
+    adrp x8, xnu_first_avail
+    ldr x9, [x8, :lo12:xnu_first_avail]
+    adrp x8, xnu_avail_end
+    ldr x10, [x8, :lo12:xnu_avail_end]
+    cmp x9, x10
+    b.ne vm_page_array_fail
+    adrp x8, xnu_avail_page_count
+    ldr w8, [x8, :lo12:xnu_avail_page_count]
+    cbnz w8, vm_page_array_fail
+    adrp x8, xnu_vm_first_phys_ppnum
+    ldr w8, [x8, :lo12:xnu_vm_first_phys_ppnum]
+    subs x10, x10, x8, lsl #12
+    b.ls vm_page_array_fail
+    ldr w8, [x25, #0xb2c] // Original load of vm_pages_count.
+    cmp x8, x10, lsr #12
+    b.ne vm_page_array_fail
+    adrp x9, xnu_vm_page_free_count
+    ldr w9, [x9, :lo12:xnu_vm_page_free_count]
+    cmp w8, w9
+    b.ne vm_page_array_fail
+    adrp x9, xnu_vm_delayed_count
+    ldr w9, [x9, :lo12:xnu_vm_delayed_count]
+    cbnz w9, vm_page_array_fail
+    adrp x9, xnu_vm_pressure_enabled
+    ldr w9, [x9, :lo12:xnu_vm_pressure_enabled]
+    cbnz w9, vm_page_array_fail
+    adrp x9, xnu_vm_pressure_limit
+    ldr w9, [x9, :lo12:xnu_vm_pressure_limit]
+    cmp w8, w9
+    b.ls vm_page_array_fail
+    b xnu_pmap_return_tail_resume
+
+vm_pmap_return_witness:
+    // pmap_startup restored its own 0xb0-byte frame. The common marker
+    // path now only unwinds the three outer bootstrap frames.
+    adr x8, xnu_vm_alloc_virt_start
+    cmp x8, x21
+    b.ne vm_page_alloc_fail
+    ldp x9, x10, [x8]
+    tst x9, #0xfff
+    b.ne vm_page_alloc_fail
+    // The native caller truncates its inclusive upper bound after this hook.
+    adrp x8, xnu_vm_max_kernel_address
+    ldr x8, [x8, :lo12:xnu_vm_max_kernel_address]
+    cmp x10, x8
+    b.ne vm_page_alloc_fail
+    and x10, x10, #0xfffffffffffff000
+    cmp x9, x10
+    b.hs vm_page_alloc_fail
+    adrp x8, xnu_vm_page_array_end
+    ldr x8, [x8, :lo12:xnu_vm_page_array_end]
+    adds x8, x8, #0xfff
+    b.cs vm_page_alloc_fail
+    and x8, x8, #0xfffffffffffff000
+    cmp x9, x8
+    b.ne vm_page_alloc_fail
+
+    adrp x8, xnu_vm_pages_count
+    ldr w9, [x8, :lo12:xnu_vm_pages_count]
+    adrp x8, xnu_vm_page_pages
+    ldr w8, [x8, :lo12:xnu_vm_page_pages]
+    cmp w9, w8
+    b.ne vm_page_alloc_fail
+    adrp x8, xnu_vm_memorystatus_available
+    ldr w8, [x8, :lo12:xnu_vm_memorystatus_available]
+    cmp w9, w8
+    b.ne vm_page_alloc_fail
+    mov x15, #1
+    b vm_page_alloc_finish
 #endif
 #endif
 #endif
@@ -3028,7 +3146,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_PMAP_BATCH)
+#if defined(SHENNONG_PMAP_RETURN)
+    // Lime confirms the native return, virtual range and published counts.
+    mov w15, #0xff30
+    movk w15, #0xff84, lsl #16
+#elif defined(SHENNONG_PMAP_BATCH)
     // Light cyan confirms the bounded native batch and its queue links.
     mov w15, #0xdfff
     movk w15, #0xff36, lsl #16
@@ -3376,6 +3498,12 @@ if vm_mappings is not None:
                                         f'--defsym=xnu_pmap_batch_next_resume={pmap_batch_next + 4:#x}',
                                         f'--defsym=xnu_pmap_batch_loop={pmap_batch_next - 16:#x}',
                                     ])
+                                if args.pmap_return is not None:
+                                    cc.append('-DSHENNONG_PMAP_RETURN')
+                                    linked_symbols.extend([
+                                        f'--defsym=xnu_pmap_first_free_resume={pmap_first_free_halt + 4:#x}',
+                                        f'--defsym=xnu_pmap_return_tail_resume={pmap_return_tail + 4:#x}',
+                                    ])
                     if vm_bucket_init_fdt is not None:
                         linked_symbols.append(f'--defsym=xnu_vm_bucket_resume={vm_page_alloc_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -3592,6 +3720,11 @@ if vm_page_alloc_fdt is not None:
                         (pmap_batch_release, "vm_pmap_batch_release", False),
                         (pmap_batch_exit, "vm_page_array_fail", False),
                     ])
+                if args.pmap_return is not None:
+                    hooks.extend([
+                        (pmap_return_tail, "vm_pmap_return_tail", False),
+                        (pmap_return_call, "vm_pmap_return_witness", False),
+                    ])
         for at, name, link in hooks:
             target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                           if line.endswith(f' t {name}'))
@@ -3645,9 +3778,13 @@ if check_mmu:
             summary["pmap_first_free_witness"] = hex(pmap_first_free_halt)
             if args.pmap_batch is not None:
                 summary["pmap_batch_release_witness"] = hex(pmap_batch_release)
+            if args.pmap_return is not None:
+                summary["pmap_return_witness"] = hex(pmap_return_call)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native pmap_startup returns, before vm_page_bootstrap consumes its virtual range'
+                         if args.pmap_return is not None else
                          'after 256 native startup releases and free-queue readbacks, before the 257th pmap_next_page'
                          if args.pmap_batch is not None else
                          'after native vm_page_init and first vm_page_release_startup, before the second pmap_next_page'
@@ -3739,6 +3876,9 @@ if check_arm_init:
             if pmap_first_free_fdt is not None:
                 end = pmap_batch_exit if args.pmap_batch is not None else pmap_first_free_halt
                 ranges.append((0xfffffff0073af298, 0xfffffff0073af61c))
+                if args.pmap_return is not None:
+                    end = 0xfffffff0073aed60  # Native epilogue RET.
+                    ranges.append((pmap_return_call, pmap_return_call + 4))
             ranges.append((0xfffffff0073ae62c, end + 4))
         for start, end in ranges:
             subprocess.run(['llvm-objdump', '-d', f'--start-address={start:#x}',
