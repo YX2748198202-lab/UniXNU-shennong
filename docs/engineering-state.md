@@ -580,3 +580,11 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **Android 17 真机候选。** 基线 `0a6c28ce71bbe08fe79f58bd2e03d7c87320492f` 加本次代码。以 `--h2-native-entry mapped-pmap-page-array --dtb OS4_MERGED_FDT` 构建。Android v0 为 5,619,712 字节，SHA-256 `33fd8abdd316acb73436e34239752a582680c218db12a8228875302dd5f186a1`。源码构建从仓库外的原始装载器、Mach-O 与诊断 ADT 重新封装，产物与实测镜像逐字节一致。新版 FDT 哈希只在此 H3 模式放行。相对旧版页数组候选，压缩 Image 字节一致。
 - **设备结果。** 2026-12-01 21:15:51（北京时间），在原厂 Android 17 `OS4.0.2.0.XNBCNXM` / A 槽执行已授权的 `adb reboot bootloader`、`fastboot boot`。下载 0.141 秒、启动 0.080 秒均为 OKAY，总计 0.263 秒，退出 0。操作者看到蓝带下方浅紫带（`0xffbaa0ff`），对应数组边界、分配游标与逐页 EL1 可写映射读回通过。候选停在首次 `pmap_next_page` 前。21:17:20 只读 ADB 核对 `shennong / 23116PN5BC`、原厂版本、A 槽、`sys.boot_completed=1`。
 - **下一项。** 检查 Low Globals 写入与首个 `pmap_next_page` 返回值，再验证首个空闲页入队。整机内存归属仍待验收。
+
+### H3 首个物理页与 Low Globals 实机验收（2026-12-01）
+
+- 基线 `77ba0aad0dc92eeb225d04d4c8e0a01df57b3d08` 加候选源码。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/arm/pmap/pmap.c:2723–2739` 递增空闲物理地址并递减页数，`osfmk/vm/vm_resident.c:1554–1588` 与 `osfmk/arm64/lowmem_vectors.c:142–147` 发布首个物理页号和数组元数据。扩展候选已完成页数组边界检查后继续走原始控制流，读回原始物理页号、分配游标、剩余页数与 Low Globals。按固定 Mach-O 反汇编验证两处原始调用与 Low Globals 字段偏移。
+- `--pmap-first-page OS4_MERGED_FDT` 和 `--h2-native-entry mapped-pmap-first-page` 构建成功。Android v0 产物为 5,627,904 字节，SHA-256 `f48590e1c4b3c19228c539393824dc8ee20059fbe35f14662a4d9882059b3e86`。Android v0、gzip、FDT 和两层固件卷回读通过。和 Android 17 实机页数组版本相比，BootShim、Image 占用以及其余 19 个内层固件条目一致，变化限于 Mach-O 和诊断 ADT。既有页数组模式重建的 Mach-O 与实测版本相同。27 项主机测试及 14 个 Porting Record 领域通过。
+- **实机传输（2026-12-01 22:49:48，北京时间）。** 经授权执行 `adb reboot bootloader`，退出 0。Bootloader Fastboot 核对设备、已解锁及 A 槽可启动、已标记成功、重试计数 6。`fastboot boot` 下载 0.143 秒、启动 0.080 秒均返回 OKAY，总耗时 0.268 秒，退出 0。
+- **屏幕与恢复。** 操作者确认蓝带下方出现桃色（`0xffffb080`），对应原始 `pmap_next_page` 页号、物理游标、剩余页数与 Low Globals 的数组边界、首个页号和页大小字段读回通过。停点位于首个 `vm_page_init` 之前。22:59:23 只读 ADB 核验 `shennong / 23116PN5BC`、原厂 `OS4.0.2.0.XNBCNXM`、A 槽和 `sys.boot_completed=1`。
+- **首个空闲页入队接力点（源码与 Mach-O 检查）。** 固定 XNU 的 `osfmk/vm/vm_resident.c:1584–1600,3038,3890–3925` 说明 `vm_himemory_mode` 为真时在循环内释放，反向释放路径则在循环后执行。反汇编确认此候选把 `vm_page_init` 内联，在 `_pmap_startup` 中读取原始 `vm_himemory_mode` 后调用 `_vm_page_release_startup`。在该调用前确认高内存模式及队列初始状态，在原始调用返回且第二次 `pmap_next_page` 前读回首个描述符、计数增量和队列双向链接。

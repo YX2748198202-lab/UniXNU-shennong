@@ -31,7 +31,7 @@ H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-sta
                             "mapped-vm-segments", "mapped-vm-protection", "mapped-vm-ttbr",
                             "mapped-vm-active", "mapped-vm-return", "mapped-arm-init-console",
                             "mapped-arm-init-kprintf", "mapped-arm-init-video", "mapped-arm-init-text", "mapped-arm-init-timebase",
-                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array")
+                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -164,6 +164,7 @@ H3_VM_KERNEL_SHA256 = {
     "mapped-vm-page-alloc": "791526031b992f1c940edc256c14d976b02eafeca61bf89ee8fe67f4336f23a9",
     "mapped-vm-bucket-init": "a59f95fa9c109e8dd6760f8bfdea39042328046b59808fa91d404b354ba71871",
     "mapped-pmap-page-array": "25a0aa6c79ee018d4a6ac0a31890c71922294c3595e2056baa50b7dac530e36a",
+    "mapped-pmap-first-page": "2730072d6a8539495b5b5bc383277cc9c246f90a2f4b3f71b40cedcb0110862a",
 }
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
 H3_STARTUP_INIT_KERNEL_SHA256 = "52e5024330bc17b7d7a214f285506729060369bf3bce786547d4430ff8350410"
@@ -573,6 +574,7 @@ def main():
                 "mapped-vm-page-alloc": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-vm-bucket-init": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-pmap-page-array": H3_VM_RETURN_ADT_SHAPE_SHA256,
+                "mapped-pmap-first-page": H3_VM_RETURN_ADT_SHAPE_SHA256,
             }.get(args.h2_native_entry, H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
             expected = (H3_VM_KERNEL_SHA256[args.h2_native_entry], adt_shape_sha256)
         if fixture_digests != expected:
@@ -585,7 +587,7 @@ def main():
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     allowed_dtb_digests = {packing["STOCK_DTB_SHA256"]}
-    if args.h2_native_entry == "mapped-pmap-page-array":
+    if args.h2_native_entry in ("mapped-pmap-page-array", "mapped-pmap-first-page"):
         allowed_dtb_digests.add(packing["OS4_STOCK_DTB_SHA256"])
     if hashlib.sha256(dtb).hexdigest() not in allowed_dtb_digests:
         raise ValueError("unexpected stock merged FDT for this firmware profile")
