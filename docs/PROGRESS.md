@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 首个物理页与 Low Globals 通过真机验收（2026-12-01 22:49，北京时间）。** Android 17 / A 槽显示蓝带下方桃色带，确认首个页号、物理游标、剩余页数及 Low Globals 读回通过。22:59 只读 ADB 确认原厂 Android 恢复。下一项是原始首个描述符初始化和空闲页入队。[构建与验收](engineering-state.md#h3-首个物理页与-low-globals-实机验收2026-12-01)
+
+- **页描述符数组节点已同步。** [PR #33](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/33) 合入，GitHub `main` 核验为 `77ba0aad0dc92eeb225d04d4c8e0a01df57b3d08`，交付提交 `547c1c809425ac840369d70c9bff59061e6b213a` 和远端合并树一致。Porting Record、Ubuntu 与 macOS 检查均有成功结果。
+
 - **H3/L7 页描述符数组通过真机检查（2026-12-01 21:15，北京时间）。** Android 17 / A 槽的临时启动在蓝带下方显示浅紫带，确认原始 `pmap_startup` 已发布页描述符数组，边界和逐页 EL1 可写物理翻译读回均通过。21:17 只读 ADB 确认原厂 Android 恢复。下一项是验证 Low Globals 发布与首次空闲物理页入队。[真机与构建证据](engineering-state.md#h3-pmap_startup-页描述符数组实机验收2026-12-01)
 
 - **升级后 SEC 交接复核通过（2026-12-01 21:05，北京时间，L5 子项）。** 照片确认 EL1、Image `0xa8080000`、FDT `0xb7dfe000`、长度 `0x12f642`。21:09 只读 ADB 确认恢复原厂 Android 17 / A 槽。本次结果用于准备随后通过的页描述符数组检查。[PR #32](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/32) 已合入，`main` 核验为 `0a6c28ce71bbe08fe79f58bd2e03d7c87320492f`。
