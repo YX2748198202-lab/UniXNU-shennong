@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **`vm_page_bootstrap` 返回已通过 H3/L7 实机验收。** [实机验收条件](engineering-state.md#h3-vm_page_bootstrap-返回候选2026-12-02)。北京时间 00:17 真机显示蓝带下方珊瑚橙色带，确认原始函数返回、对齐的虚拟地址范围及初始 wired 页数。00:20 已核验原厂 Android 完成启动。下一项验证 `zone_bootstrap` 的每核早期分配器和异步回调设置。
+- **`pmap_startup` 返回已同步。** [PR #37](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/37) 的交付提交为 `43f1ee029aa97dcefd03bb91379e8fbe757d007e`，已核验 GitHub 默认分支 `main` 为 `670ad08b032824e24f4c75a18306d2dc0f957369`，合并树与交付树一致。
+
 - **H3/L7 的 `pmap_startup` 返回通过真机验收。** 北京时间 12 月 2 日 00:08，蓝带下方出现黄绿色带，确认加载器持有的 RAM 内原始枚举结束、原始函数返回、页计数和虚拟地址范围读回通过。00:09 只读 ADB 确认原厂 Android 恢复。下一项是验证 `vm_page_bootstrap` 消费范围及初始化 wired 计数。 [构建与验收条件](engineering-state.md#h3-pmap_startup-返回候选2026-12-02)
 - GitHub PR #36 合入默认分支，交付提交 4809983dafaedcbd873083f1d311ccdb1fe24bf8，远端 main 为 da374fd680985a708d453bfe1b652b858b5cd81a。Git 已核验祖先关系和树一致。
 

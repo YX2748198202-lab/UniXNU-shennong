@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **`vm_page_bootstrap` 返回已通过 H3/L7 实机验收。** 蓝带下方珊瑚橙色带确认已发布对齐范围和初始 wired 页数。00:20 已核验原厂 Android 恢复。下一项原始 `zone_bootstrap`。[实机证据](#h3-vm_page_bootstrap-返回候选2026-12-02)
+- **`pmap_startup` 返回已同步。** [PR #37](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/37) 的交付提交为 `43f1ee029aa97dcefd03bb91379e8fbe757d007e`，已核验 GitHub 默认分支 `main` 为 `670ad08b032824e24f4c75a18306d2dc0f957369`，合并树与交付树一致。
+
 - **H3/L7 的 `pmap_startup` 返回通过真机验收。** 北京时间 12 月 2 日 00:08，蓝带下方出现黄绿色带，确认加载器持有的 RAM 内原始枚举结束、原始函数返回、页计数和虚拟地址范围读回通过。00:09 只读 ADB 确认原厂 Android 恢复。下一项是验证 `vm_page_bootstrap` 消费范围及初始化 wired 计数。 [构建与验收条件](#h3-pmap_startup-返回候选2026-12-02)
 - **H3/L7 256 页实机检查通过。** 2026-12-01 23:50（北京时间）蓝带下方亮青带确认队列链接和计数读回。23:51 已核验原厂 Android 恢复。GitHub PR #36 合入默认分支，交付提交 4809983dafaedcbd873083f1d311ccdb1fe24bf8，远端 main 为 da374fd680985a708d453bfe1b652b858b5cd81a。Git 已核验祖先关系和树一致。 [实机证据](#h3-256-页枚举与队列实机验收2026-12-01)
 
@@ -623,3 +626,12 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **当前验收。** 只读 ADB 核验 shennong / 23116PN5BC、原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽和已完成启动。候选限于加载器 RAM 和已验证的诊断显示路径。实机画面已出现蓝带下方的黄绿色标记 `0xff84ff30`。完整板级 DRAM 和 DMA 仍待验证。
 - **下一项。** 返回验收通过后，验证调用者的虚拟范围发布与初始 wired 计数，之后再推进 VM 包初始化。依据 `osfmk/vm/vm_resident.c:1193–1223` 和 `osfmk/vm/vm_init.c:107–118`。
 - **实机（2026-12-02 00:08:18，北京时间）。** 经授权，`adb reboot bootloader` 退出 0。Fastboot 核验 shennong、已解锁、A 槽可启动且已标记成功。`fastboot boot` 下载用时 0.137 秒，启动用时 0.080 秒，总计 0.263 秒，退出 0。操作者确认蓝带下方黄绿色带。00:09:28 只读 ADB 核验 shennong / 23116PN5BC、Android 17 OS4.0.2.0.XNBCNXM、A 槽及 `sys.boot_completed=1`。取得该结果后由操作者长按电源键恢复原厂系统。
+- **GitHub 交付。** **`pmap_startup` 返回已同步。** [PR #37](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/37) 的交付提交为 `43f1ee029aa97dcefd03bb91379e8fbe757d007e`，已核验 GitHub 默认分支 `main` 为 `670ad08b032824e24f4c75a18306d2dc0f957369`，合并树与交付树一致。 Porting Record、Ubuntu 和 macOS 均有成功检查。
+
+### H3 vm_page_bootstrap 返回候选（2026-12-02）
+
+- 基线 `670ad08b032824e24f4c75a18306d2dc0f957369`，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。原始 `vm_page_bootstrap` 对齐虚拟地址范围、发布起止地址、初始化 wired 页数并记录 booter 大小。返回后在 `vm_mem_bootstrap` 检查调用栈中实际收到的范围和两处 wired 页计数，在 `zone_bootstrap` 之前停止。依据 `osfmk/vm/vm_resident.c:1193–1223`、`osfmk/vm/vm_init.c:107–131` 及固定 Mach-O 的两处返回点。
+- `--vm-page-return OS4_MERGED_FDT` 和 `--h2-native-entry mapped-vm-page-return` 构建 5,636,096 字节的 Android v0 镜像，SHA-256 `428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab`。回读匹配外层镜像和双层固件卷，BootShim、解压范围及 19/21 个内层条目与上一个实机候选相同。原 `pmap_startup` 模式的 Mach-O 重建逐字节一致。
+- **实机验收条件。** 只读预检通过。镜像在观察到蓝带下方的珊瑚橙色带（`0xffff7f50`）时确认检查点。仅临时启动，镜像在加载器 RAM 和诊断帧缓冲内执行。
+- **实机传输（2026-12-02 00:17:54，北京时间）。** 经授权，`adb reboot bootloader` 退出 0。Bootloader Fastboot 确认 shennong、已解锁、A 槽可启动并已标记成功。`fastboot boot` 下载用时 0.141 秒，启动用时 0.080 秒，总计 0.265 秒，退出 0。操作者确认蓝带下方珊瑚橙色带。00:20:14 通过只读 ADB 核验 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽及 `sys.boot_completed=1`。
+- **下一项。** 运行原始 `zone_bootstrap`，核验早期每核状态和两个初始化回调，在 `vm_object_bootstrap` 前检查结果。依据 `osfmk/kern/zalloc.c:9907–9984` 和 `osfmk/vm/vm_init.c:119–125`。
