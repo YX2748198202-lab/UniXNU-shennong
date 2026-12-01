@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **`vm_object_bootstrap` 返回已通过 H3/L7 实机检查。** 北京时间 00:40 看到蓝带下方出现粉紫色带。对象 zone、两个全局队列及四个静态对象均读回通过。12-02 00:42 只读 ADB 确认原厂 Android 恢复。下一项验证 `vm_map_init`。 [构建与验收条件](engineering-state.md#h3-vm_object_bootstrap-返回候选2026-12-02)
+- `zone_bootstrap` 交付提交 `b99ebb29b35f5feff2713aabc40b21842a38f33a` 已经 [PR #39](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/39) 合入。核验默认分支 `main` 为 `76dc6d4af943bde3680eb2ae2e833028cda0a734`，交付提交是其祖先且树一致。Porting Record 与 Ubuntu CI 通过，macOS 检查在合入时排队。
+
 - **`zone_bootstrap` 返回已通过 H3/L7 实机检查。** 北京时间 00:28，操作者看到蓝带下方的淡黄色带。单启动核计数、扩展和修剪两条异步回调记录均通过读回。12-02 00:31 只读 ADB 确认原厂 Android 恢复。下一项验证 `vm_object_bootstrap` 的对象 zone 与静态 VM 对象初始化。[构建与验收条件](engineering-state.md#h3-zone_bootstrap-返回候选2026-12-02)
 - `vm_page_bootstrap` 交付提交 `248ef097a60e3c337e9cc8b77cf1cba61c62570d` 已经 [PR #38](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/38) 合入。核验默认分支 `main` 为 `fa1636e1684a8e588efef818212effa7d7e9305c`，提交树与交付一致。
 
