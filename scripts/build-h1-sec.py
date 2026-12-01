@@ -13,6 +13,7 @@ import zlib
 
 PAGE = 4096
 STOCK_DTB_SHA256 = "f7786201dc7e33ff318f7803bf448e999b1a7bf55e390af70cb76f4202581403"
+OS4_STOCK_DTB_SHA256 = "6088a2918537d7d20f5d9f22b47c187b5f0800d4c98d2688977d74f1d2dc45f1"
 FFS2 = uuid.UUID("8c8ce578-8a3d-4f1c-9935-896185c32dd3")
 H1_SEC = uuid.UUID("66750a63-902b-4408-9b1a-7d9ff412b5c1")
 
@@ -151,7 +152,10 @@ def main():
         parser.error("--match-payload requires --measure")
 
     dtb = args.dtb.read_bytes()
-    require(hashlib.sha256(dtb).hexdigest() == STOCK_DTB_SHA256, "wrong stock slot-B merged FDT")
+    allowed_digests = {STOCK_DTB_SHA256}
+    if args.measure and not args.match_payload:
+        allowed_digests.add(OS4_STOCK_DTB_SHA256)
+    require(hashlib.sha256(dtb).hexdigest() in allowed_digests, "unexpected stock merged FDT for this diagnostic")
     require(struct.unpack_from(">II", dtb) == (0xd00dfeed, len(dtb)), "invalid FDT header")
     args.out.mkdir(mode=0o700, parents=False, exist_ok=False)
     source = Path(__file__).resolve().parents[1] / "package" / "ShennongProbe"

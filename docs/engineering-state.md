@@ -2,6 +2,8 @@
 
 ## 当前接力点（2026-12-01）
 
+- **Android 17 升级后基线已核验。** A 槽和 Bootloader 状态有实测结果。新版 ABL/FDT 交接待复测，完成后继续 `pmap_startup`。[同版固件、候选与复现](#android-17-升级后基线2026-12-01)
+
 - **H3/L7 页桶、锁和标签位图真机通过。** 10:49（北京时间）操作者确认黄绿色带，10:52 核验原厂 Android 恢复。下一项是 `pmap_startup` 受限页数组分配。[候选和验收标准](#h3-vm-页桶与标签位图候选2026-12-01)
 
 - **H3/L7 首批 VM 页映射通过。** 01:42 金色带确认页桶与锁在诊断 RAM 内分配成功，首尾 EL1 可写翻译通过。下一项为运行并读回原始初始化循环与标签位图。[构建与实机证据](#h3-首次-vm-物理页映射候选2026-12-01)
@@ -554,3 +556,15 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - 首选版原厂 `.root_hash` 两项均为 229 字节 IM4P，类型为 `isys` 和 `cssy`。Erase、Update 清单的 SHA-384 均通过，两项均标记 `Personalize=true`，包内两项未含 IM4M。根卷启动认证结果仍为 `UNKNOWN`。
 
 - 严格 prelink 首次 CI `46164939654` 通过 arm64e 构建，后续在读取 KernelCache 时退出 1。上游 CLI 将诊断文本和输出路径都写到标准输出，封装脚本拼成了无效路径。已按真实日志回放修复，随后校验路径和精确供体 SHA-256。
+
+## Android 17 升级后基线（2026-12-01）
+
+设备仓库基线 `d2358f4b97afd11726b59f19e4dff0a718a45001`。2026-12-01 20:19（北京时间）ADB 确认 `shennong / 23116PN5BC`、Android 17（SDK 37）、`OS4.0.2.0.XNBCNXM`、启动镜像内部版本 `17OS4.0.261124.170344994.QCPECN.S`、安全补丁 `2026-11-01`、槽 `_a`、`sys.boot_completed=1`。Android 属性报告 `flash.locked=1`、`vbmeta.device_state=locked` 和 `verifiedbootstate=green`。 USB 重连后，Windows ADB 重新枚举到一台已授权设备，重读了设备身份、同版系统、A 槽和启动完成状态。
+
+- **Bootloader 实测。** `adb reboot bootloader` 退出 0。针对单台设备的 `fastboot getvar` 查询均退出 0，得到 `product=shennong`、`is-userspace=no`、`unlocked=yes`、`secure=yes`、`current-slot=a`、`slot-count=2`、`slot-unbootable:a=no`、`slot-successful:a=yes`、`slot-retry-count:a=6`、`max-download-size=805306368`。Bootloader lock 状态以此实测为准，Android 属性差异原因待确认。`fastboot reboot` 退出 0，ADB 再次读取同版 Android、A 槽、`sys.boot_completed=1`。本轮到此仅重启和取证，未加载候选。
+- **同版 OTA。** 包内 `META-INF/com/android/metadata` 的 `post-build-incremental` 与手机启动镜像属性一致，`pre-device=shennong`。使用设备系统公共 `/system/etc/security/otacerts.zip` 验证 `payload.bin` 元数据签名，OpenSSL 退出 0。重建的 `abl`、`xbl`、`xbl_config`、`uefi`、`vendor_boot`、`dtbo` 六幅镜像的操作数据和完整 SHA-256 均匹配签名 manifest。仅下载所需的分段。当前运行槽上的固件字节未直接读回。[小米 OTA 包](https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.2.0.XNBCNXM/shennong-ota_full-OS4.0.2.0.XNBCNXM-user-17.0-5f60e1d828.zip)
+- **ABL 变化。** OTA `abl.img` 的 SHA-256 为 `300b29333417fab7acccd696ba80dc283a0f12c2eaa8c9cde309cf3ed7624581`。从 ABL 的嵌套 FV 提取 `LinuxLoader`，SHA-256 从 `025894c9f45fd100319da9c48df34be38f833272e8fc98d810c38cdeecd21ede` 变为 `0a5b1a26f6ee6ea84fa2ccbc12588e986c1742da199876968de38b66c1e15734`，PE `.text` 有变化。
+- **静态 FDT。** Android 报 `ro.boot.dtb_idx=0`、`ro.boot.dtbo_idx=0`。取 `vendor_boot` 的首个 DTB 和 `dtbo` 表项 0，`fdtoverlay` 退出 0，合并树 SHA-256 为 `6088a2918537d7d20f5d9f22b47c187b5f0800d4c98d2688977d74f1d2dc45f1`。`/memory/reg` 仍为 `0 0 0 0`，`/reserved-memory/splash_region/reg` 仍为 `0 fc400000 0 2b00000`。相对旧静态树，可解析保留区从 41 个减至 38 个，仍有 17 项无法从静态树解析。按更新前页数组候选的区间 `[0xa8080000, 0xafed0000)` 核对 38 个新区间，交叠为 0。更新后实际装载区、交接 FDT 位置和未解析项归属仍为 UNKNOWN。
+- **最小交接复核候选（L4）。** 以批准的旧 v0 镜像为头部参考运行 `python3 scripts/build-h1-sec.py --measure --dtb "$OS4_MERGED_DTB" --reference-v0 "$REVIEWED_V0" --out "$OUT"`，退出 0。12,352 字节 ARM64 Image 和 SEC 固件卷均与历史实机测量镜像逐字节一致。合并树替换为同版 OTA 参考。重建镜像为 1,245,184 字节，SHA-256 `a62e6c218efda0f8b8987e6214c7fcb55f0bfcd66579313a76ddad6562afcc24`。常规 SEC 模式拒绝新版树，较大固件和页数组候选维持旧版本门槛。运行代码只读交接 FDT，经原有帧缓冲守卫后显示 E/I/D/N 并停住。本轮尚未进行新版 SEC 实测。
+- **主机回归。** 固定 UniXNU 上运行 `scripts/check-host.sh` 退出 0，覆盖 14 个 Porting Record 领域、配置及依赖固定、27 项单元测试。
+- **下一项。** 临时启动新版 SEC 镜像并读取 E/I/D/N。对照旧版结果核验装载边界后，推进 H3 的 `pmap_startup` 页描述符数组测试。完整 H3 和原厂恢复写回流程仍待验收。原始 OTA 切片、镜像及日志保存在仓库外 `firmware-inputs/os4-post-ota-2026-12-01/`。
