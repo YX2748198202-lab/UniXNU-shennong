@@ -67,10 +67,13 @@ modes.add_argument("--vm-page-init", type=Path, metavar="STOCK_FDT",
                    help="run native kernel_bootstrap through VM metadata setup before PMAP_STEAL")
 modes.add_argument("--vm-page-alloc", type=Path, metavar="STOCK_FDT",
                    help="verify native PMAP_STEAL and the first VM bucket and lock mappings")
+modes.add_argument("--vm-bucket-init", type=Path, metavar="STOCK_FDT",
+                   help="verify native bucket, spinlock and tag bitmap initialization before pmap_startup")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-vm_page_init_fdt = args.vm_page_init or args.vm_page_alloc
+vm_page_alloc_fdt = args.vm_page_alloc or args.vm_bucket_init
+vm_page_init_fdt = args.vm_page_init or vm_page_alloc_fdt
 machine_startup_fdt = args.machine_startup or vm_page_init_fdt
 arm_init_timebase = args.arm_init_timebase or machine_startup_fdt
 arm_init_video = args.arm_init_video or args.arm_init_text or arm_init_timebase
@@ -599,7 +602,7 @@ if arm_init_console is not None:
                 "vm_sites_static": (0xfffffff007a87248, "S _vm_allocation_sites_static"),
                 "vm_sites": (0xfffffff007a876e8, "S _vm_allocation_sites"),
             })
-        if args.vm_page_alloc is not None:
+        if vm_page_alloc_fdt is not None:
             vm_page_alloc_calls = {
                 0xfffffff0079df960: 0x97e73d68,
                 0xfffffff0079df988: 0x97e73d5e,
@@ -609,6 +612,22 @@ if arm_init_console is not None:
                        for at, opcode in vm_page_alloc_calls.items())
             assert struct.unpack_from("<4I", binary, mapped(vm_page_alloc_hook - 8)) == (
                 0xf0ffbc73, 0xf9054260, 0xb94a56a8, 0x34000248)
+            vm_page_alloc_patch_start = vm_page_alloc_hook
+            vm_page_alloc_patch_end = 0xfffffff0079dfbf8
+            if args.vm_bucket_init is not None:
+                vm_bucket_halt = 0xfffffff0079dfab8
+                assert le_u32(binary, mapped(vm_bucket_halt)) == 0x97e73add  # BL _pmap_startup
+                # Link into file-backed padding after __hib_text in the pinned __TEXT_EXEC.
+                vm_page_alloc_patch_start = 0xfffffff0079e7650
+                vm_page_alloc_patch_end = 0xfffffff0079e8000
+                padding = binary[mapped(vm_page_alloc_patch_start):mapped(vm_page_alloc_patch_end - 1) + 1]
+                assert len(padding) == vm_page_alloc_patch_end - vm_page_alloc_patch_start
+                assert not any(padding)
+                video_symbols.update({
+                    "vm_page_array_end": (0xfffffff007a84bd0, "S _vm_page_array_ending_addr"),
+                    "vm_free_tag_bits": (0xfffffff007af4980, "b _free_tag_bits"),
+                })
+                assert "fffffff0073ae62c S _pmap_startup\n" in symtab
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -1656,12 +1675,92 @@ vm_page_alloc_witness:
     ldr x8, [x8, :lo12:xnu_first_avail]
     cmp x10, x8
     b.hs vm_page_alloc_fail
+#ifdef SHENNONG_VM_BUCKET_INIT
+    // Check each writable translation before the original routines write
+    // through these mappings. The endpoints above bound both cursors.
+    and x11, x11, #0xfffffffffffff000
+    and x12, x12, #0xfffffffffffff000
+    cmp x11, x12
+    b.hi vm_page_alloc_fail
+vm_bucket_translation_loop:
+    at s1e1w, x11
+    isb
+    mrs x8, par_el1
+    tbnz x8, #0, vm_page_alloc_fail
+    and x8, x8, #0x000ffffffffff000
+    cmp x8, x9
+    b.ne vm_page_alloc_fail
+    cmp x11, x12
+    b.eq vm_bucket_resume
+    cmp x9, x10
+    b.hs vm_page_alloc_fail
+    add x11, x11, #1, lsl #12
+    add x9, x9, #1, lsl #12
+    b vm_bucket_translation_loop
+vm_bucket_resume:
+    cmp x9, x10
+    b.ne vm_page_alloc_fail
+    // NULL must still follow the normal empty-bucket encoding path.
+    adrp x8, xnu_vm_page_array_end
+    ldr x8, [x8, :lo12:xnu_vm_page_array_end]
+    cbnz x8, vm_page_alloc_fail
+    ldr w8, [x21, #0xa54] // Replay the replaced first native load.
+    b xnu_vm_bucket_resume
+
+vm_bucket_witness:
+    adrp x8, xnu_vm_alloc_counts
+    add x8, x8, :lo12:xnu_vm_alloc_counts
+    ldp w9, w10, [x8]
+    cbz w9, vm_page_alloc_fail
+    cbz w10, vm_page_alloc_fail
+    adrp x8, xnu_vm_alloc_buckets
+    add x8, x8, :lo12:xnu_vm_alloc_buckets
+    ldp x11, x12, [x8]
+vm_bucket_readback_loop:
+    ldr w13, [x11], #4
+    cbnz w13, vm_page_alloc_fail
+    subs w9, w9, #1
+    b.ne vm_bucket_readback_loop
+
+    // The pinned lck_spin_init stores LCK_SPIN_TYPE and clears hwlock.
+vm_bucket_lock_loop:
+    ldp x13, x14, [x12], #16
+    cbnz x13, vm_page_alloc_fail
+    cmp x14, #0x11
+    b.ne vm_page_alloc_fail
+    subs w10, w10, #1
+    b.ne vm_bucket_lock_loop
+
+    // vm_tag_init sets tags 36..254 and 256..1535, MSB first in each word.
+    adrp x8, xnu_vm_free_tag_bits
+    add x8, x8, :lo12:xnu_vm_free_tag_bits
+    ldp x9, x10, [x8], #16
+    mov x11, #0xfffffff
+    cmp x9, x11
+    b.ne vm_page_alloc_fail
+    cmn x10, #1
+    b.ne vm_page_alloc_fail
+    ldp x9, x10, [x8], #16
+    cmn x9, #1
+    b.ne vm_page_alloc_fail
+    cmn x10, #2
+    b.ne vm_page_alloc_fail
+    mov w9, #20
+vm_tag_bitmap_readback_loop:
+    ldr x10, [x8], #8
+    cmn x10, #1
+    b.ne vm_page_alloc_fail
+    subs w9, w9, #1
+    b.ne vm_tag_bitmap_readback_loop
+    mov x15, #1
+#else
     lsr x11, x11, #12
     lsr x12, x12, #12
     sub x12, x12, x11
     sub x10, x10, x9
     cmp x10, x12, lsl #12
     cset x15, eq
+#endif
     b vm_page_alloc_finish
 
 vm_page_alloc_guard:
@@ -2504,7 +2603,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_PAGE_ALLOC)
+#if defined(SHENNONG_VM_BUCKET_INIT)
+    // Yellow-green confirms the native bucket, lock, and bitmap readbacks.
+    mov w15, #0xff50
+    movk w15, #0xffc0, lsl #16
+#elif defined(SHENNONG_VM_PAGE_ALLOC)
     // Gold confirms the first native VM allocation mappings.
     mov w15, #0xae00
     movk w15, #0xffff, lsl #16
@@ -2813,8 +2916,11 @@ if vm_mappings is not None:
                         cc.append('-DSHENNONG_MACHINE_STARTUP')
                     if args.vm_page_init is not None:
                         cc.append('-DSHENNONG_VM_PAGE_INIT')
-                    if args.vm_page_alloc is not None:
+                    if vm_page_alloc_fdt is not None:
                         cc.append('-DSHENNONG_VM_PAGE_ALLOC')
+                    if args.vm_bucket_init is not None:
+                        cc.append('-DSHENNONG_VM_BUCKET_INIT')
+                        linked_symbols.append(f'--defsym=xnu_vm_bucket_resume={vm_page_alloc_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                                           for key, (address, _) in video_symbols.items())
         linked_symbols.extend(['--defsym=xnu_avail_end=0xfffffff007182000',
@@ -2849,8 +2955,8 @@ elif arm_init_timebase is not None:
     section_layout = [f'--section-start=.shennong_platform={platform_tail:#x}']
     if args.vm_page_init is not None:
         section_layout.append(f'--section-start=.shennong_vm_page_init={vm_page_init_hook:#x}')
-    if args.vm_page_alloc is not None:
-        section_layout.append(f'--section-start=.shennong_vm_page_alloc={vm_page_alloc_hook:#x}')
+    if vm_page_alloc_fdt is not None:
+        section_layout.append(f'--section-start=.shennong_vm_page_alloc={vm_page_alloc_patch_start:#x}')
     main_section = ['--only-section=.text']
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, *section_layout,
                 '-e', '_start', out/'entry.o', '-o', entry_elf], check=True)
@@ -2989,23 +3095,32 @@ if args.vm_page_init is not None:
     assert f"{vm_page_init_hook:016x} t vm_page_init_witness\n" in symbols
     modified[vm_page_init_offset:vm_page_init_offset + len(vm_page_init_patch)] = vm_page_init_patch
 
-if args.vm_page_alloc is not None:
+if vm_page_alloc_fdt is not None:
     vm_page_alloc_bin = out / 'vm-page-alloc.bin'
     subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_vm_page_alloc',
                     entry_elf, vm_page_alloc_bin], check=True)
     vm_page_alloc_patch = vm_page_alloc_bin.read_bytes()
-    vm_page_alloc_offset = mapped(vm_page_alloc_hook)
-    assert 0 < len(vm_page_alloc_patch) <= 0xfffffff0079dfbf8 - vm_page_alloc_hook
-    assert mapped(vm_page_alloc_hook + len(vm_page_alloc_patch) - 1) == (
-        vm_page_alloc_offset + len(vm_page_alloc_patch) - 1)
-    assert f"{vm_page_alloc_hook:016x} t vm_page_alloc_witness\n" in symbols
+    vm_page_alloc_offset = mapped(vm_page_alloc_patch_start)
+    assert 0 < len(vm_page_alloc_patch) <= vm_page_alloc_patch_end - vm_page_alloc_patch_start
+    vm_page_alloc_last = vm_page_alloc_patch_start + len(vm_page_alloc_patch) - 1
+    assert mapped(vm_page_alloc_last) == vm_page_alloc_offset + len(vm_page_alloc_patch) - 1
+    assert f"{vm_page_alloc_patch_start:016x} t vm_page_alloc_witness\n" in symbols
     vm_page_alloc_guard = next(int(line.split()[0], 16) for line in symbols.splitlines()
                                if line.endswith(' t vm_page_alloc_guard'))
-    assert vm_page_alloc_hook < vm_page_alloc_guard < vm_page_alloc_hook + len(vm_page_alloc_patch)
+    assert vm_page_alloc_patch_start < vm_page_alloc_guard <= vm_page_alloc_last
     for at in vm_page_alloc_calls:
         offset = mapped(at)
         modified[offset:offset + 4] = branch(at, vm_page_alloc_guard, link=True)
         mmu_hooks[at] = vm_page_alloc_guard
+    if args.vm_bucket_init is not None:
+        vm_bucket_witness = next(int(line.split()[0], 16) for line in symbols.splitlines()
+                                 if line.endswith(' t vm_bucket_witness'))
+        assert vm_page_alloc_patch_start < vm_bucket_witness < vm_page_alloc_guard
+        vm_bucket_hooks = ((vm_page_alloc_hook, vm_page_alloc_patch_start), (vm_bucket_halt, vm_bucket_witness))
+        for at, destination in vm_bucket_hooks:
+            offset = mapped(at)
+            modified[offset:offset + 4] = branch(at, destination)
+            mmu_hooks[at] = destination
     modified[vm_page_alloc_offset:vm_page_alloc_offset + len(vm_page_alloc_patch)] = vm_page_alloc_patch
 
 output=out / 'kernel.macho'
@@ -3039,12 +3154,16 @@ if check_mmu:
     if args.vm_page_init is not None:
         diff.append((vm_page_init_offset, len(vm_page_init_patch)))
         summary["vm_page_init_witness"] = hex(vm_page_init_hook)
-    if args.vm_page_alloc is not None:
+    if vm_page_alloc_fdt is not None:
         diff.append((vm_page_alloc_offset, len(vm_page_alloc_patch)))
         summary["vm_page_alloc_witness"] = hex(vm_page_alloc_hook)
+    if args.vm_bucket_init is not None:
+        summary["vm_bucket_witness"] = hex(vm_bucket_halt)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native bucket, spinlock and tag initialization, before pmap_startup'
+                         if args.vm_bucket_init is not None else
                          'after PMAP_STEAL and native mappings for the VM bucket and lock storage'
                          if args.vm_page_alloc is not None else
                          'after native VM queues and allocation tags, before STARTUP_SUB_PMAP_STEAL'
@@ -3117,6 +3236,10 @@ if check_arm_init:
             ranges.append((vm_page_init_hook - 32, vm_page_init_hook + len(vm_page_init_patch)))
         if args.vm_page_alloc is not None:
             ranges.append((vm_page_init_hook - 32, vm_page_alloc_hook + len(vm_page_alloc_patch)))
+        if args.vm_bucket_init is not None:
+            ranges.append((vm_page_init_hook - 32, vm_bucket_halt + 4))
+            subprocess.run(['llvm-objdump', '-d', '--section=.shennong_vm_page_alloc', entry_elf],
+                           stdout=log, check=True)
         for start, end in ranges:
             subprocess.run(['llvm-objdump', '-d', f'--start-address={start:#x}',
                             f'--stop-address={end:#x}', output], stdout=log, check=True)

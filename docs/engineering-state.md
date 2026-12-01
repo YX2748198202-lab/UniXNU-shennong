@@ -2,6 +2,8 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 页桶、锁和标签位图真机通过。** 10:49（北京时间）操作者确认黄绿色带，10:52 核验原厂 Android 恢复。下一项是 `pmap_startup` 受限页数组分配。[候选和验收标准](#h3-vm-页桶与标签位图候选2026-12-01)
+
 - **H3/L7 首批 VM 页映射通过。** 01:42 金色带确认页桶与锁在诊断 RAM 内分配成功，首尾 EL1 可写翻译通过。下一项为运行并读回原始初始化循环与标签位图。[构建与实机证据](#h3-首次-vm-物理页映射候选2026-12-01)
 
 - **H3/L7 的 VM 页初始化检查点通过。** 01:22（北京时间）薄荷绿带确认 `VM_KERN_MEMORY_ANY` 读回，停点在 `PMAP_STEAL` 前。[候选证据](#h3-vm_page_bootstrap-候选2026-12-01)
@@ -437,6 +439,13 @@
 - 固定 UniXNU 的 14 个 Porting Record 领域和 27 项主机测试通过。
 - 北京时间 01:42:08，经专项授权执行 `adb reboot bootloader` 和 `fastboot boot shennong-unixnu-uefi-h2.img`，两条命令均退出 0。Fastboot 确认 shennong、Bootloader 模式、已解锁、槽 B 可启动且已标记成功。下载和启动均为 OKAY，总耗时 0.269 秒。操作者确认蓝带下方为金色带，达到本节 H3/L7 检查点。01:43:25–34 只读 ADB 核验回到原厂 Android 16 `OS3.0.310.0.WNBCNXM`、槽 B，`sys.boot_completed=1`。
 - 下一次候选沿固定 XNU `osfmk/vm/vm_resident.c:1165–1179` 执行并读回页桶、锁及标签位图。单独核算 `pmap_startup` 对 resident page 数组和自由页队列的依赖。
+
+### H3 VM 页桶与标签位图候选（2026-12-01）
+
+- 基线 `848b9ffb3b2a6cafba140ac7ac282a923c01f6e0` 加候选源码，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。沿用上一轮的分配检查，验证每页的可写物理翻译后回到原始页桶初始化。页桶为空，锁为未持有且类型为 `0x11`，全部 24 个标签位图字应与原始初始化循环一致。来源为固定 XNU 的 `osfmk/vm/vm_resident.c:1156–1179,9248` 与候选反汇编的 `_vm_page_bootstrap`、`_lck_spin_init`。
+- 使用 `--vm-bucket-init STOCK_FDT` 构建 Mach-O，并以 `--h2-native-entry mapped-vm-bucket-init` 封装。Android v0 为 5,623,808 字节，SHA-256 `d9341c2a994fac2b19e8f173c40c3bf1d3d9ebcd76e43376fa2cb67fbd248a4d`。Android v0、gzip 和两层固件卷回读通过。与金色带候选相比，BootShim 不变，21 个内层 FFS 只变更 Mach-O 和诊断 ADT。Image 为 `[0xa8080000, 0xafed0000)`，参考 FDT 的 41 个可解析区间无交叠，17 项仍待核验。固定 UniXNU 的 14 个 Porting Record 领域、配置及依赖固定版本检查、27 项主机测试均通过。
+- 北京时间 2026-12-01 10:49:17 执行 `adb reboot bootloader` 后用 `fastboot boot shennong-unixnu-uefi-h2.img` 临时启动。两条命令退出 0。Bootloader Fastboot 核验 shennong、解锁、槽 B 可启动且已标记成功。下载和启动均为 OKAY，总耗时 0.262 秒。操作者确认蓝带下方出现黄绿色带（`0xffc0ff50`），原始页桶、锁和标签位图三组读回通过。候选停在 `pmap_startup` 调用前。10:52:49 起只读 ADB 核验已恢复原厂 Android `OS3.0.310.0.WNBCNXM`、槽 B、`sys.boot_completed=1`。
+- 后续边界。固定 XNU `osfmk/vm/vm_resident.c:1375–1379,1414–1457,1554–1600` 和 `osfmk/arm/pmap/pmap.c:2680–2740` 表明，ARM64 按剩余物理区间估算数组容量，再从同一范围逐页取页。候选反汇编 `_pmap_startup+0xf4–0x110` 确认页描述符为 48 字节，首次分配传入 `might_free=1`。现有页桶守卫只接受 `might_free=0`。下一步应为该调用单独检查页数组映射和预算，保证分配后至少留有一页，再验证 Low Globals 发布与首个自由页入队。范围保持在 loader 持有的连续 RAM 内。
 
 ## 交付分支（2026-11-29）
 
