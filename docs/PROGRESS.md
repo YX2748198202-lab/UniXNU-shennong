@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **`STARTUP_SUB_KMEM` 已通过 H3/L7 实机检查。** 北京时间 2026-12-02 01:17，蓝带下方出现淡紫色带，确认原始调度器返回并读到 `startup_phase == 6`。01:18 已通过只读 ADB 确认恢复原厂 Android。下一项为 `vm_fault_init`。 [构建与验收](engineering-state.md#h3-startup_sub_kmem-返回候选2026-12-02)
+- **`kmem_init` 已同步到 GitHub `main`。** PR #42 的交付提交为 `eac624d6ae126ab8289926d9e7c44dba7c8e40de`，Git 核验其为 `main` 当前提交 `4d4b53a3b0731fd5b4f00454a50e9f93345c1357` 的祖先，两棵交付树一致。Porting Record、Ubuntu CI 已通过，macOS 仍在排队。
+
 - **`kmem_init` 返回已通过 H3/L7 实机检查。** 北京时间 01:01 看到蓝带下方出现琥珀金色带。`kernel_map` 指针落在预期的早期 VM map 分配区。12-02 01:03 只读 ADB 确认原厂 Android 恢复。下一项验证 `STARTUP_SUB_KMEM`。 [构建与验收条件](engineering-state.md#h3-kmem_init-返回候选2026-12-02)
 - `vm_map_init` 交付提交 `bbb8e856c3401f6b319b26a0508ac22e56605824` 已经 [PR #41](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/41) 合入。核验默认分支 `main` 为 `464c5737bc6c8a11c009a8445446ab5a410bac50`。交付提交是其祖先且树一致。Porting Record 与 Ubuntu CI 已通过。
 
