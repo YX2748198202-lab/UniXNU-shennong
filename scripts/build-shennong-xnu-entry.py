@@ -89,10 +89,13 @@ modes.add_argument("--vm-map-init", type=Path, metavar="STOCK_FDT",
                    help="verify native vm_map_init publishes its early zones before kmem_init")
 modes.add_argument("--kmem-init", type=Path, metavar="STOCK_FDT",
                    help="verify native kmem_init returns with kernel_map in its early zone")
+modes.add_argument("--kmem-startup", type=Path, metavar="STOCK_FDT",
+                   help="verify the native STARTUP_SUB_KMEM phase before vm_fault_init")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-vm_map_init_fdt = args.vm_map_init or args.kmem_init
+kmem_init_fdt = args.kmem_init or args.kmem_startup
+vm_map_init_fdt = args.vm_map_init or kmem_init_fdt
 vm_object_bootstrap_fdt = args.vm_object_bootstrap or vm_map_init_fdt
 zone_bootstrap_fdt = args.zone_bootstrap or vm_object_bootstrap_fdt
 vm_page_return_fdt = args.vm_page_return or zone_bootstrap_fdt
@@ -818,7 +821,7 @@ if arm_init_console is not None:
                                                     "vm_map_holes_size": (0xfffffff007b78e10, "s _map_holes_data_size"),
                                                     "vm_map_early_pages": (0xfffffff007b38000, "s _zone_early_pages_to_cram"),
                                                 })
-                                                if args.kmem_init is not None:
+                                                if kmem_init_fdt is not None:
                                                     kmem_return_call = 0xfffffff0079dcd40
                                                     assert struct.unpack_from("<7I", binary, mapped(vm_map_return_call)) == (
                                                         0xf0ffb440, 0x91170c00, 0x97f438f0, 0xa94003e1,
@@ -827,6 +830,14 @@ if arm_init_console is not None:
                                                         0x97e5feb8, 0xf90002a0)  # VM map create and publication.
                                                     video_symbols["kmem_kernel_map"] = (
                                                         0xfffffff00716e850, "S _kernel_map")
+                                                    if args.kmem_startup is not None:
+                                                        kmem_startup_return_call = 0xfffffff0079dcd48
+                                                        assert struct.unpack_from("<6I", binary, mapped(kmem_return_call)) == (
+                                                            0x528000c0, 0x97fff04e, 0xf0ffb440,
+                                                            0x91173400, 0x97f438e9, 0x97ffff58)
+                                                        assert le_u32(binary, mapped(0xfffffff0079d8f74)) == 0xb90282b3
+                                                        video_symbols["kmem_startup_phase"] = (
+                                                            0xfffffff007169280, "s _startup_phase")
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -2450,8 +2461,12 @@ vm_object_return_witness:
     // Validate the pointer before reading any fields.
     adrp x8, xnu_vm_object_zone
     ldr x8, [x8, :lo12:xnu_vm_object_zone]
+#ifdef SHENNONG_KMEM_STARTUP
+    adr x9, xnu_vm_object_zone_array
+#else
     adrp x9, xnu_vm_object_zone_array
     add x9, x9, :lo12:xnu_vm_object_zone_array
+#endif
     sub x9, x8, x9
     tst x9, #0xff
     b.ne vm_page_return_fail
@@ -2510,6 +2525,9 @@ vm_object_check_static:
     add x8, x8, :lo12:xnu_vm_map_data
     adrp x9, xnu_vm_map_early_pages
     mov w11, #3
+#ifdef SHENNONG_KMEM_STARTUP
+    mov x13, #0x40000  // Remaining capacity in the same fixed buffer.
+#endif
 vm_map_check_early_ranges:
     ldp x10, x12, [x8], #16
     cmp x10, x9
@@ -2517,22 +2535,33 @@ vm_map_check_early_ranges:
     cbz x12, vm_page_return_fail
     tst x12, #0xfff
     b.ne vm_page_return_fail
+#ifdef SHENNONG_KMEM_STARTUP
+    subs x13, x13, x12
+    b.lo vm_page_return_fail
+#else
     cmp x12, #0x40, lsl #12
     b.hi vm_page_return_fail
+#endif
     add x9, x9, x12
     subs w11, w11, #1
     b.ne vm_map_check_early_ranges
+#ifndef SHENNONG_KMEM_STARTUP
     adrp x8, xnu_vm_map_early_pages
     sub x9, x9, x8
     cmp x9, #0x40, lsl #12
     b.hi vm_page_return_fail
+#endif
     adr x30, xnu_vm_object_return_resume
     b xnu_vm_map_retire_boot_pages
 
 vm_map_return_witness:
     // The pinned vm_map_init uses slots 15, 16 and 17 for these slices.
+#ifdef SHENNONG_KMEM_STARTUP
+    adr x8, xnu_vm_map_first_zone
+#else
     adrp x8, xnu_vm_map_first_zone
     add x8, x8, :lo12:xnu_vm_map_first_zone
+#endif
     mov w9, #3
 vm_map_check_zone_population:
     ldr x10, [x8]
@@ -2558,10 +2587,23 @@ kmem_return_witness:
     sub x8, x8, x9
     cmp x8, x10
     b.hs vm_page_return_fail
+#ifdef SHENNONG_KMEM_STARTUP
+    mov w0, #6
+    b xnu_kmem_return_resume
+
+kmem_startup_return_witness:
+    adrp x8, xnu_kmem_startup_phase
+    ldr w8, [x8, :lo12:xnu_kmem_startup_phase]
+    cmp w8, #6
+    cset x15, eq
+    b vm_page_return_finish
 #endif
 #endif
+#endif
+#ifndef SHENNONG_KMEM_STARTUP
     mov x15, #1
     b vm_page_return_finish
+#endif
 
 vm_object_check_queue:
     ldp x13, x14, [x8]
@@ -3490,7 +3532,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_KMEM_INIT)
+#if defined(SHENNONG_KMEM_STARTUP)
+    // Pale violet confirms the completed native KMEM callback dispatch.
+    mov w15, #0xa9ff
+    movk w15, #0xfff0, lsl #16
+#elif defined(SHENNONG_KMEM_INIT)
     // Amber confirms kmem_init return and kernel-map publication.
     mov w15, #0xad3f
     movk w15, #0xffe6, lsl #16
@@ -3890,10 +3936,14 @@ if vm_mappings is not None:
                                                         '--defsym=xnu_vm_map_retire_boot_pages=0xfffffff0073bd45c',
                                                         '--defsym=xnu_vm_map_first_zone=0xfffffff007a42cc0',
                                                     ])
-                                                    if args.kmem_init is not None:
+                                                    if kmem_init_fdt is not None:
                                                         cc.append('-DSHENNONG_KMEM_INIT')
                                                         linked_symbols.append(
                                                             f'--defsym=xnu_vm_map_return_resume={vm_map_return_call + 4:#x}')
+                                                        if args.kmem_startup is not None:
+                                                            cc.append('-DSHENNONG_KMEM_STARTUP')
+                                                            linked_symbols.append(
+                                                                f'--defsym=xnu_kmem_return_resume={kmem_return_call + 4:#x}')
                     if vm_bucket_init_fdt is not None:
                         linked_symbols.append(f'--defsym=xnu_vm_bucket_resume={vm_page_alloc_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -4123,8 +4173,10 @@ if vm_page_alloc_fdt is not None:
                                 hooks.append((vm_object_return_call, "vm_object_return_witness", False))
                                 if vm_map_init_fdt is not None:
                                     hooks.append((vm_map_return_call, "vm_map_return_witness", False))
-                                    if args.kmem_init is not None:
+                                    if kmem_init_fdt is not None:
                                         hooks.append((kmem_return_call, "kmem_return_witness", False))
+                                        if args.kmem_startup is not None:
+                                            hooks.append((kmem_startup_return_call, "kmem_startup_return_witness", False))
         for at, name, link in hooks:
             target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                           if line.endswith(f' t {name}'))
@@ -4188,13 +4240,17 @@ if check_mmu:
                             summary["vm_object_return_witness"] = hex(vm_object_return_call)
                             if vm_map_init_fdt is not None:
                                 summary["vm_map_return_witness"] = hex(vm_map_return_call)
-                                if args.kmem_init is not None:
+                                if kmem_init_fdt is not None:
                                     summary["kmem_return_witness"] = hex(kmem_return_call)
+                                    if args.kmem_startup is not None:
+                                        summary["kmem_startup_return_witness"] = hex(kmem_startup_return_call)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native STARTUP_SUB_KMEM finishes, before vm_fault_init'
+                         if args.kmem_startup is not None else
                          'after native kmem_init returns, before STARTUP_SUB_KMEM'
-                         if args.kmem_init is not None else
+                         if kmem_init_fdt is not None else
                          'after native vm_map_init returns, before kmem_init'
                          if vm_map_init_fdt is not None else
                          'after native vm_object_bootstrap returns, before vm_retire_boot_pages'
@@ -4307,8 +4363,10 @@ if check_arm_init:
                             stop = vm_object_return_call
                         if vm_map_init_fdt is not None:
                             stop = vm_map_return_call
-                        if args.kmem_init is not None:
+                        if kmem_init_fdt is not None:
                             stop = kmem_return_call
+                        if args.kmem_startup is not None:
+                            stop = kmem_startup_return_call
                         ranges.append((vm_page_return_call - 4, stop + 4))
             ranges.append((0xfffffff0073ae62c, end + 4))
         for start, end in ranges:
