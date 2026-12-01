@@ -31,7 +31,7 @@ H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-sta
                             "mapped-vm-segments", "mapped-vm-protection", "mapped-vm-ttbr",
                             "mapped-vm-active", "mapped-vm-return", "mapped-arm-init-console",
                             "mapped-arm-init-kprintf", "mapped-arm-init-video", "mapped-arm-init-text", "mapped-arm-init-timebase",
-                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap")
+                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -171,6 +171,7 @@ H3_VM_KERNEL_SHA256 = {
     "mapped-vm-page-return": "419a143d5d80587d3d4c19fb305532302af6efc468369391fa5c3484b793df2b",
     "mapped-zone-bootstrap": "cb975d5ba99562a395cb61c1a657695d1e46a00254e1d443564c8d924da9b4ab",
     "mapped-vm-object-bootstrap": "40cd1bf77e67bd413faf1e5480f8413c8e51a921ff025299644641e94e1079ac",
+    "mapped-vm-map-init": "d8dfb0f943edbeae9442f7150931cf6ca7b3e2ac19829fb8a4940673e272a015",
 }
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
 H3_STARTUP_INIT_KERNEL_SHA256 = "52e5024330bc17b7d7a214f285506729060369bf3bce786547d4430ff8350410"
@@ -587,6 +588,7 @@ def main():
                 "mapped-vm-page-return": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-zone-bootstrap": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-vm-object-bootstrap": H3_VM_RETURN_ADT_SHAPE_SHA256,
+                "mapped-vm-map-init": H3_VM_RETURN_ADT_SHAPE_SHA256,
             }.get(args.h2_native_entry, H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
             expected = (H3_VM_KERNEL_SHA256[args.h2_native_entry], adt_shape_sha256)
         if fixture_digests != expected:
@@ -599,7 +601,7 @@ def main():
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     allowed_dtb_digests = {packing["STOCK_DTB_SHA256"]}
-    if args.h2_native_entry in ("mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap"):
+    if args.h2_native_entry in ("mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init"):
         allowed_dtb_digests.add(packing["OS4_STOCK_DTB_SHA256"])
     if hashlib.sha256(dtb).hexdigest() not in allowed_dtb_digests:
         raise ValueError("unexpected stock merged FDT for this firmware profile")

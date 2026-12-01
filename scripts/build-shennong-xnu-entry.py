@@ -85,10 +85,13 @@ modes.add_argument("--zone-bootstrap", type=Path, metavar="STOCK_FDT",
                    help="verify native zone_bootstrap and the expand/trim thread-call records")
 modes.add_argument("--vm-object-bootstrap", type=Path, metavar="STOCK_FDT",
                    help="verify native vm_object_bootstrap and its static objects before retiring pages")
+modes.add_argument("--vm-map-init", type=Path, metavar="STOCK_FDT",
+                   help="verify native vm_map_init publishes its early zones before kmem_init")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-zone_bootstrap_fdt = args.zone_bootstrap or args.vm_object_bootstrap
+vm_object_bootstrap_fdt = args.vm_object_bootstrap or args.vm_map_init
+zone_bootstrap_fdt = args.zone_bootstrap or vm_object_bootstrap_fdt
 vm_page_return_fdt = args.vm_page_return or zone_bootstrap_fdt
 pmap_return_fdt = args.pmap_return or vm_page_return_fdt
 pmap_first_free_fdt = args.pmap_first_free or args.pmap_batch or pmap_return_fdt
@@ -754,7 +757,7 @@ if arm_init_console is not None:
                                             "zone_expand_async": (0xfffffff0073030ac, "s _zone_expand_async"),
                                             "zone_trim_async": (0xfffffff007303154, "s _zone_trim_async"),
                                         })
-                                        if args.vm_object_bootstrap is not None:
+                                        if vm_object_bootstrap_fdt is not None:
                                             vm_object_return_call = 0xfffffff0079dcd18
                                             assert struct.unpack_from("<5I", binary, mapped(zone_return_call)) == (
                                                 0xf0ffb440, 0x91168c00, 0x97f438f9, 0x94000839, 0x97e781d1)
@@ -790,6 +793,28 @@ if arm_init_console is not None:
                                             name = b"vm objects\0"
                                             assert 0 <= name_offset <= text_filesize - len(name)
                                             assert binary[text_off + name_offset:text_off + name_offset + len(name)] == name
+                                            if args.vm_map_init is not None:
+                                                vm_map_return_call = 0xfffffff0079dcd2c
+                                                assert struct.unpack_from("<6I", binary, mapped(vm_object_return_call)) == (
+                                                    0x97e781d1, 0xf0ffb440, 0x9116dc00,
+                                                    0x97f438f4, 0x94000690, 0xf0ffb440)
+                                                for address, instruction in (
+                                                    (0xfffffff0073bd45c, 0xd65f03c0),  # native retire hook is a RET
+                                                    (0xfffffff0079dbb68, 0xf141001f),  # early page buffer capacity
+                                                    (0xfffffff0079dbb70, 0xb0000af3),  # early page buffer base
+                                                    (0xfffffff0079de828, 0x103224d3),  # first fixed zone slot
+                                                    (0xfffffff0079de868, 0xb940aa68),  # native free-element count
+                                                ):
+                                                    assert le_u32(binary, mapped(address)) == instruction
+                                                video_symbols.update({
+                                                    "vm_map_data": (0xfffffff007b78de8, "s _map_data"),
+                                                    "vm_map_data_size": (0xfffffff007b78df0, "s _map_data_size"),
+                                                    "vm_map_kentry_data": (0xfffffff007b78df8, "s _kentry_data"),
+                                                    "vm_map_kentry_size": (0xfffffff007b78e00, "s _kentry_data_size"),
+                                                    "vm_map_holes_data": (0xfffffff007b78e08, "s _map_holes_data"),
+                                                    "vm_map_holes_size": (0xfffffff007b78e10, "s _map_holes_data_size"),
+                                                    "vm_map_early_pages": (0xfffffff007b38000, "s _zone_early_pages_to_cram"),
+                                                })
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -2467,6 +2492,46 @@ vm_object_check_static:
     add x10, x10, #0x100
     subs w11, w11, #1
     b.ne vm_object_check_static
+#ifdef SHENNONG_VM_MAP_INIT
+    // PMAP_STEAL published three adjacent slices of the fixed startup buffer.
+    adrp x8, xnu_vm_map_data
+    add x8, x8, :lo12:xnu_vm_map_data
+    adrp x9, xnu_vm_map_early_pages
+    mov w11, #3
+vm_map_check_early_ranges:
+    ldp x10, x12, [x8], #16
+    cmp x10, x9
+    b.ne vm_page_return_fail
+    cbz x12, vm_page_return_fail
+    tst x12, #0xfff
+    b.ne vm_page_return_fail
+    cmp x12, #0x40, lsl #12
+    b.hi vm_page_return_fail
+    add x9, x9, x12
+    subs w11, w11, #1
+    b.ne vm_map_check_early_ranges
+    adrp x8, xnu_vm_map_early_pages
+    sub x9, x9, x8
+    cmp x9, #0x40, lsl #12
+    b.hi vm_page_return_fail
+    adr x30, xnu_vm_object_return_resume
+    b xnu_vm_map_retire_boot_pages
+
+vm_map_return_witness:
+    // The pinned vm_map_init uses slots 15, 16 and 17 for these slices.
+    adrp x8, xnu_vm_map_first_zone
+    add x8, x8, :lo12:xnu_vm_map_first_zone
+    mov w9, #3
+vm_map_check_zone_population:
+    ldr x10, [x8]
+    cmp x10, x8
+    b.ne vm_page_return_fail
+    ldr w10, [x8, #0xa8]
+    cbz w10, vm_page_return_fail
+    add x8, x8, #0x100
+    subs w9, w9, #1
+    b.ne vm_map_check_zone_population
+#endif
     mov x15, #1
     b vm_page_return_finish
 
@@ -3397,7 +3462,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_OBJECT_BOOTSTRAP)
+#if defined(SHENNONG_VM_MAP_INIT)
+    // Turquoise marks the native VM map return and three populated zones.
+    mov w15, #0xdcae
+    movk w15, #0xff38, lsl #16
+#elif defined(SHENNONG_VM_OBJECT_BOOTSTRAP)
     // Pink-purple confirms native VM object bootstrap and all readbacks.
     mov w15, #0x94d7
     movk w15, #0xffe9, lsl #16
@@ -3776,12 +3845,19 @@ if vm_mappings is not None:
                                                 '--defsym=xnu_zone_startup_message=0xfffffff007067000',
                                                 f'--defsym=xnu_vm_page_return_resume={vm_page_return_call + 4:#x}',
                                             ])
-                                            if args.vm_object_bootstrap is not None:
+                                            if vm_object_bootstrap_fdt is not None:
                                                 cc.append('-DSHENNONG_VM_OBJECT_BOOTSTRAP')
                                                 linked_symbols.extend([
                                                     '--defsym=xnu_vm_object_zone_name=0xfffffff00706e108',
                                                     f'--defsym=xnu_zone_return_resume={zone_return_call + 4:#x}',
                                                 ])
+                                                if args.vm_map_init is not None:
+                                                    cc.append('-DSHENNONG_VM_MAP_INIT')
+                                                    linked_symbols.extend([
+                                                        f'--defsym=xnu_vm_object_return_resume={vm_object_return_call + 4:#x}',
+                                                        '--defsym=xnu_vm_map_retire_boot_pages=0xfffffff0073bd45c',
+                                                        '--defsym=xnu_vm_map_first_zone=0xfffffff007a42cc0',
+                                                    ])
                     if vm_bucket_init_fdt is not None:
                         linked_symbols.append(f'--defsym=xnu_vm_bucket_resume={vm_page_alloc_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -4007,8 +4083,10 @@ if vm_page_alloc_fdt is not None:
                         hooks.append((vm_page_return_call, "vm_page_return_witness", False))
                         if zone_bootstrap_fdt is not None:
                             hooks.append((zone_return_call, "vm_zone_return_witness", False))
-                            if args.vm_object_bootstrap is not None:
+                            if vm_object_bootstrap_fdt is not None:
                                 hooks.append((vm_object_return_call, "vm_object_return_witness", False))
+                                if args.vm_map_init is not None:
+                                    hooks.append((vm_map_return_call, "vm_map_return_witness", False))
         for at, name, link in hooks:
             target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                           if line.endswith(f' t {name}'))
@@ -4068,13 +4146,17 @@ if check_mmu:
                     summary["vm_page_return_witness"] = hex(vm_page_return_call)
                     if zone_bootstrap_fdt is not None:
                         summary["zone_return_witness"] = hex(zone_return_call)
-                        if args.vm_object_bootstrap is not None:
+                        if vm_object_bootstrap_fdt is not None:
                             summary["vm_object_return_witness"] = hex(vm_object_return_call)
+                            if args.vm_map_init is not None:
+                                summary["vm_map_return_witness"] = hex(vm_map_return_call)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native vm_map_init returns, before kmem_init'
+                         if args.vm_map_init is not None else
                          'after native vm_object_bootstrap returns, before vm_retire_boot_pages'
-                         if args.vm_object_bootstrap is not None else
+                         if vm_object_bootstrap_fdt is not None else
                          'after native zone_bootstrap returns, before vm_object_bootstrap'
                          if zone_bootstrap_fdt is not None else
                          'after native vm_page_bootstrap returns, before zone_bootstrap'
@@ -4179,8 +4261,10 @@ if check_arm_init:
                     else:
                         ranges.append((pmap_return_call, 0xfffffff0079dfbe0))
                         stop = zone_return_call if zone_bootstrap_fdt is not None else vm_page_return_call
-                        if args.vm_object_bootstrap is not None:
+                        if vm_object_bootstrap_fdt is not None:
                             stop = vm_object_return_call
+                        if args.vm_map_init is not None:
+                            stop = vm_map_return_call
                         ranges.append((vm_page_return_call - 4, stop + 4))
             ranges.append((0xfffffff0073ae62c, end + 4))
         for start, end in ranges:
