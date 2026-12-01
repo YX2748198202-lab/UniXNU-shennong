@@ -91,10 +91,13 @@ modes.add_argument("--kmem-init", type=Path, metavar="STOCK_FDT",
                    help="verify native kmem_init returns with kernel_map in its early zone")
 modes.add_argument("--kmem-startup", type=Path, metavar="STOCK_FDT",
                    help="verify the native STARTUP_SUB_KMEM phase before vm_fault_init")
+modes.add_argument("--vm-fault-init", type=Path, metavar="STOCK_FDT",
+                   help="verify native vm_fault_init returns with a bounded throttle threshold")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-kmem_init_fdt = args.kmem_init or args.kmem_startup
+kmem_startup_fdt = args.kmem_startup or args.vm_fault_init
+kmem_init_fdt = args.kmem_init or kmem_startup_fdt
 vm_map_init_fdt = args.vm_map_init or kmem_init_fdt
 vm_object_bootstrap_fdt = args.vm_object_bootstrap or vm_map_init_fdt
 zone_bootstrap_fdt = args.zone_bootstrap or vm_object_bootstrap_fdt
@@ -830,7 +833,7 @@ if arm_init_console is not None:
                                                         0x97e5feb8, 0xf90002a0)  # VM map create and publication.
                                                     video_symbols["kmem_kernel_map"] = (
                                                         0xfffffff00716e850, "S _kernel_map")
-                                                    if args.kmem_startup is not None:
+                                                    if kmem_startup_fdt is not None:
                                                         kmem_startup_return_call = 0xfffffff0079dcd48
                                                         assert struct.unpack_from("<6I", binary, mapped(kmem_return_call)) == (
                                                             0x528000c0, 0x97fff04e, 0xf0ffb440,
@@ -838,6 +841,15 @@ if arm_init_console is not None:
                                                         assert le_u32(binary, mapped(0xfffffff0079d8f74)) == 0xb90282b3
                                                         video_symbols["kmem_startup_phase"] = (
                                                             0xfffffff007169280, "s _startup_phase")
+                                                        if args.vm_fault_init is not None:
+                                                            vm_fault_return_call = 0xfffffff0079dcd58
+                                                            assert struct.unpack_from("<3I", binary, mapped(kmem_startup_return_call + 12)) == (
+                                                                0x97ffff58, 0x528000e0, 0x97fff048)
+                                                            assert le_u32(binary, mapped(0xfffffff0079dcb18)) == 0xf9043528
+                                                            video_symbols.update({
+                                                                "vm_fault_threshold": (0xfffffff007a76868, "S _vm_hard_throttle_threshold"),
+                                                                "vm_fault_sane_size": (0xfffffff007a8c1e8, "S _sane_size"),
+                                                            })
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -2354,8 +2366,12 @@ vm_pmap_return_witness:
 
     adrp x8, xnu_vm_pages_count
     ldr w9, [x8, :lo12:xnu_vm_pages_count]
+#ifdef SHENNONG_VM_FAULT_INIT
+    ldr w8, xnu_vm_page_pages
+#else
     adrp x8, xnu_vm_page_pages
     ldr w8, [x8, :lo12:xnu_vm_page_pages]
+#endif
     cmp w9, w8
     b.ne vm_page_alloc_fail
     adrp x8, xnu_vm_memorystatus_available
@@ -2382,27 +2398,51 @@ vm_page_return_witness:
     cmp x9, x10
     b.hs vm_page_return_fail
 
+#ifdef SHENNONG_VM_FAULT_INIT
+    ldr x9, xnu_vm_max_mem
+#else
     adrp x8, xnu_vm_max_mem
     ldr x9, [x8, :lo12:xnu_vm_max_mem]
+#endif
     lsr x9, x9, #12
     lsr x8, x9, #32
     cbnz x8, vm_page_return_fail
+#ifdef SHENNONG_VM_FAULT_INIT
+    ldr w10, xnu_vm_page_free_count
+#else
     adrp x8, xnu_vm_page_free_count
     ldr w10, [x8, :lo12:xnu_vm_page_free_count]
+#endif
+#ifdef SHENNONG_VM_FAULT_INIT
+    ldr w11, xnu_vm_lopage_free_count
+#else
     adrp x8, xnu_vm_lopage_free_count
     ldr w11, [x8, :lo12:xnu_vm_lopage_free_count]
+#endif
+#ifdef SHENNONG_VM_FAULT_INIT
+    ldr w12, xnu_vm_secluded_count
+#else
     adrp x8, xnu_vm_secluded_count
     ldr w12, [x8, :lo12:xnu_vm_secluded_count]
+#endif
     add x10, x10, x11
     add x10, x10, x12
     subs x9, x9, x10
     b.lo vm_page_return_fail
+#ifdef SHENNONG_VM_FAULT_INIT
+    ldr w10, xnu_vm_page_wire_count
+#else
     adrp x8, xnu_vm_page_wire_count
     ldr w10, [x8, :lo12:xnu_vm_page_wire_count]
+#endif
     cmp x9, x10
     b.ne vm_page_return_fail
+#ifdef SHENNONG_VM_FAULT_INIT
+    ldr w10, xnu_vm_initial_wire_count
+#else
     adrp x8, xnu_vm_initial_wire_count
     ldr w10, [x8, :lo12:xnu_vm_initial_wire_count]
+#endif
     cmp x9, x10
 #ifdef SHENNONG_ZONE_BOOTSTRAP
     b.ne vm_page_return_fail
@@ -2595,7 +2635,22 @@ kmem_startup_return_witness:
     adrp x8, xnu_kmem_startup_phase
     ldr w8, [x8, :lo12:xnu_kmem_startup_phase]
     cmp w8, #6
+#ifdef SHENNONG_VM_FAULT_INIT
+    b.ne vm_page_return_fail
+    adrp x0, xnu_zone_startup_message
+    b xnu_kmem_startup_return_resume
+
+vm_fault_return_witness:
+    // The pinned implementation publishes a positive fraction of sane_size.
+    // Read the native threshold before STARTUP_SUB_ZALLOC.
+    ldr x8, xnu_vm_fault_threshold
+    cbz x8, vm_page_return_fail
+    ldr x9, xnu_vm_fault_sane_size
+    cmp x8, x9
+    cset x15, lo
+#else
     cset x15, eq
+#endif
     b vm_page_return_finish
 #endif
 #endif
@@ -3532,7 +3587,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_KMEM_STARTUP)
+#if defined(SHENNONG_VM_FAULT_INIT)
+    // Bright yellow confirms native vm_fault_init published a bounded threshold.
+    mov w15, #0xee68
+    movk w15, #0xffff, lsl #16
+#elif defined(SHENNONG_KMEM_STARTUP)
     // Pale violet confirms the completed native KMEM callback dispatch.
     mov w15, #0xa9ff
     movk w15, #0xfff0, lsl #16
@@ -3940,10 +3999,14 @@ if vm_mappings is not None:
                                                         cc.append('-DSHENNONG_KMEM_INIT')
                                                         linked_symbols.append(
                                                             f'--defsym=xnu_vm_map_return_resume={vm_map_return_call + 4:#x}')
-                                                        if args.kmem_startup is not None:
+                                                        if kmem_startup_fdt is not None:
                                                             cc.append('-DSHENNONG_KMEM_STARTUP')
                                                             linked_symbols.append(
                                                                 f'--defsym=xnu_kmem_return_resume={kmem_return_call + 4:#x}')
+                                                            if args.vm_fault_init is not None:
+                                                                cc.append('-DSHENNONG_VM_FAULT_INIT')
+                                                                linked_symbols.append(
+                                                                    f'--defsym=xnu_kmem_startup_return_resume={kmem_startup_return_call + 4:#x}')
                     if vm_bucket_init_fdt is not None:
                         linked_symbols.append(f'--defsym=xnu_vm_bucket_resume={vm_page_alloc_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -4175,8 +4238,10 @@ if vm_page_alloc_fdt is not None:
                                     hooks.append((vm_map_return_call, "vm_map_return_witness", False))
                                     if kmem_init_fdt is not None:
                                         hooks.append((kmem_return_call, "kmem_return_witness", False))
-                                        if args.kmem_startup is not None:
+                                        if kmem_startup_fdt is not None:
                                             hooks.append((kmem_startup_return_call, "kmem_startup_return_witness", False))
+                                            if args.vm_fault_init is not None:
+                                                hooks.append((vm_fault_return_call, "vm_fault_return_witness", False))
         for at, name, link in hooks:
             target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                           if line.endswith(f' t {name}'))
@@ -4242,13 +4307,17 @@ if check_mmu:
                                 summary["vm_map_return_witness"] = hex(vm_map_return_call)
                                 if kmem_init_fdt is not None:
                                     summary["kmem_return_witness"] = hex(kmem_return_call)
-                                    if args.kmem_startup is not None:
+                                    if kmem_startup_fdt is not None:
                                         summary["kmem_startup_return_witness"] = hex(kmem_startup_return_call)
+                                        if args.vm_fault_init is not None:
+                                            summary["vm_fault_return_witness"] = hex(vm_fault_return_call)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native vm_fault_init returns, before STARTUP_SUB_ZALLOC'
+                         if args.vm_fault_init is not None else
                          'after native STARTUP_SUB_KMEM finishes, before vm_fault_init'
-                         if args.kmem_startup is not None else
+                         if kmem_startup_fdt is not None else
                          'after native kmem_init returns, before STARTUP_SUB_KMEM'
                          if kmem_init_fdt is not None else
                          'after native vm_map_init returns, before kmem_init'
@@ -4365,8 +4434,10 @@ if check_arm_init:
                             stop = vm_map_return_call
                         if kmem_init_fdt is not None:
                             stop = kmem_return_call
-                        if args.kmem_startup is not None:
+                        if kmem_startup_fdt is not None:
                             stop = kmem_startup_return_call
+                        if args.vm_fault_init is not None:
+                            stop = vm_fault_return_call
                         ranges.append((vm_page_return_call - 4, stop + 4))
             ranges.append((0xfffffff0073ae62c, end + 4))
         for start, end in ranges:
