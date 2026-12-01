@@ -4,7 +4,7 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. SEC, DXE, GOP and board BDS ran on hardware. A diagnostic FV booted source-built ARM64 XNU through DarwinBoot and passed original VBAR setup, boot_args checks, both stack-pointer readbacks, initial table descriptor readbacks, original MMU enable, high virtual address execution, the native _arm_init prologue, early Platform Expert with a bounded diagnostic ADT, bounded native WFE timer setup, native boot-core topology parsing, native boot CPU data and current-thread setup, native early rtclock conversion, native startup locks and the long-term timer queue, native boot CPU and processor-set initialization, and native VM limits, initial L1 table expansion and four native Mach-O segment readbacks. On the replacement page tables, native framebuffer console initialization returned and the first writable framebuffer translation and console writer pointer passed. Hardware showed the full XNU CONSOLE OK text and passed the boot-core timer control readbacks while interrupts stayed masked. Native VM bucket, spinlock and tag bitmap initialization passed readback on hardware. On Android 17 slot A, native pmap_startup published its resident page array and passed array bounds and writable translation checks. Native pmap_next_page and Low Globals publication passed device readback, followed by native initialization of the first descriptor and its startup free-queue insertion. The native loop verified 256 contiguous descriptors, allocation progress, counts and packed queue links on hardware. The next hardware run confirmed native pmap_startup returned and the bounded aperture counts and virtual range passed readback. Board BDS reported 15 nonempty banks from the live ABL FDT. Whole-board memory ownership and interrupt delivery remain pending. The UniXNU Boot Manager displayed the single diagnostic action from a read-only RAM FAT on hardware. Menu input, normal Payload, full kernel initialization, storage and native iPhone iOS 27 userland remain pending."
+summary = "Xiaomi 14 Pro 23116PN5BC. SEC, DXE, GOP and board BDS ran on hardware. A diagnostic FV booted source-built ARM64 XNU through DarwinBoot and passed original VBAR setup, boot_args checks, both stack-pointer readbacks, initial table descriptor readbacks, original MMU enable, high virtual address execution, the native _arm_init prologue, early Platform Expert with a bounded diagnostic ADT, bounded native WFE timer setup, native boot-core topology parsing, native boot CPU data and current-thread setup, native early rtclock conversion, native startup locks and the long-term timer queue, native boot CPU and processor-set initialization, and native VM limits, initial L1 table expansion and four native Mach-O segment readbacks. On the replacement page tables, native framebuffer console initialization returned and the first writable framebuffer translation and console writer pointer passed. Hardware showed the full XNU CONSOLE OK text and passed the boot-core timer control readbacks while interrupts stayed masked. Native VM bucket, spinlock and tag bitmap initialization passed readback on hardware. On Android 17 slot A, native pmap_startup published its resident page array and passed array bounds and writable translation checks. Native pmap_next_page and Low Globals publication passed device readback, followed by native initialization of the first descriptor and its startup free-queue insertion. The native loop verified 256 contiguous descriptors, allocation progress, counts and packed queue links on hardware. The next hardware run confirmed native pmap_startup returned and the bounded aperture counts and virtual range passed readback. Native vm_page_bootstrap then returned and published its aligned range and initial wired-page count on hardware. Board BDS reported 15 nonempty banks from the live ABL FDT. Whole-board memory ownership and interrupt delivery remain pending. The UniXNU Boot Manager displayed the single diagnostic action from a read-only RAM FAT on hardware. Menu input, normal Payload, full kernel initialization, storage and native iPhone iOS 27 userland remain pending."
 
 [[area]]
 id = "configuration"
@@ -127,7 +127,21 @@ procedure = ["Build and inspect PE; exercise DarwinBoot host tests separately wi
 findings = ["On Android 17 slot A, native pmap_startup enumerated its first physical page and completed the Low Globals writer before the first descriptor initialization.", "On Android 17 slot A the firmware handed off to source-built XNU and executed pmap_startup through the array publication checkpoint.", "After the Android 17 update, a minimal SEC image ran on slot A at EL1 and displayed its handoff addresses on hardware.", "Android 17 OS4.0.2.0.XNBCNXM on slot A reports an unlocked Bootloader through Fastboot. The matched OTA LinuxLoader executable section differs from the pre-update build.", "Native bucket, spinlock and tag bitmap initialization passed on shennong. The witness halts at the pmap_startup call.", "On shennong, native vm_page_bootstrap passed PMAP_STEAL and both calls returned. The checkpoint stops before the bucket and lock initialization loops.", "On shennong, native kernel_bootstrap reached vm_page_bootstrap and passed the static allocation-tag readback before PMAP_STEAL.", "Native machine_conf returned through machine_startup on shennong. The marker checks machine_info before kernel_bootstrap.", "Board BDS displayed the live ABL FDT memory report on hardware and stopped before any DarwinBoot handoff.", "On shennong, native PE_putc displayed the full XNU CONSOLE OK line. The diagnostic read back the first glyph and cursor, then halted.", "The native video initialization tail and PE_init_printf(FALSE) returned on shennong before CPU idle setup. The RAM diagnostic bypasses the inherited BCM2837 panic-log path.", "The first native kprintf call returned on shennong, with zero serial mode and PE_kputc selecting console_write_unbuffered.", "Native arm_init continued on the replacement tables and returned from STARTUP_SUB_KPRINTF on shennong. The diagnostic ADT selected the zero-device serial path.", "The mapped-vm-return image retains the hardware-tested BootShim, DarwinBoot and other firmware modules. The authorized temporary boot displayed the native VM return marker.", "PE is an AArch64 EFI application; the isolated DarwinBoot host variant fixes void-pointer test shims without editing loader code", "On shennong the authorized temporary Android v0 boot executed the in-place ARM64 SEC image and displayed the predicted framebuffer bands.", "First board DXE marker inherited an unsatisfied PCD protocol dependency. A checkpoint-local BasePcdLibNull binding changes the emitted dependency to TRUE, END.", "On hardware the fourth H2 candidate displayed yellow after cache maintenance and before the SCTLR_EL1 write.", "The fifth H2 run still showed yellow within green. No post-SCTLR marker was observed."]
 completion = ["Verify diagnostic SEC, DXE, GOP, board BDS and DarwinBoot-to-XNU on the target. Separately verify the normal UniXNU menu, expected boot entries, visible volumes and full Payload handoff."]
 limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup, single-core CPU topology parsing, boot CPU data publication, current-thread setup and early rtclock conversion passed on the boot core. The native startup table reached STARTUP_SUB_LOCKS and the long-term timer queue readbacks passed. The boot CPU running flag, local timer deadline, processor publication and processor-set linkage passed. Native arm_vm_init allocated and zeroed its first two tables within Image-backed RAM on hardware. The native VM mapping candidate caps the kernel boot argument copy to the loader-owned head. On hardware it verified both physical limits and the initial L1/L2 expansion. Timer IRQ delivery, SMP and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
-next_action = ["Verify the native vm_page_bootstrap caller publishes aligned bounds and its initial wired-page count.", "Extend the separately verified menu to input and normal entries."]
+next_action = ["Verify native zone_bootstrap per-CPU initialization and its two thread-call records.", "Extend the separately verified menu to input and normal entries."]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "670ad08b032824e24f4c75a18306d2dc0f957369"
+command = "Build mapped-vm-page-return and verify the original VM page-bootstrap return, Android v0 image and both firmware volumes."
+result = "2026-12-02 Beijing time, L3/L4. SHA-256 428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab. Native range publication and initial wired-count stores are retained. The candidate reads both values in the caller and halts before zone_bootstrap."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "670ad08b032824e24f4c75a18306d2dc0f957369"
+command = "Authorized adb reboot bootloader and fastboot boot mapped-vm-page-return, operator screen observation, then read-only ADB recovery check."
+result = "2026-12-02 00:17 Beijing time, H3/L7 checkpoint. SHA-256 428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab. Fastboot exit 0. Coral below blue confirmed the native vm_page_bootstrap return, the caller's aligned range, and both initial wired-page counts. Stock Android recovered at 00:20."
 
 [[area.evidence]]
 kind = "host"
@@ -837,7 +851,21 @@ procedure = ["Verify refusal for real input without DRAM; then verify refusal wi
 findings = ["First-page device readback verified the physical page number, advanced allocation cursor, remaining-page count and published Low Globals before vm_page_init.", "Native pmap_startup published the resident page array on hardware. The checkpoint passed array bounds, cursor and per-page writable EL1 translation readback.", "The matched Android 17 OTA reference has 38 explicit reservations and 17 unresolved entries. The prior Image projection intersects none of the explicit ranges. On the minimal SEC image, the observed FDT starts at 0xb7dfe000 and ends at 0xb7f2d642. Runtime placement for the full candidate remains pending.", "The hardware checkpoint checked every bucket and spinlock page translation in the loader-owned aperture before the native initialization loops.", "The device verified both early VM allocations within the bounded loader aperture and writable EL1 translation at the allocation ends.", "The native VM page setup on shennong populated the static VM_KERN_MEMORY_ANY slot. Physical page allocation and board-wide DRAM ownership are unverified.", "machine_conf reported mem_size within the verified diagnostic aperture. The pinned XNU whole-DRAM predicate accepts one interval, while ownership of the live ABL banks and holes remains pending.", "The live ABL FDT supplies 15 nonempty memory banks. The static reference contains only a zero-length bank. Recovery System RAM independently corroborates the first four photographed bases after page alignment.", "The boot CPU and timer candidate preserves the verified loader-owned Image range. Native idle and timer readback used the replacement tables and did not establish the board DRAM map.", "The text diagnostic verifies the writable translations at both ends of each of 16 scan lines before touching 15 glyph and cursor cells.", "The authorized video run passed EL1 write translation for the first page of the inherited framebuffer on the replacement TTBR pair.", "The first native kprintf and early console fallback ran with the replacement TTBR pair and the existing loader-owned RAM limits. The inherited BCM2837 panic-log mapping was outside this checkpoint.", "The arm_init continuation retained the replacement tables through STARTUP_SUB_KPRINTF on hardware, then restored bootstrap translations for the result stripe. The VM-return control produces the same Mach-O as the device-verified build.", "The host-built active-aperture candidate guards both global pages before replacing TTBRs and checks the resulting physmap aliases.", "The pinned ADT path refuses production DTS without RAM and refuses synthetic RAM without timebase-frequency", "The first in-place board firmware reached the SEC volume-decompression checkpoint using guarded Image-backed memory.", "The native VM candidate enforces the bounds of the first two 4 KiB writes and includes a fresh diagnostic seed. The host rejected zero seeds and changes outside the seed field."]
 completion = ["Validate reserved regions and DMA ownership alongside the handoff memory map"]
 limits = ["Device evidence covers the initial tables and L1/L2 expansion in the bounded loader head. The four first-page descriptors and replacement TTBRs passed on hardware. The two active physical-aperture pointers passed translation readback. Native arm_vm_init returned on hardware with matching early allocation state in loader-owned RAM. Full board memory ownership and DMA remain unverified."]
-next_action = ["Verify the native vm_page_bootstrap caller publishes aligned bounds and its initial wired-page count. Qualify full live bank and reservation ownership before enabling board-wide memory."]
+next_action = ["Verify native zone_bootstrap per-CPU initialization and its two thread-call records. Qualify full live bank and reservation ownership before enabling board-wide memory."]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "670ad08b032824e24f4c75a18306d2dc0f957369"
+command = "Build mapped-vm-page-return and verify the original VM page-bootstrap return, Android v0 image and both firmware volumes."
+result = "2026-12-02 Beijing time, L3/L4. SHA-256 428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab. Native range publication and initial wired-count stores are retained. The candidate reads both values in the caller and halts before zone_bootstrap."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "670ad08b032824e24f4c75a18306d2dc0f957369"
+command = "Authorized adb reboot bootloader and fastboot boot mapped-vm-page-return, operator screen observation, then read-only ADB recovery check."
+result = "2026-12-02 00:17 Beijing time, H3/L7 checkpoint. SHA-256 428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab. Fastboot exit 0. Coral below blue confirmed the native vm_page_bootstrap return, the caller's aligned range, and both initial wired-page counts. Stock Android recovered at 00:20."
 
 [[area.evidence]]
 kind = "host"
@@ -1306,6 +1334,20 @@ next_action = ["Qualify board release inputs in an operator-controlled checkout 
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "670ad08b032824e24f4c75a18306d2dc0f957369"
+command = "Build mapped-vm-page-return and verify the original VM page-bootstrap return, Android v0 image and both firmware volumes."
+result = "2026-12-02 Beijing time, L3/L4. SHA-256 428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab. Native range publication and initial wired-count stores are retained. The candidate reads both values in the caller and halts before zone_bootstrap."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "670ad08b032824e24f4c75a18306d2dc0f957369"
+command = "Authorized adb reboot bootloader and fastboot boot mapped-vm-page-return, operator screen observation, then read-only ADB recovery check."
+result = "2026-12-02 00:17 Beijing time, H3/L7 checkpoint. SHA-256 428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab. Fastboot exit 0. Coral below blue confirmed the native vm_page_bootstrap return, the caller's aligned range, and both initial wired-page counts. Stock Android recovered at 00:20."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "da374fd680985a708d453bfe1b652b858b5cd81a"
 command = "Build mapped-pmap-return and read back the Android v0 image, the pinned Mach-O control flow and both firmware volumes."
 result = "2026-12-02 Beijing time, L3/L4 on this base plus candidate source. SHA-256 6562e37ca6df4b9a1ef4f0e84f5c9f9ff773d0d03b2012c95de33cf6e72b0c8e. The original loop, resident pointer checks, memory status call and return are retained. Runtime guards constrain enumeration to the loader-owned RAM and descriptor capacity."
@@ -1560,6 +1602,20 @@ findings = ["The operator observed peach below blue, confirming the first physic
 completion = ["Read-only baseline plus controlled collection of first board UEFI logs"]
 limits = ["On-device screen diagnostics cover SEC and DXE dispatch. Full DXE logs, serial and PAC remain unverified."]
 next_action = ["Capture native pmap_startup return and free-page counters."]
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "670ad08b032824e24f4c75a18306d2dc0f957369"
+command = "Build mapped-vm-page-return and verify the original VM page-bootstrap return, Android v0 image and both firmware volumes."
+result = "2026-12-02 Beijing time, L3/L4. SHA-256 428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab. Native range publication and initial wired-count stores are retained. The candidate reads both values in the caller and halts before zone_bootstrap."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "670ad08b032824e24f4c75a18306d2dc0f957369"
+command = "Authorized adb reboot bootloader and fastboot boot mapped-vm-page-return, operator screen observation, then read-only ADB recovery check."
+result = "2026-12-02 00:17 Beijing time, H3/L7 checkpoint. SHA-256 428a526f7644ea6a500112e10053577253ec42443dbf4bee0e24d742c242e1ab. Fastboot exit 0. Coral below blue confirmed the native vm_page_bootstrap return, the caller's aligned range, and both initial wired-page counts. Stock Android recovered at 00:20."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
