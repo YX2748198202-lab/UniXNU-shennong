@@ -81,10 +81,13 @@ modes.add_argument("--pmap-return", type=Path, metavar="STOCK_FDT",
                    help="verify native pmap_startup returns with loader-owned RAM")
 modes.add_argument("--vm-page-return", type=Path, metavar="STOCK_FDT",
                    help="verify native vm_page_bootstrap return and the initial wired-page count")
+modes.add_argument("--zone-bootstrap", type=Path, metavar="STOCK_FDT",
+                   help="verify native zone_bootstrap and the expand/trim thread-call records")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-pmap_return_fdt = args.pmap_return or args.vm_page_return
+vm_page_return_fdt = args.vm_page_return or args.zone_bootstrap
+pmap_return_fdt = args.pmap_return or vm_page_return_fdt
 pmap_first_free_fdt = args.pmap_first_free or args.pmap_batch or pmap_return_fdt
 pmap_first_page_fdt = args.pmap_first_page or pmap_first_free_fdt
 pmap_array_fdt = args.pmap_page_array or pmap_first_page_fdt
@@ -719,7 +722,7 @@ if arm_init_console is not None:
                                     "vm_pressure_limit": (0xfffffff007aa9d74, "S _memorystatus_available_pages_pressure"),
                                     "vm_memorystatus_available": (0xfffffff007a11b4c, "D _memorystatus_available_pages"),
                                 })
-                                if args.vm_page_return is not None:
+                                if vm_page_return_fdt is not None:
                                     vm_page_return_call = 0xfffffff0079dccf8
                                     assert struct.unpack_from("<4I", binary, mapped(vm_page_return_call - 12)) == (
                                         0x910023e0, 0x910003e1, 0x940008f3, 0xf0ffb440)
@@ -732,6 +735,22 @@ if arm_init_console is not None:
                                         "vm_lopage_free_count": (0xfffffff007a84b0c, "S _vm_lopage_free_count"),
                                         "vm_secluded_count": (0xfffffff007a8a6fc, "S _vm_page_secluded_count"),
                                     })
+                                    if args.zone_bootstrap is not None:
+                                        zone_return_call = 0xfffffff0079dcd08
+                                        assert struct.unpack_from("<5I", binary, mapped(vm_page_return_call)) == (
+                                            0xf0ffb440, 0x91165000, 0x97f438fd, 0x97fff701, 0xf0ffb440)
+                                        assert struct.unpack_from("<2I", binary, mapped(0xfffffff0072e334c)) == (
+                                            0xa9058801, 0xa9077c1f)  # tc_func/param0 and submit/finish.
+                                        assert struct.unpack_from("<4I", binary, mapped(0xfffffff0072e3374)) == (
+                                            0x52804608, 0x52804409, 0x1a880128, 0x79008408)
+                                        video_symbols.update({
+                                            "zone_max_cpu_number": (0xfffffff00741b738, "s _ml_early_cpu_max_number"),
+                                            "zone_early_cpus": (0xfffffff00716bb08, "s _zpercpu_early_count"),
+                                            "zone_expand_callout": (0xfffffff007af35b8, "b _zone_expand_callout"),
+                                            "zone_trim_callout": (0xfffffff007af3410, "b _zone_trim_callout"),
+                                            "zone_expand_async": (0xfffffff0073030ac, "s _zone_expand_async"),
+                                            "zone_trim_async": (0xfffffff007303154, "s _zone_trim_async"),
+                                        })
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -2298,8 +2317,55 @@ vm_page_return_witness:
     adrp x8, xnu_vm_initial_wire_count
     ldr w10, [x8, :lo12:xnu_vm_initial_wire_count]
     cmp x9, x10
+#ifdef SHENNONG_ZONE_BOOTSTRAP
+    b.ne vm_page_return_fail
+    // Permit the next native step only for this one-core diagnostic ADT.
+    // The original code computes the same count in zone_bootstrap.
+    bl xnu_zone_max_cpu_number
+    cbnz w0, vm_page_return_fail
+    adrp x0, xnu_zone_startup_message
+    b xnu_vm_page_return_resume
+
+vm_zone_return_witness:
+    adrp x8, xnu_zone_early_cpus
+    ldr w8, [x8, :lo12:xnu_zone_early_cpus]
+    cmp w8, #1
+    b.ne vm_page_return_fail
+
+    adrp x9, xnu_zone_expand_callout
+    add x9, x9, :lo12:xnu_zone_expand_callout
+    adrp x10, xnu_zone_expand_async
+    add x10, x10, :lo12:xnu_zone_expand_async
+    mov w12, #0x0001
+    movk w12, #0x0220, lsl #16
+    bl vm_zone_check_callout
+
+    adrp x9, xnu_zone_trim_callout
+    add x9, x9, :lo12:xnu_zone_trim_callout
+    adrp x10, xnu_zone_trim_async
+    add x10, x10, :lo12:xnu_zone_trim_async
+    mov w12, #0x0003
+    movk w12, #0x0220, lsl #16
+    bl vm_zone_check_callout
+    mov x15, #1
+    b vm_page_return_finish
+
+vm_zone_check_callout:
+    ldp x13, x14, [x9, #0x58]
+    cmp x13, x10
+    b.ne vm_page_return_fail
+    cbnz x14, vm_page_return_fail
+    ldr w8, [x9, #0x40]
+    cmp w8, w12
+    b.ne vm_page_return_fail
+    ldp x13, x14, [x9, #0x70]
+    orr x13, x13, x14
+    cbnz x13, vm_page_return_fail
+    ret
+#else
     cset x15, eq
     b vm_page_return_finish
+#endif
 vm_page_return_fail:
     mov x15, #0
 vm_page_return_finish:
@@ -3215,7 +3281,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_PAGE_RETURN)
+#if defined(SHENNONG_ZONE_BOOTSTRAP)
+    // Pale yellow marks a completed zone bootstrap and both idle callouts.
+    mov w15, #0xe6a3
+    movk w15, #0xffff, lsl #16
+#elif defined(SHENNONG_VM_PAGE_RETURN)
     // Coral confirms the native VM page-bootstrap return and accounting.
     mov w15, #0x7f50
     movk w15, #0xffff, lsl #16
@@ -3577,9 +3647,15 @@ if vm_mappings is not None:
                                         f'--defsym=xnu_pmap_first_free_resume={pmap_first_free_halt + 4:#x}',
                                         f'--defsym=xnu_pmap_return_tail_resume={pmap_return_tail + 4:#x}',
                                     ])
-                                    if args.vm_page_return is not None:
+                                    if vm_page_return_fdt is not None:
                                         cc.append('-DSHENNONG_VM_PAGE_RETURN')
                                         linked_symbols.append(f'--defsym=xnu_pmap_return_call_resume={pmap_return_call + 4:#x}')
+                                        if args.zone_bootstrap is not None:
+                                            cc.append('-DSHENNONG_ZONE_BOOTSTRAP')
+                                            linked_symbols.extend([
+                                                '--defsym=xnu_zone_startup_message=0xfffffff007067000',
+                                                f'--defsym=xnu_vm_page_return_resume={vm_page_return_call + 4:#x}',
+                                            ])
                     if vm_bucket_init_fdt is not None:
                         linked_symbols.append(f'--defsym=xnu_vm_bucket_resume={vm_page_alloc_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -3801,8 +3877,10 @@ if vm_page_alloc_fdt is not None:
                         (pmap_return_tail, "vm_pmap_return_tail", False),
                         (pmap_return_call, "vm_pmap_return_witness", False),
                     ])
-                    if args.vm_page_return is not None:
+                    if vm_page_return_fdt is not None:
                         hooks.append((vm_page_return_call, "vm_page_return_witness", False))
+                        if args.zone_bootstrap is not None:
+                            hooks.append((zone_return_call, "vm_zone_return_witness", False))
         for at, name, link in hooks:
             target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                           if line.endswith(f' t {name}'))
@@ -3858,13 +3936,17 @@ if check_mmu:
                 summary["pmap_batch_release_witness"] = hex(pmap_batch_release)
             if pmap_return_fdt is not None:
                 summary["pmap_return_witness"] = hex(pmap_return_call)
-                if args.vm_page_return is not None:
+                if vm_page_return_fdt is not None:
                     summary["vm_page_return_witness"] = hex(vm_page_return_call)
+                    if args.zone_bootstrap is not None:
+                        summary["zone_return_witness"] = hex(zone_return_call)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native zone_bootstrap returns, before vm_object_bootstrap'
+                         if args.zone_bootstrap is not None else
                          'after native vm_page_bootstrap returns, before zone_bootstrap'
-                         if args.vm_page_return is not None else
+                         if vm_page_return_fdt is not None else
                          'after native pmap_startup returns, before vm_page_bootstrap consumes its virtual range'
                          if pmap_return_fdt is not None else
                          'after 256 native startup releases and free-queue readbacks, before the 257th pmap_next_page'
@@ -3960,11 +4042,12 @@ if check_arm_init:
                 ranges.append((0xfffffff0073af298, 0xfffffff0073af61c))
                 if pmap_return_fdt is not None:
                     end = 0xfffffff0073aed60  # Native epilogue RET.
-                    if args.vm_page_return is None:
+                    if vm_page_return_fdt is None:
                         ranges.append((pmap_return_call, pmap_return_call + 4))
                     else:
                         ranges.append((pmap_return_call, 0xfffffff0079dfbe0))
-                        ranges.append((vm_page_return_call - 4, vm_page_return_call + 4))
+                        stop = zone_return_call if args.zone_bootstrap is not None else vm_page_return_call
+                        ranges.append((vm_page_return_call - 4, stop + 4))
             ranges.append((0xfffffff0073ae62c, end + 4))
         for start, end in ranges:
             subprocess.run(['llvm-objdump', '-d', f'--start-address={start:#x}',
