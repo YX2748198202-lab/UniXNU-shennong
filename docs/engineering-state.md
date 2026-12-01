@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **`zone_bootstrap` 返回已通过 H3/L7 实机检查。** 北京时间 00:28，操作者看到蓝带下方的淡黄色带。单启动核计数、扩展和修剪两条异步回调记录均通过读回。12-02 00:31 只读 ADB 确认原厂 Android 恢复。下一项验证 `vm_object_bootstrap` 的对象 zone 与静态 VM 对象初始化。[构建与验收条件](#h3-zone_bootstrap-返回候选2026-12-02)
+- `vm_page_bootstrap` 交付提交 `248ef097a60e3c337e9cc8b77cf1cba61c62570d` 已经 [PR #38](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/38) 合入。核验默认分支 `main` 为 `fa1636e1684a8e588efef818212effa7d7e9305c`，提交树与交付一致。
+
 - **`vm_page_bootstrap` 返回已通过 H3/L7 实机验收。** 蓝带下方珊瑚橙色带确认已发布对齐范围和初始 wired 页数。00:20 已核验原厂 Android 恢复。下一项原始 `zone_bootstrap`。[实机证据](#h3-vm_page_bootstrap-返回候选2026-12-02)
 - **`pmap_startup` 返回已同步。** [PR #37](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/37) 的交付提交为 `43f1ee029aa97dcefd03bb91379e8fbe757d007e`，已核验 GitHub 默认分支 `main` 为 `670ad08b032824e24f4c75a18306d2dc0f957369`，合并树与交付树一致。
 
@@ -635,3 +638,10 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **实机验收条件。** 只读预检通过。镜像在观察到蓝带下方的珊瑚橙色带（`0xffff7f50`）时确认检查点。仅临时启动，镜像在加载器 RAM 和诊断帧缓冲内执行。
 - **实机传输（2026-12-02 00:17:54，北京时间）。** 经授权，`adb reboot bootloader` 退出 0。Bootloader Fastboot 确认 shennong、已解锁、A 槽可启动并已标记成功。`fastboot boot` 下载用时 0.141 秒，启动用时 0.080 秒，总计 0.265 秒，退出 0。操作者确认蓝带下方珊瑚橙色带。00:20:14 通过只读 ADB 核验 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽及 `sys.boot_completed=1`。
 - **下一项。** 运行原始 `zone_bootstrap`，核验早期每核状态和两个初始化回调，在 `vm_object_bootstrap` 前检查结果。依据 `osfmk/kern/zalloc.c:9907–9984` 和 `osfmk/vm/vm_init.c:119–125`。
+- `vm_page_bootstrap` 交付提交 `248ef097a60e3c337e9cc8b77cf1cba61c62570d` 已经 [PR #38](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/38) 合入。核验默认分支 `main` 为 `fa1636e1684a8e588efef818212effa7d7e9305c`，提交树与交付一致。 Ubuntu 和 Porting Record 已通过，macOS 检查在合入时仍在排队。
+
+### H3 zone_bootstrap 返回候选（2026-12-02）
+
+- 基线 `fa1636e1684a8e588efef818212effa7d7e9305c`。依据固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/kern/zalloc.c:9907–9985`、`osfmk/kern/thread_call.c:553–598` 与 `osfmk/vm/vm_init.c:113–125`。沿已验证的 `vm_page_bootstrap` 路径，在单启动核约束下运行原始 `zone_bootstrap`。返回后核对早期 CPU 数以及扩展和修剪记录的函数、标志、参数和提交/完成计数。
+- 构建使用 `--zone-bootstrap OS4_MERGED_FDT` 与 `--h2-native-entry mapped-zone-bootstrap`。Android v0 为 5,632,000 字节，SHA-256 `73987b18952bcc97fc3e6b97511d489732758d4342bec78ac75f43065d5c4dd1`。镜像和两层固件卷回读通过，19/21 个内层条目及 BootShim 与上一版一致。装载区间与 38 个已解析 FDT 保留区无交叠，17 项仍未知。首次构建因符号作用域断言失败，按固定 Mach-O 的本地符号修正后通过，上一模式的 Mach-O 重建逐字节一致。
+- **实机验收条件。** 手机身份、A 槽和原厂 Android 启动状态已通过只读核对。预期在蓝带下方显示淡黄色（`0xffffe6a3`）。北京时间 2026-12-02 00:28:20 执行经授权的 `fastboot boot`，下载及 Booting 均为 OKAY，退出 0。操作者看到蓝带下方淡黄色带，确认原始函数返回、早期 CPU 数为 1，扩展和修剪两个空闲回调记录通过读回。2026-12-02 00:31:54 只读 ADB 确认原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽及 `sys.boot_completed=1`。候选在 `vm_object_bootstrap` 前停止。下一项依据固定 XNU `osfmk/vm/vm_object.c:535–577`，验证对象 zone 和四个静态对象。
