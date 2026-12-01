@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **`kmem_init` 返回已通过 H3/L7 实机检查。** 北京时间 01:01 看到蓝带下方出现琥珀金色带。`kernel_map` 指针落在预期的早期 VM map 分配区。12-02 01:03 只读 ADB 确认原厂 Android 恢复。下一项验证 `STARTUP_SUB_KMEM`。 [构建与验收条件](#h3-kmem_init-返回候选2026-12-02)
+- `vm_map_init` 交付提交 `bbb8e856c3401f6b319b26a0508ac22e56605824` 已经 [PR #41](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/41) 合入。核验默认分支 `main` 为 `464c5737bc6c8a11c009a8445446ab5a410bac50`。交付提交是其祖先且树一致。Porting Record 与 Ubuntu CI 已通过。
+
 - **`vm_map_init` 返回已通过 H3/L7 实机检查。** 北京时间 00:51 看到蓝带下方出现绿松石色带。三个早期 zone 的自指针和非零可用元素计数均读回通过。12-02 00:53 只读 ADB 确认原厂 Android 恢复。下一项验证 `kmem_init`。 [构建与验收条件](#h3-vm_map_init-返回候选2026-12-02)
 - `vm_object_bootstrap` 交付提交 `a205eb114f8fa1a091b045e7fd99787f2b3d621e` 已经 [PR #40](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/40) 合入。核验默认分支 `main` 为 `0cd29e0f3121c5e263fe3377e37a9a1c4207f9d3`。交付提交是其祖先且树一致。Porting Record、Ubuntu 和 macOS 各有成功检查。
 
@@ -667,3 +670,10 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - 设备基线 `0cd29e0f3121c5e263fe3377e37a9a1c4207f9d3`，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。按 `osfmk/vm/vm_init.c:122–131`、`osfmk/vm/vm_map.c:1163–1210,1274–1320`、`osfmk/kern/zalloc.c:4076–4095,10508–10544` 和固定 Mach-O 检查。原始对象初始化通过后，检查 PMAP_STEAL 划出的 map、entry、holes 三段均非空且 4 KiB 对齐，连续落在固定内核启动缓冲区。随后执行仅含 RET 的 `vm_retire_boot_pages` 和原始 `vm_map_init`。返回后核对三个 zone 的自指针及可用元素计数，在 `kmem_init` 前停止。
 - 构建选项为 `--vm-map-init OS4_MERGED_FDT` 和 `--h2-native-entry mapped-vm-map-init`。Android v0 为 5,636,096 字节，SHA-256 `29c866da1e4f0c0e491057892206714e38aafef3802732bce68ec15e09a6daad`。主机回读确认 ARM64 Image 装载范围、BootShim 和 19/21 内层文件与已实测版本一致，变化限于诊断 Mach-O 与 ADT。固定缓冲区完整位于 Mach-O 可写段。与已解析的 38 个 FDT 保留区无交叠，17 项未解析。上一模式重建的 Mach-O 逐字节一致。27 项主机测试和 14 个 Porting Record 领域通过。
 - 实机验收以蓝带下方的绿松石色带 `0xff38dcae` 为准。通过核验的设备执行经授权的 `adb reboot bootloader` 和 `fastboot boot`，北京时间 2026-12-02 00:51:00 下载及 Booting 均为 OKAY，退出 0。操作者看到蓝带下方绿松石色带，确认原始函数返回、三个 zone 的自指针和非零可用元素计数。2026-12-02 00:53:00 只读 ADB 确认原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽及 `sys.boot_completed=1`。
+
+
+### H3 kmem_init 返回候选（2026-12-02）
+
+- 设备基线 `464c5737bc6c8a11c009a8445446ab5a410bac50`，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。按 `osfmk/vm/vm_init.c:125–135`、`osfmk/vm/vm_kern.c:3900–3983`、`osfmk/vm/vm_map.c:1504–1542` 和固定 Mach-O 检查。原始 `kmem_init` 消费在调用者栈中传入的范围，创建并发布 `kernel_map`，遍历原始 pmap 虚址保留，并计算用户 wired 限制。返回后读回 `kernel_map` 指针，检查它位于已读取的首段 VM map 分配区，随后在 `STARTUP_SUB_KMEM` 前停止。
+- 构建选项为 `--kmem-init OS4_MERGED_FDT` 和 `--h2-native-entry mapped-kmem-init`。Android v0 为 5,627,904 字节，SHA-256 `b8630aef641b67592c268f8b389a10bb73689bb51b7fc74e424eeefa0a2e0ca7`。BootShim、ARM64 Image 装载范围及 19/21 内层文件保持一致，变化限于诊断 Mach-O 与 ADT。与已解析的 38 个 FDT 保留区无交叠，17 项未解析。上一模式重建的 Mach-O 逐字节一致。27 项主机测试和 14 个 Porting Record 领域通过。
+- 实机验收以蓝带下方的琥珀金色带 `0xffe6ad3f` 为准。北京时间 2026-12-02 01:01:34 经授权执行 `adb reboot bootloader` 和 `fastboot boot`，下载及 Booting 均为 OKAY，退出 0。操作者看到蓝带下方琥珀金色带，确认原始函数返回和指针读回通过。2026-12-02 01:03:52 只读 ADB 确认原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽及 `sys.boot_completed=1`。接下来的 `STARTUP_SUB_KMEM` 会访问 zone 尺寸、压缩器尺寸、内核地址范围以及 I/O 虚址子映射。函数顺序以固定 Mach-O 和启动表为准。
