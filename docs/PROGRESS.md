@@ -2,6 +2,9 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 页桶、锁和标签位图真机通过（2026-12-01 10:49，北京时间）。** 操作者确认蓝带下方出现黄绿色带。原始初始化与三组读回通过，停点在 `pmap_startup` 前。10:52 只读 ADB 确认恢复原厂 Android、槽 B、启动完成。下一项是验证受限 RAM 内的原始 VM 页描述符数组分配。[镜像、验收与后续边界](engineering-state.md#h3-vm-页桶与标签位图候选2026-12-01)
+- **首批 VM 页映射已同步。** 真机交付提交 `d7cdc6fa0f5e71f10bc17b29b27d91fbd055be0a` 经 [PR #29](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/29) 合入。GitHub `main` 核验为 `848b9ffb3b2a6cafba140ac7ac282a923c01f6e0`，树与交付一致。Porting Record、Ubuntu 和 macOS 检查均有成功结果。
+
 - **H3/L7 首批 VM 页映射真机通过（2026-12-01 01:42，北京时间）。** 小米 14 Pro 上，蓝带下方金色带确认原始 `PMAP_STEAL` 后页桶和锁的两次分配返回，首尾 EL1 可写物理翻译通过读回。停点位于初始化循环前。01:43 只读 ADB 核验已恢复原厂 Android、槽 B，启动完成。下一项是在同一 RAM 范围内运行原始页桶、锁及标签位图初始化并核对结果。[构建与实机证据](engineering-state.md#h3-首次-vm-物理页映射候选2026-12-01)
 - **VM 页标签节点已同步。** 交付提交 `0bd3070deddb6121e5c47ac7909c2cebfcac17a5` 经 [PR #28](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/28) 合入，`git ls-remote` 核验 GitHub `main` 为 `12edc5767e47b8f7807326d19e6a804aad8038fc`。
 
