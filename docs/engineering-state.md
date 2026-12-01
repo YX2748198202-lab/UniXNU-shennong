@@ -588,3 +588,14 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **实机传输（2026-12-01 22:49:48，北京时间）。** 经授权执行 `adb reboot bootloader`，退出 0。Bootloader Fastboot 核对设备、已解锁及 A 槽可启动、已标记成功、重试计数 6。`fastboot boot` 下载 0.143 秒、启动 0.080 秒均返回 OKAY，总耗时 0.268 秒，退出 0。
 - **屏幕与恢复。** 操作者确认蓝带下方出现桃色（`0xffffb080`），对应原始 `pmap_next_page` 页号、物理游标、剩余页数与 Low Globals 的数组边界、首个页号和页大小字段读回通过。停点位于首个 `vm_page_init` 之前。22:59:23 只读 ADB 核验 `shennong / 23116PN5BC`、原厂 `OS4.0.2.0.XNBCNXM`、A 槽和 `sys.boot_completed=1`。
 - **首个空闲页入队接力点（源码与 Mach-O 检查）。** 固定 XNU 的 `osfmk/vm/vm_resident.c:1584–1600,3038,3890–3925` 说明 `vm_himemory_mode` 为真时在循环内释放，反向释放路径则在循环后执行。反汇编确认此候选把 `vm_page_init` 内联，在 `_pmap_startup` 中读取原始 `vm_himemory_mode` 后调用 `_vm_page_release_startup`。在该调用前确认高内存模式及队列初始状态，在原始调用返回且第二次 `pmap_next_page` 前读回首个描述符、计数增量和队列双向链接。
+
+- **GitHub 交付。** `91fb4f9090bdef1e15ddebc19f85028857ebcf27` 经 [PR #34](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/34) 合入。核验 GitHub `main` 为 `509c15fae1028c5772ceb12429e9f04ebaa4fac1`，提交已纳入且树一致。Porting Record 与 Ubuntu/macOS 检查均有成功结果。
+
+### H3 首个空闲页入队实机验收（2026-12-01）
+
+- 以 `509c15fae1028c5772ceb12429e9f04ebaa4fac1` 为基线。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `osfmk/vm/vm_resident.c:1584–1600,2630–2641,3890–3925` 与固定 Mach-O 反汇编给出原始内联描述符初始化和入队调用。候选先检查高内存模式、禁用填页及低页和隔离队列目标，验证主空闲队列为空。随后执行原始初始化和一次 `vm_page_release_startup`，核对描述符状态、计数由 0 增至 1、队列头和描述符双向链接。
+- 用 `--pmap-first-free OS4_MERGED_FDT` 和 `--h2-native-entry mapped-pmap-first-free` 构建。首编失败原因是 AArch64 `cmp` 无法编码索引零的打包立即数，换成寄存器比较后通过，失败产物保留于仓库外。原首物理页模式重建的 Mach-O 与实测版本一致。
+- Android v0 为 5,619,712 字节，SHA-256 `a6df279273614429dde3490b785c52d8ae413df8c09bfb22b711b54170ca5552`。回读核对 gzip、FDT、双层固件卷和嵌入载荷。BootShim、解压区间 `[0xa8080000, 0xafed0000)` 和 19/21 个内层条目与刚通过的候选一致。新版 FDT 38 个已解析保留区间均不重叠，17 项仍未知。变更的诊断分支仅访问 XNU 内存，禁止填页并在第二次页枚举前停住。
+- **实机（2026-12-01 23:25:14，北京时间）。** 在原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽经授权执行 `adb reboot bootloader`，退出 0。Bootloader Fastboot 核验 shennong、已解锁、A 槽可启动且已标记成功、重试计数 6。`fastboot boot` 下载和启动均返回 OKAY，分别耗时 0.141 秒和 0.080 秒，总计 0.264 秒，退出 0。操作者看到蓝带下方亮紫红色（`0xfff13df5`），确认原始描述符、主空闲页计数和队列互链检查通过。停点在第二次 `pmap_next_page` 前。
+- **恢复核验。** 23:28:46 只读 ADB 核验 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽及 sys.boot_completed=1。
+- **下一项。** 有界执行原始连续页枚举，检查多个页入同一队列后的描述符状态、计数与双向链接。
