@@ -599,3 +599,13 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **实机（2026-12-01 23:25:14，北京时间）。** 在原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽经授权执行 `adb reboot bootloader`，退出 0。Bootloader Fastboot 核验 shennong、已解锁、A 槽可启动且已标记成功、重试计数 6。`fastboot boot` 下载和启动均返回 OKAY，分别耗时 0.141 秒和 0.080 秒，总计 0.264 秒，退出 0。操作者看到蓝带下方亮紫红色（`0xfff13df5`），确认原始描述符、主空闲页计数和队列互链检查通过。停点在第二次 `pmap_next_page` 前。
 - **恢复核验。** 23:28:46 只读 ADB 核验 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽及 sys.boot_completed=1。
 - **下一项。** 有界执行原始连续页枚举，检查多个页入同一队列后的描述符状态、计数与双向链接。
+- **GitHub 交付。** `8e4849b08a8c6fc206dcb7abac1f0d6f24150260` 经 [PR #35](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/35) 合入。远端 `main` 为 `46abdeb7f4db847f2188e648bf04bfb6f05730c2`，确认提交已纳入且树一致。Porting Record、Ubuntu 和 macOS 均有成功检查。
+
+### H3 256 页枚举与队列实机验收（2026-12-01）
+
+- 基线 `46abdeb7f4db847f2188e648bf04bfb6f05730c2`，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。依据 `osfmk/vm/vm_resident.c:1554–1600,3890–3925` 的原始枚举与释放、`osfmk/arm/pmap/pmap.c:2723–2739` 的游标递增、`osfmk/vm/vm_page.h:427–443,495–509,612–628` 的页号、颜色、指针打包和队尾插入规则。
+- 选择 256 页，使最多 128 个颜色队列各至少有两项，覆盖非空队列插入。候选复用首个空闲页检查，验证剩余预算，再运行原始循环。第 257 次枚举之前核对物理游标、两个页计数、256 个描述符及其双向链接。循环提前退出或越过上限时进入原错误显示路径。主机逻辑核对覆盖 1–128 个颜色队列的所有合法起始颜色。
+- `--pmap-batch OS4_MERGED_FDT` 与 `--h2-native-entry mapped-pmap-batch` 构建完成。首次链接失败是条件分支超过指令寻址范围。改用局部条件分支接普通跳转后通过。旧首个空闲页模式重建的 Mach-O 逐字节一致。
+- Android v0 5,619,712 字节，SHA-256 `66b7bb6dc831f94171dd5ce4b03f3e7b2a5682321fa3ed4137313f5a109c4380`。gzip、FDT 及两层固件卷回读通过。与刚通过真机的镜像相比，BootShim、装载区间 `[0xa8080000, 0xafed0000)` 和 19/21 个内层条目一致。38 个已解析 FDT 保留区间无交叠，17 项仍未知。受限路径只操作内存。
+- **实机（2026-12-01 23:50:49，北京时间）。** 在原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽经授权执行 `adb reboot bootloader`，退出 0。Bootloader Fastboot 核验 shennong、已解锁及 A 槽可启动且已标记成功。`fastboot boot` 下载和启动均返回 OKAY，耗时分别为 0.143 和 0.080 秒，总计 0.264 秒，退出 0。操作者看到蓝带下方亮青色（`0xff36dfff`），确认 256 个连续页的游标、两个计数、描述符和队列双向链接读回通过。停点在第 257 次枚举前。23:51:58 只读 ADB 确认 `shennong / 23116PN5BC`、原厂系统、A 槽及 `sys.boot_completed=1`。
+- **下一项。** 在加载器持有的 RAM 内运行完整原始 `pmap_startup`，检查其返回的地址范围、原始最后页指针校验和空闲页计数。

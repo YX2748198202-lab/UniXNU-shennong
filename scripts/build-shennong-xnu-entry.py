@@ -75,10 +75,13 @@ modes.add_argument("--pmap-first-page", type=Path, metavar="STOCK_FDT",
                    help="verify the first physical page and native Low Globals publication")
 modes.add_argument("--pmap-first-free", type=Path, metavar="STOCK_FDT",
                    help="verify the native initialization and startup enqueue of the first free page")
+modes.add_argument("--pmap-batch", type=Path, metavar="STOCK_FDT",
+                   help="verify a bounded 256-page native pmap_startup batch and free queues")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-pmap_first_page_fdt = args.pmap_first_page or args.pmap_first_free
+pmap_first_free_fdt = args.pmap_first_free or args.pmap_batch
+pmap_first_page_fdt = args.pmap_first_page or pmap_first_free_fdt
 pmap_array_fdt = args.pmap_page_array or pmap_first_page_fdt
 vm_bucket_init_fdt = args.vm_bucket_init or pmap_array_fdt
 vm_page_alloc_fdt = args.vm_page_alloc or vm_bucket_init_fdt
@@ -666,7 +669,7 @@ if arm_init_console is not None:
                             "vm_first_phys_ppnum": (0xfffffff007a8a718, "S _vm_first_phys_ppnum"),
                             "avail_page_count": (0xfffffff007af562c, "b _avail_page_count"),
                         })
-                        if args.pmap_first_free is not None:
+                        if pmap_first_free_fdt is not None:
                             pmap_first_free_halt = 0xfffffff0073ae99c
                             assert struct.unpack_from("<4I", binary, mapped(pmap_first_free_halt - 12)) == (
                                 0x34000068, 0xf9453300, 0x94000240, 0x52800037)
@@ -687,6 +690,15 @@ if arm_init_console is not None:
                                 "vm_colors": (0xfffffff007a8a868, "S _vm_colors"),
                                 "vm_page_queue_free": (0xfffffff007a84d00, "S _vm_page_queue_free"),
                             })
+                            if args.pmap_batch is not None:
+                                pmap_batch_next = 0xfffffff0073ae9c4
+                                pmap_batch_release = 0xfffffff0073aeab8
+                                pmap_batch_exit = 0xfffffff0073aeac4
+                                assert struct.unpack_from("<2I", binary, mapped(pmap_batch_next)) == (
+                                    0x910133e0, 0x94010f07)
+                                assert struct.unpack_from("<2I", binary, mapped(pmap_batch_release - 4)) == (
+                                    0x940001f9, 0x17ffffbf)
+                                assert le_u32(binary, mapped(pmap_batch_exit)) == 0xb94b2f28
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -1993,6 +2005,126 @@ vm_first_free_check_link:
     ldr w8, [x11, #0x2c]
     cmp w8, #1
     b.ne vm_page_array_fail
+#ifdef SHENNONG_PMAP_BATCH
+    // At the first release, the compiler holds the masked npages in x22.
+    cmp x22, #256
+    b.lo vm_page_array_fail
+    adrp x8, xnu_avail_page_count
+    ldr w8, [x8, :lo12:xnu_avail_page_count]
+    cmp w8, #255
+    b.lo vm_page_array_fail
+    mov w23, #1
+    b xnu_pmap_first_free_resume
+
+vm_pmap_batch_next:
+    // This replaces the native argument setup immediately before pmap_next_page.
+    cmp x19, #256
+    b.hs vm_page_array_fail
+    add x0, sp, #0x4c
+    b xnu_pmap_batch_next_resume
+
+vm_pmap_batch_release:
+    cmp x19, #255
+    b.hs vm_pmap_batch_last
+    b xnu_pmap_batch_loop
+vm_pmap_batch_last:
+    b.hi vm_page_array_fail
+
+    adrp x8, xnu_vm_pages_count
+    ldr w8, [x8, :lo12:xnu_vm_pages_count]
+    cmp w8, #256
+    b.ne vm_page_array_fail
+    adrp x8, xnu_vm_page_free_count
+    ldr w8, [x8, :lo12:xnu_vm_page_free_count]
+    cmp w8, #256
+    b.ne vm_page_array_fail
+    adrp x8, xnu_vm_first_phys_ppnum
+    ldr w4, [x8, :lo12:xnu_vm_first_phys_ppnum]
+    ldr w8, [sp, #0x4c]
+    sub w8, w8, w4
+    cmp w8, #255
+    b.ne vm_page_array_fail
+    add x8, x4, #256
+    lsl x8, x8, #12
+    adrp x9, xnu_first_avail
+    ldr x9, [x9, :lo12:xnu_first_avail]
+    cmp x8, x9
+    b.ne vm_page_array_fail
+    adrp x8, xnu_avail_end
+    ldr x8, [x8, :lo12:xnu_avail_end]
+    subs x8, x8, x9
+    b.lo vm_page_array_fail
+    adrp x9, xnu_avail_page_count
+    ldr w9, [x9, :lo12:xnu_avail_page_count]
+    cmp x9, x8, lsr #12
+    b.ne vm_page_array_fail
+
+    adrp x8, xnu_vm_colors
+    ldr w5, [x8, :lo12:xnu_vm_colors]
+    cbz w5, vm_page_array_fail
+    cmp w5, #128
+    b.hi vm_page_array_fail
+    sub w6, w5, #1
+    tst w5, w6
+    b.ne vm_page_array_fail
+    adrp x8, xnu_vm_color_mask
+    ldr w8, [x8, :lo12:xnu_vm_color_mask]
+    cmp w8, w6
+    b.ne vm_page_array_fail
+
+    adrp x8, xnu_vm_page_array_start
+    ldr x1, [x8, :lo12:xnu_vm_page_array_start]
+    adrp x2, xnu_vm_page_queue_free
+    add x2, x2, :lo12:xnu_vm_page_queue_free
+    mov w3, #0
+    mov w7, #0x80000000
+vm_pmap_batch_check:
+    ldr x8, [x1, #0x18]
+    cmn x8, #1
+    b.ne vm_page_array_fail
+    ldr w8, [x1, #0x24]
+    tbnz w8, #27, vm_page_array_fail
+    ubfx w8, w8, #16, #4
+    cmp w8, #3
+    b.ne vm_page_array_fail
+    ldr w8, [x1, #0x2c]
+    cmp w8, #1
+    b.ne vm_page_array_fail
+
+    // Queue color follows physical page number. Array packing uses index.
+    add w8, w4, w3
+    and w8, w8, w6
+    add x9, x2, x8, lsl #6
+    lsr x10, x9, #6
+    eor w10, w10, w7
+    and w11, w3, w6
+    orr w12, w11, w7
+    ldp w8, w13, [x9]
+    cmp w8, w12
+    b.ne vm_page_array_fail
+    add w12, w11, #256
+    sub w12, w12, w5
+    orr w12, w12, w7
+    cmp w13, w12
+    b.ne vm_page_array_fail
+
+    ldp w8, w13, [x1]
+    add w12, w3, w5
+    cmp w12, #256
+    orr w12, w12, w7
+    csel w12, w12, w10, lo
+    cmp w8, w12
+    b.ne vm_page_array_fail
+    subs w12, w3, w5
+    orr w12, w12, w7
+    csel w12, w12, w10, hs
+    cmp w13, w12
+    b.ne vm_page_array_fail
+    add x1, x1, #48
+    add w3, w3, #1
+    cmp w3, #256
+    b.lo vm_pmap_batch_check
+#endif
 #endif
 #endif
     mov x15, #1
@@ -2896,7 +3028,11 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_PMAP_FIRST_FREE)
+#if defined(SHENNONG_PMAP_BATCH)
+    // Light cyan confirms the bounded native batch and its queue links.
+    mov w15, #0xdfff
+    movk w15, #0xff36, lsl #16
+#elif defined(SHENNONG_PMAP_FIRST_FREE)
     // Violet-pink confirms native descriptor initialization and queue links.
     mov w15, #0x3df5
     movk w15, #0xfff1, lsl #16
@@ -3230,9 +3366,16 @@ if vm_mappings is not None:
                         if pmap_first_page_fdt is not None:
                             cc.append('-DSHENNONG_PMAP_FIRST_PAGE')
                             linked_symbols.append(f'--defsym=xnu_pmap_array_resume={pmap_array_resume:#x}')
-                            if args.pmap_first_free is not None:
+                            if pmap_first_free_fdt is not None:
                                 cc.append('-DSHENNONG_PMAP_FIRST_FREE')
                                 linked_symbols.append(f'--defsym=xnu_pmap_first_page_resume={pmap_first_page_halt + 4:#x}')
+                                if args.pmap_batch is not None:
+                                    cc.append('-DSHENNONG_PMAP_BATCH')
+                                    linked_symbols.extend([
+                                        f'--defsym=xnu_pmap_first_free_resume={pmap_first_free_halt + 4:#x}',
+                                        f'--defsym=xnu_pmap_batch_next_resume={pmap_batch_next + 4:#x}',
+                                        f'--defsym=xnu_pmap_batch_loop={pmap_batch_next - 16:#x}',
+                                    ])
                     if vm_bucket_init_fdt is not None:
                         linked_symbols.append(f'--defsym=xnu_vm_bucket_resume={vm_page_alloc_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -3441,8 +3584,14 @@ if vm_page_alloc_fdt is not None:
                  (pmap_array_halt, "vm_page_array_witness", False)]
         if pmap_first_page_fdt is not None:
             hooks.append((pmap_first_page_halt, "vm_first_page_witness", False))
-            if args.pmap_first_free is not None:
+            if pmap_first_free_fdt is not None:
                 hooks.append((pmap_first_free_halt, "vm_first_free_witness", False))
+                if args.pmap_batch is not None:
+                    hooks.extend([
+                        (pmap_batch_next, "vm_pmap_batch_next", False),
+                        (pmap_batch_release, "vm_pmap_batch_release", False),
+                        (pmap_batch_exit, "vm_page_array_fail", False),
+                    ])
         for at, name, link in hooks:
             target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                           if line.endswith(f' t {name}'))
@@ -3492,13 +3641,17 @@ if check_mmu:
         summary["pmap_page_array_witness"] = hex(pmap_array_halt)
     if pmap_first_page_fdt is not None:
         summary["pmap_first_page_witness"] = hex(pmap_first_page_halt)
-        if args.pmap_first_free is not None:
+        if pmap_first_free_fdt is not None:
             summary["pmap_first_free_witness"] = hex(pmap_first_free_halt)
+            if args.pmap_batch is not None:
+                summary["pmap_batch_release_witness"] = hex(pmap_batch_release)
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after 256 native startup releases and free-queue readbacks, before the 257th pmap_next_page'
+                         if args.pmap_batch is not None else
                          'after native vm_page_init and first vm_page_release_startup, before the second pmap_next_page'
-                         if args.pmap_first_free is not None else
+                         if pmap_first_free_fdt is not None else
                          'after the first pmap_next_page and native Low Globals publication, before vm_page_init'
                          if pmap_first_page_fdt is not None else
                          'after native pmap_startup publishes the resident array, before the first pmap_next_page'
@@ -3583,8 +3736,8 @@ if check_arm_init:
                            stdout=log, check=True)
         if pmap_array_fdt is not None:
             end = pmap_first_page_halt if pmap_first_page_fdt is not None else pmap_array_halt
-            if args.pmap_first_free is not None:
-                end = pmap_first_free_halt
+            if pmap_first_free_fdt is not None:
+                end = pmap_batch_exit if args.pmap_batch is not None else pmap_first_free_halt
                 ranges.append((0xfffffff0073af298, 0xfffffff0073af61c))
             ranges.append((0xfffffff0073ae62c, end + 4))
         for start, end in ranges:
