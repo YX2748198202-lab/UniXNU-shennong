@@ -2,11 +2,13 @@
 
 ## 当前接力点（2026-12-01）
 
-- **升级后 SEC 交接复核通过（2026-12-01 21:05，北京时间，L5 子项）。** 照片确认 EL1、Image `0xa8080000`、FDT `0xb7dfe000`、长度 `0x12f642`。21:09 只读 ADB 确认恢复原厂 Android 17 / A 槽。下一项是 H3 的 `pmap_startup` 页描述符数组。
+- **H3/L7 页描述符数组通过真机检查（2026-12-01 21:15，北京时间）。** Android 17 / A 槽的临时启动在蓝带下方显示浅紫带，确认原始 `pmap_startup` 已发布页描述符数组，边界和逐页 EL1 可写物理翻译读回均通过。21:17 只读 ADB 确认原厂 Android 恢复。下一项是验证 Low Globals 发布与首次空闲物理页入队。[真机与构建证据](engineering-state.md#h3-pmap_startup-页描述符数组实机验收2026-12-01)
+
+- **升级后 SEC 交接复核通过（2026-12-01 21:05，北京时间，L5 子项）。** 照片确认 EL1、Image `0xa8080000`、FDT `0xb7dfe000`、长度 `0x12f642`。21:09 只读 ADB 确认恢复原厂 Android 17 / A 槽。本次结果用于准备随后通过的页描述符数组检查。[PR #32](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/32) 已合入，`main` 核验为 `0a6c28ce71bbe08fe79f58bd2e03d7c87320492f`。
 
 - **Android 17 升级后基线已核验（2026-12-01 20:19，北京时间）。** `OS4.0.2.0.XNBCNXM`、槽 A。Bootloader Fastboot 报 `unlocked=yes`，A 槽可启动且标记成功，返回原厂系统后 ADB 确认启动完成。同版 OTA 的 ABL 可执行段和静态 FDT 与旧版不同。新的 SEC 交接测量镜像已构建（L4）。旧版 L7 页桶证据仍有效，`pmap_startup` 页描述符数组待测。[版本、哈希与复现](engineering-state.md#android-17-升级后基线2026-12-01)
 
-- **升级后基线已同步。** [PR #31](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/31) 合入，核验 `main` 为 `22839f2a1e167ae95929688001cd72ebb540f92b`，树与交付提交 `dee29d93e2112ddb8bb977564e07194fbf4e68ad` 一致。Porting Record、Ubuntu 和 macOS 检查均有成功结果。新版页数组候选完成 L4 回读，较大镜像的运行时交接与数组验收待本次真机测试。
+- **升级后基线已同步。** [PR #31](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/31) 合入，核验 `main` 为 `22839f2a1e167ae95929688001cd72ebb540f92b`，树与交付提交 `dee29d93e2112ddb8bb977564e07194fbf4e68ad` 一致。Porting Record、Ubuntu 和 macOS 检查均有成功结果。新版页数组候选完成 L4 回读，新版页数组的实机结果见上。
 
 - **H3/L7 页桶、锁和标签位图真机通过（2026-12-01 10:49，北京时间）。** 操作者确认蓝带下方出现黄绿色带。原始初始化与三组读回通过，停点在 `pmap_startup` 前。10:52 只读 ADB 确认恢复原厂 Android、槽 B、启动完成。下一项是验证受限 RAM 内的原始 VM 页描述符数组分配。[镜像、验收与后续边界](engineering-state.md#h3-vm-页桶与标签位图候选2026-12-01)
 - **首批 VM 页映射已同步。** 真机交付提交 `d7cdc6fa0f5e71f10bc17b29b27d91fbd055be0a` 经 [PR #29](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/29) 合入。GitHub `main` 核验为 `848b9ffb3b2a6cafba140ac7ac282a923c01f6e0`，树与交付一致。Porting Record、Ubuntu 和 macOS 检查均有成功结果。

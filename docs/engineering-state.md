@@ -2,7 +2,9 @@
 
 ## 当前接力点（2026-12-01）
 
-- **Android 17 升级后基线已核验。** A 槽、Bootloader 状态与新版 ABL 到最小 SEC 的交接有实测结果。下一项是 `pmap_startup` 页描述符数组。[同版固件、候选与复现](#android-17-升级后基线2026-12-01)
+- **H3/L7 页描述符数组通过真机检查（2026-12-01 21:15，北京时间）。** Android 17 / A 槽的临时启动在蓝带下方显示浅紫带，确认原始 `pmap_startup` 已发布页描述符数组，边界和逐页 EL1 可写物理翻译读回均通过。21:17 只读 ADB 确认原厂 Android 恢复。下一项是验证 Low Globals 发布与首次空闲物理页入队。[实机证据](#h3-pmap_startup-页描述符数组实机验收2026-12-01)
+
+- **Android 17 升级后基线已核验。** A 槽、Bootloader 状态与新版 ABL 到最小 SEC 的交接有实测结果。该基线用于随后通过的页描述符数组验证。[同版固件、候选与复现](#android-17-升级后基线2026-12-01)
 
 - **H3/L7 页桶、锁和标签位图真机通过。** 10:49（北京时间）操作者确认黄绿色带，10:52 核验原厂 Android 恢复。下一项是 `pmap_startup` 受限页数组分配。[候选和验收标准](#h3-vm-页桶与标签位图候选2026-12-01)
 
@@ -568,5 +570,13 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **最小交接复核候选（L4）。** 以批准的旧 v0 镜像为头部参考运行 `python3 scripts/build-h1-sec.py --measure --dtb "$OS4_MERGED_DTB" --reference-v0 "$REVIEWED_V0" --out "$OUT"`，退出 0。12,352 字节 ARM64 Image 和 SEC 固件卷均与历史实机测量镜像逐字节一致。合并树替换为同版 OTA 参考。重建镜像为 1,245,184 字节，SHA-256 `a62e6c218efda0f8b8987e6214c7fcb55f0bfcd66579313a76ddad6562afcc24`。常规 SEC 模式拒绝新版树，较大固件和页数组候选维持旧版本门槛。运行代码只读交接 FDT，经原有帧缓冲守卫后显示 E/I/D/N 并停住。
 - **实机命令结果（2026-12-01 21:05:46，北京时间）。** 基线 `22839f2a1e167ae95929688001cd72ebb540f92b`。核对上列镜像 SHA-256 后，`adb reboot bootloader` 退出 0。Bootloader Fastboot 确认产品 `shennong`、`is-userspace=no`、`unlocked=yes`、活动槽 A 可启动且已标记成功。`fastboot boot shennong-h1-measure.img` 下载和启动均返回 OKAY（0.032 秒、0.081 秒，合计 0.134 秒），退出 0。现场照片显示 `E 1`、`I 00000000A8080000`、`D 00000000B7DFE000`、`N 0012F642`。EL1 与两处基址和升级前相同，FDT 减少 802 字节。最小 Image 占 `[0xa8080000, 0xa8083040)`，实测 FDT 占 `[0xb7dfe000, 0xb7f2d642)`。21:09:36 只读 ADB 复核 `shennong / 23116PN5BC`、原厂 `OS4.0.2.0.XNBCNXM`、槽 `_a`、`sys.boot_completed=1`。照片与原始记录留存于仓库外。
 - **主机回归。** 固定 UniXNU 上运行 `scripts/check-host.sh` 退出 0，覆盖 14 个 Porting Record 领域、配置及依赖固定、27 项单元测试。
-- **页数组候选主机对照（L4）。** 基线 `22839f2a1e167ae95929688001cd72ebb540f92b`。以 `fdtget -t x` 比较固件构建用的 CPU、GIC、定时器和 splash 16 项属性，全部一致。仓库外 `repack-pmap-os4-host-only.py` 使用本仓库的 v0 封装函数替换此前页数组候选的附加 DTB。Android v0 与 gzip 回读通过，整个压缩 Image 与此前页数组候选逐字节相同。暂存主机样件为 5,619,712 字节，SHA-256 `33fd8abdd316acb73436e34239752a582680c218db12a8228875302dd5f186a1`。38 个静态显式保留区无重叠，17 项未解析。按本次最小镜像的基址投影，页数组候选的 Image 与实测 FDT 无重叠。FDT 基址 8 字节对齐且整个 2 MiB 守卫窗口落在 `[0xb0000000, 0xb8000000)` 内，见 `package/ShennongProbe/FirmwareEntry.S` 和 `scripts/build-shennong-uefi-h1.py`。同版 OTA 的 `xbl_config.img` 在文件偏移 `0x1367c` 的 DTB 中，以 `memory@A8000000/reg` 标出 `Kernel` 窗口 `[0xa8000000, 0xb8000000)`。使用 `dtc -I dtb -O dts` 解析，Image 投影完整落在窗口内。页数组候选自己的运行时地址及量测结果由后续实机测试验证。
-- **下一项。** 用 Android 17 候选对 `pmap_startup` 页描述符数组运行授权的真机测试，观察直到数组边界与逐页映射读回的标记。完整 H3 和原厂恢复写回流程仍待验收。原始 OTA 切片、镜像及日志保存在仓库外 `firmware-inputs/os4-post-ota-2026-12-01/`。
+- **页数组候选主机对照（L4）。** 基线 `22839f2a1e167ae95929688001cd72ebb540f92b`。以 `fdtget -t x` 比较固件构建用的 CPU、GIC、定时器和 splash 16 项属性，全部一致。仓库外 `repack-pmap-os4-host-only.py` 使用本仓库的 v0 封装函数替换此前页数组候选的附加 DTB。Android v0 与 gzip 回读通过，整个压缩 Image 与此前页数组候选逐字节相同。暂存主机样件为 5,619,712 字节，SHA-256 `33fd8abdd316acb73436e34239752a582680c218db12a8228875302dd5f186a1`。38 个静态显式保留区无重叠，17 项未解析。按本次最小镜像的基址投影，页数组候选的 Image 与实测 FDT 无重叠。FDT 基址 8 字节对齐且整个 2 MiB 守卫窗口落在 `[0xb0000000, 0xb8000000)` 内，见 `package/ShennongProbe/FirmwareEntry.S` 和 `scripts/build-shennong-uefi-h1.py`。同版 OTA 的 `xbl_config.img` 在文件偏移 `0x1367c` 的 DTB 中，以 `memory@A8000000/reg` 标出 `Kernel` 窗口 `[0xa8000000, 0xb8000000)`。使用 `dtc -I dtb -O dts` 解析，Image 投影完整落在窗口内。后续页数组真机结果见下节。
+原始 OTA 切片、镜像及日志保存在仓库外 `firmware-inputs/os4-post-ota-2026-12-01/`。
+
+### H3 pmap_startup 页描述符数组实机验收（2026-12-01）
+
+- 基线 `d2358f4b97afd11726b59f19e4dff0a718a45001` 加候选源码，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。`--pmap-page-array STOCK_FDT` 保留前一节点的原始初始化和读回，随后进入 `pmap_startup`。按固定源码 `osfmk/vm/vm_resident.c:1375–1379,1414–1457,1554–1564` 及 `osfmk/arm/pmap/pmap.c:2703–2740`，允许原始数组调用用 `might_free=1`，分配前检查物理预算、虚址范围、对齐和空闲叶描述符，并要求至少剩余一个物理页。候选反汇编 `_pmap_startup+0xf4–0x110` 确认描述符大小 48 字节。
+- 以 `--h2-native-entry mapped-pmap-page-array` 封装 Android v0，5,619,712 字节，SHA-256 `3c1aecefbc865ac855f1056b1262b0f4619d904f0c730d3991532be4d65f74a5`。回读 Android v0、gzip 和两层固件卷。与页桶候选相比，21 个内层 FFS 仅 Mach-O 与诊断 ADT 不同，BootShim 逐字节相同。Image 为 `[0xa8080000, 0xafed0000)`，参考 FDT 的 41 个显式保留区无交叠，17 项归属待核验。前一 `--vm-bucket-init` 模式重建的 Mach-O 与真机版本逐字节相同。固定 UniXNU 的 14 个 Porting Record 领域和 27 项主机测试通过。
+- **Android 17 真机候选。** 基线 `0a6c28ce71bbe08fe79f58bd2e03d7c87320492f` 加本次代码。以 `--h2-native-entry mapped-pmap-page-array --dtb OS4_MERGED_FDT` 构建。Android v0 为 5,619,712 字节，SHA-256 `33fd8abdd316acb73436e34239752a582680c218db12a8228875302dd5f186a1`。源码构建从仓库外的原始装载器、Mach-O 与诊断 ADT 重新封装，产物与实测镜像逐字节一致。新版 FDT 哈希只在此 H3 模式放行。相对旧版页数组候选，压缩 Image 字节一致。
+- **设备结果。** 2026-12-01 21:15:51（北京时间），在原厂 Android 17 `OS4.0.2.0.XNBCNXM` / A 槽执行已授权的 `adb reboot bootloader`、`fastboot boot`。下载 0.141 秒、启动 0.080 秒均为 OKAY，总计 0.263 秒，退出 0。操作者看到蓝带下方浅紫带（`0xffbaa0ff`），对应数组边界、分配游标与逐页 EL1 可写映射读回通过。候选停在首次 `pmap_next_page` 前。21:17:20 只读 ADB 核对 `shennong / 23116PN5BC`、原厂版本、A 槽、`sys.boot_completed=1`。
+- **下一项。** 检查 Low Globals 写入与首个 `pmap_next_page` 返回值，再验证首个空闲页入队。整机内存归属仍待验收。
