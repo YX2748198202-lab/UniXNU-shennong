@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-01）
 
+- **H3/L7 的 256 页枚举和队列链接通过真机验收（2026-12-01 23:50，北京时间）。** 蓝带下方出现亮青带，确认原始 XNU 枚举和入队 256 个连续页，读回物理游标、描述符计数和队列双向链接。23:51 只读 ADB 核验恢复原厂 Android 17、A 槽。下一项是确认原始 `pmap_startup` 返回。[构建与真机证据](engineering-state.md#h3-256-页枚举与队列实机验收2026-12-01)
+
+- **首个空闲页入队已同步。** [PR #35](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/35) 合入 GitHub `main`。远端核验为 `46abdeb7f4db847f2188e648bf04bfb6f05730c2`，与交付提交 `8e4849b08a8c6fc206dcb7abac1f0d6f24150260` 的树一致。
+
 - **H3/L7 首个空闲页入队通过真机验收（2026-12-01 23:25，北京时间）。** 蓝带下方的亮紫红带确认原始首个页描述符初始化、主空闲队列计数由 0 增至 1，队列头和描述符双向链接读回通过。候选停在第二次 `pmap_next_page` 前。恢复状态见实机记录。下一项是验证有界连续页初始化和队列链接。[构建与验收](engineering-state.md#h3-首个空闲页入队实机验收2026-12-01)
 
 - **首个物理页与 Low Globals 已同步。** [PR #34](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/34) 合入，交付提交为 `91fb4f9090bdef1e15ddebc19f85028857ebcf27`。远端 `main` 核验为 `509c15fae1028c5772ceb12429e9f04ebaa4fac1`，交付树与合并树一致，Porting Record、Ubuntu 和 macOS 均有成功检查。
