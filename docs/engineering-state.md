@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **固定类型 zone 创建已进入（H3/L7 检查点）。** 北京时间 2026-12-02 22:53，候选 `64cbb3f8` 的 Fastboot 下载和启动均退出 0。照片确认类型解析、排序和迭代器创建返回。底行第 15 格见进入标记，未见返回标记。22:57 只读 ADB 确认回到原厂 Android。下一项区分 zone 策略、创建和分配，并保留外层返回标记。 [实机与构建记录](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **kalloc heap 与临时区结果已同步至 GitHub `main`。** PR #46 的交付头为 `95230b235fd1538f36ca4069affd5da187dd6b43`。远端 `main` 已核验为 `13e9353bc1e9ee2e596b8dfc19e1a80dbcb7ff8c`，包含交付头且树一致。首次 CI 缺少 packaging 领域的回读证据，补录后 Porting Record 与 Ubuntu 通过。
+
 - **真机定位到固定大小类型表初始化（H3/L7 检查点）。** 北京时间 2026-12-02 22:34，候选 `6fccb091` 的 Fastboot 下载及启动退出 0。照片确认两个 heap、256 KiB 临时区分配及其取页、分配策略、虚址查找和映射调用均返回。`kalloc_type_view_init_fixed` 已进入，返回标记未观察到。22:36 只读 ADB 确认恢复原厂 Android。 [构建与读图](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
 - **ZALLOC 网格诊断已同步至 GitHub `main`。** PR #45 的交付提交为 `b2061bfebc7adeb34f574a2f7d5d2667726b329d`。已核验远端 `main` 为 `8921c3d4db0b13318acb1172c01a6d66407419a1`，包含交付提交且树一致。Porting Record 与 Ubuntu CI 已成功，macOS 检查仍排队。
@@ -732,4 +736,8 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **看图方式。** 底行第 1–3 格仍为 zone 元数据调用。第 4–10 格依次为 data heap、shared heap、临时区分配、固定长度类型表、清零、可变长度类型表和临时区释放。第 11–16 格为 heap 名称分配、创建 zone、取页、分配策略、寻找虚址空间和映射页。黑色未进入，品红已进入，绿色已返回。13 个新标记只写入经过翻译检查的帧缓冲。复测时拍下首行、底行及上方色带。
 - **22:34 实机传输与恢复。** 2026-12-02 22:34:14（北京时间）经授权执行 `adb reboot bootloader`，退出 0。只读 Fastboot 确认 shennong、Bootloader Fastboot、已解锁、A 槽可启动且成功。22:34:25 一次 `fastboot boot shennong-unixnu-uefi-h2.img` 的下载及 Booting 均为 OKAY，退出 0，总耗时 0.261 秒。22:36:56 只读 ADB 验证 shennong / 23116PN5BC 回到原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽，`sys.boot_completed=1`。
 - **22:34 网格照片。** 首行前六格绿而第七格品红。底行第 1–6 格和第 11–16 格为绿，第 7 格品红，第 8–10 格黑。照片 SHA-256 `d57739e6085ec4fe82d853bee615fddef9d4acdcae16bdf593a1675559ed7f3`，原件与传输日志留在仓库外。证实两个 heap 与 256 KiB scratch 原始分配及嵌套调用返回。第一个未观察到返回的内部调用是 `kalloc_type_view_init_fixed`。未观察到 ZALLOC 调度与 VM 调用者返回。
-- **下一项。** 按固定 XNU `osfmk/kern/kalloc.c:1831–1866` 与对应 Mach-O 调用点区分随机数、类型解析、排序、迭代器和 zone 建立。候选为独立 MH_EXECUTE，`__PRELINK_TEXT,__text` 大小为 0。静态回读不能确定停止发生在哪个原始调用。调度和 VM 调用者均返回后，将 `machine_info` 写入、原始 `atm_init` 和截至 `STARTUP_SUB_OSLOG`（阶段值 12）的调度作为同一个候选边界。固定 Mach-O 的 `_kernel_bootstrap` 在 `0xfffffff0072c7bd0` 调用 `_atm_init`，在 `0xfffffff0072c7bd8` 调用启动调度器，来源为构建产物反汇编与 `osfmk/kern/startup.c:436–452`。当前官网设备记录仍引用历史快照 `acea8aa` 的 E 阶段 IOMedia 发布依据来自 iPadOS 17.7.11 供体，根卷挂载仍是独立验收项。
+- **固定大小类型表诊断候选（L3/L4）。** 以 `main` 树 `13e9353bc1e9ee2e596b8dfc19e1a80dbcb7ff8c` 为基线。依据固定 XNU `osfmk/kern/kalloc.c:957–1039,1831–1866` 与对应 Mach-O 调用点，保留外层检查，将已验收的深层 heap 和 scratch 格位改用于固定大小类型表。底行第 11–19 格依次为随机数、类型解析、排序、迭代器、zone 建立、KC 格式查询、Static 类型表复制、KCGEN 类型表复制与 prelink 查询。保留现有黑、品红、绿三种状态。独立 MH_EXECUTE 中 `__PRELINK_TEXT,__text` 大小为 0，22:53 实机结果见下文。
+- **构建与回读。** `--vm-kalloc-fixed-trace STOCK_FDT` 与镜像模式 `mapped-vm-kalloc-fixed-trace`。Mach-O SHA-256 `758747eca4f4cde5c2d957e3faa84b564fa54368be5c253470f36c107a38f203`。Android v0 SHA-256 `64cbb3f80ac7d9168d04909bff4776b237c32c5ebbcba35564077c6ccb4946cf`，5,627,904 字节。上轮实测 Mach-O 重建逐字节一致。16 个调用点、四处解析器调用范围保护和两处尾调用通过回读。两层 FV 回读核对 19/21 项及原 BootShim 内容相同。Image 范围仍为 [0xa8080000, 0xafed0000)，38 项已解析保留区无交叠，17 项未知。
+- **22:53 真机传输与恢复。** 2026-12-02 22:53:36（北京时间）经授权执行一次 `adb reboot bootloader`，退出 0。只读 Fastboot 核验 shennong、Bootloader Fastboot、已解锁、A 槽可启动且标记成功。22:53:47 执行一次 `fastboot boot shennong-unixnu-uefi-h2.img`，下载及 Booting 均为 OKAY，退出 0，总耗时 0.263 秒。22:57:43 只读 ADB 确认 shennong / 23116PN5BC 恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽，`sys.boot_completed=1`。
+- **22:53 真机照片。** 首行第 1–6 格绿、第 7 格品红。底行第 1–6、11–14、16、18、19 格绿，第 7、15 格品红，第 8–10、17 格未点亮。随机数、类型解析、排序、迭代器、KC 格式查询、KCGEN 类型表复制和 prelink 查询均见返回标记。第 15 格对应 `kalloc_type_create_zones_fixed`。构建产物 `native/arm-init.dis` 中该包装器调用原函数，并在返回后绘制绿色。照片只见进入标记。ZALLOC 调度和 VM 返回仍待验证。照片 SHA-256 `2ffd7384e78466800b27196435d5b12d0261ee660c3a47951a7e064989e5247e`，原件与传输日志留在仓库外。
+- **下一项。** 核对固定 XNU 的 zone 策略、按大小建 zone 和类型分配路径，并保留外层检查。调度和 VM 调用者均返回后，将 `machine_info` 写入、原始 `atm_init` 和截至 `STARTUP_SUB_OSLOG`（阶段值 12）的调度作为同一个候选边界。固定 Mach-O 的 `_kernel_bootstrap` 在 `0xfffffff0072c7bd0` 调用 `_atm_init`，在 `0xfffffff0072c7bd8` 调用启动调度器，来源为构建产物反汇编与 `osfmk/kern/startup.c:436–452`。当前官网设备记录仍引用历史快照 `acea8aa` 的 E 阶段 IOMedia 发布依据来自 iPadOS 17.7.11 供体，根卷挂载仍是独立验收项。
