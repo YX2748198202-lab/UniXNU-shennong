@@ -1516,6 +1516,13 @@ next_action = ["Qualify board release inputs in an operator-controlled checkout 
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "8921c3d4db0b13318acb1172c01a6d66407419a1"
+command = "Pack mapped-vm-kalloc-trace and decode Android v0 and both firmware volumes."
+result = "2026-12-02 Beijing time, L4. SHA-256 6fccb0918393163de9aee5448023f5d2627c28236d5d1eff8d0931e7fdc0f086. The BootShim and 19 of 21 firmware file entries matched the device-tested control. Only the diagnostic Mach-O and ADT changed."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "86f252eb2a4bf2ee4054d50ea21f8ebdb75ebf27"
 command = "Build mapped-vm-mem-return and read back native phase 7 dispatch, VM bootstrap return, Android v0 and nested firmware volumes."
 result = "2026-12-02 Beijing time, L3/L4. SHA-256 0ad8219f5191091aaa2696323323121045a32a43e8ce188515e9d1f00bd048aa. This diagnostic is designed to check phase 7 and the return to the original kernel_bootstrap caller."
