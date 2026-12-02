@@ -31,7 +31,7 @@ H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-sta
                             "mapped-vm-segments", "mapped-vm-protection", "mapped-vm-ttbr",
                             "mapped-vm-active", "mapped-vm-return", "mapped-arm-init-console",
                             "mapped-arm-init-kprintf", "mapped-arm-init-video", "mapped-arm-init-text", "mapped-arm-init-timebase",
-                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace", "mapped-vm-kalloc-trace", "mapped-vm-kalloc-fixed-trace")
+                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace", "mapped-vm-kalloc-trace", "mapped-vm-kalloc-fixed-trace", "mapped-vm-kalloc-zone-trace")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -179,6 +179,7 @@ H3_VM_KERNEL_SHA256 = {
     "mapped-vm-zalloc-trace": "eef494f5a2316e9ff487983f5e45611e968d80449cfc0ae6bf65cd88ff96745e",
     "mapped-vm-kalloc-trace": "21007a8a65700f4bc39e47e855c357357eb47158ccac747d117bf156aaee2460",
     "mapped-vm-kalloc-fixed-trace": "758747eca4f4cde5c2d957e3faa84b564fa54368be5c253470f36c107a38f203",
+    "mapped-vm-kalloc-zone-trace": "091aa5ea78e90a90ec6e9228d9255df08d3de2c6d0ca67372175dc21705eac91",
 }
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
 H3_STARTUP_INIT_KERNEL_SHA256 = "52e5024330bc17b7d7a214f285506729060369bf3bce786547d4430ff8350410"
@@ -603,6 +604,7 @@ def main():
                 "mapped-vm-zalloc-trace": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-vm-kalloc-trace": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-vm-kalloc-fixed-trace": H3_VM_RETURN_ADT_SHAPE_SHA256,
+                "mapped-vm-kalloc-zone-trace": H3_VM_RETURN_ADT_SHAPE_SHA256,
             }.get(args.h2_native_entry, H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
             expected = (H3_VM_KERNEL_SHA256[args.h2_native_entry], adt_shape_sha256)
         if fixture_digests != expected:
@@ -615,7 +617,7 @@ def main():
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     allowed_dtb_digests = {packing["STOCK_DTB_SHA256"]}
-    if args.h2_native_entry in ("mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace", "mapped-vm-kalloc-trace", "mapped-vm-kalloc-fixed-trace"):
+    if args.h2_native_entry in ("mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace", "mapped-vm-kalloc-trace", "mapped-vm-kalloc-fixed-trace", "mapped-vm-kalloc-zone-trace"):
         allowed_dtb_digests.add(packing["OS4_STOCK_DTB_SHA256"])
     if hashlib.sha256(dtb).hexdigest() not in allowed_dtb_digests:
         raise ValueError("unexpected stock merged FDT for this firmware profile")

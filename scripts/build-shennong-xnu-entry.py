@@ -101,10 +101,13 @@ modes.add_argument("--vm-kalloc-trace", type=Path, metavar="STOCK_FDT",
                    help="trace native kalloc_init heap, scratch allocation and type setup")
 modes.add_argument("--vm-kalloc-fixed-trace", type=Path, metavar="STOCK_FDT",
                    help="trace fixed-size kalloc views and their Mach-O parsing")
+modes.add_argument("--vm-kalloc-zone-trace", type=Path, metavar="STOCK_FDT",
+                   help="trace native fixed-size kalloc zone creation and assertions")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-zalloc_fdt = args.vm_zalloc_trace or args.vm_kalloc_trace or args.vm_kalloc_fixed_trace
+zalloc_fdt = (args.vm_zalloc_trace or args.vm_kalloc_trace or
+              args.vm_kalloc_fixed_trace or args.vm_kalloc_zone_trace)
 vm_mem_fdt = args.vm_mem_return or zalloc_fdt
 vm_fault_fdt = args.vm_fault_init or vm_mem_fdt
 kmem_startup_fdt = args.kmem_startup or vm_fault_fdt
@@ -907,7 +910,8 @@ if arm_init_console is not None:
                         "zalloc_memory_populate": "s _kernel_memory_populate",
                     }[name])
                 kalloc_stages = ()
-                if args.vm_kalloc_trace is not None or args.vm_kalloc_fixed_trace is not None:
+                if (args.vm_kalloc_trace is not None or args.vm_kalloc_fixed_trace is not None or
+                        args.vm_kalloc_zone_trace is not None):
                     # kalloc.c:2018-2058 and the locked Mach-O _kalloc_init.
                     kalloc_stages = (
                         (0xfffffff0079d78bc, 0xfffffff0079d54f8, "kalloc_data_heap", "_kalloc_zone_init", True, ()),
@@ -955,6 +959,42 @@ if arm_init_console is not None:
                         )
                         assert struct.unpack_from("<2I", binary, mapped(0xfffffff0079d5df8)) == (
                             0xa90e7bfd, 0x910383fd)
+
+                    if args.vm_kalloc_zone_trace is not None:
+                        # kalloc.c:1747-1828 and the pinned Mach-O. Keep the
+                        # enclosing calls, then trace native zone policy and
+                        # each class's construction without changing results.
+                        kalloc_stages = kalloc_stages[:7] + (
+                            (0xfffffff0079d7434, 0xfffffff0079d70ac, "kalloc_fixed_zones",
+                             "_kalloc_type_create_zones_fixed", False, ()),
+                            (0xfffffff0079d713c, 0xfffffff00728eb38, "kalloc_zone_policy",
+                             "_kalloc_type_apply_policy", True, ()),
+                            (0xfffffff0079d71c8, 0xfffffff0079d6c20, "kalloc_zone_for_size",
+                             "_kalloc_type_create_zone_for_size", True, ()),
+                            (0xfffffff0079d6f88, 0xfffffff0079d6e08, "kalloc_distribute_skip_list",
+                             "_kalloc_type_build_skip_list", True, ()),
+                            (0xfffffff0079d6fa0, 0xfffffff0079d6d44, "kalloc_distribute_zone_count",
+                             "_kalloc_type_zones_for_type", True, ()),
+                            (0xfffffff0079d72a4, 0xfffffff0079d6f44, "kalloc_zone_distribute",
+                             "_kalloc_type_distribute_zone_for_type", True, ()),
+                            (0xfffffff0079d6fec, 0xfffffff00728e834, "kalloc_distribute_assign_direct",
+                             "_kalloc_type_assign_zone_fixed", True, ()),
+                            (0xfffffff0079d7084, 0xfffffff00728e834, "kalloc_distribute_assign_loop",
+                             "_kalloc_type_assign_zone_fixed", True, ()),
+                            (0xfffffff0079d7338, 0xfffffff0079d4d30, "kalloc_zone_assert_count",
+                             "_Assert", True, ()),
+                            (0xfffffff0079d7350, 0xfffffff0079d4d30, "kalloc_zone_assert_shuffle",
+                             "_Assert", True, ()),
+                            (0xfffffff0079d7368, 0xfffffff0079d4d30, "kalloc_zone_assert_used",
+                             "_Assert", True, ()),
+                            (0xfffffff0079d736c, 0xfffffff0079e5dd0, "kalloc_zone_stack_check",
+                             "___stack_chk_fail", True, ()),
+                        )
+
+                        # The distribute call has two stack-passed zone pointers.
+                        # Check both the caller's store and callee's load.
+                        assert le_u32(binary, mapped(0xfffffff0079d7288)) == 0xa90027eb
+                        assert le_u32(binary, mapped(0xfffffff0079d6f7c)) == 0xa9414fb5
 
                     # Scoped wrappers rely on these two frame chains and the leaf
                     # kmem_alloc_guard's tail branch. Fail closed if they change.
@@ -3091,18 +3131,33 @@ zalloc_callback_index:
     b.hs zalloc_trace_failed
     ret
 
-    .macro zalloc_stage name, cell, target
+    .macro zalloc_stage name, cell, target, stack_pair=0
 \name\()_witness:
+    .if \stack_pair
+    sub sp, sp, #32
+    str x30, [sp, #16]
+    .else
     str x30, [sp, #-16]!
+    .endif
     mov w14, #\cell
     mov w15, #zalloc_enter_color
     bl zalloc_grid_draw
+    .if \stack_pair
+    // Forward the caller's two stack arguments at the callee's SP.
+    ldp x16, x17, [sp, #32]
+    stp x16, x17, [sp]
+    .endif
     bl xnu_\target
 \name\()_after_native:
     mov w14, #\cell
     mov w15, #zalloc_return_color
     bl zalloc_grid_draw
+    .if \stack_pair
+    ldr x30, [sp, #16]
+    add sp, sp, #32
+    .else
     ldr x30, [sp], #16
+    .endif
     ret
     .endm
     zalloc_stage zalloc_metadata, 768, zalloc_metadata
@@ -4394,7 +4449,8 @@ if zalloc_fdt is not None:
             if parents:
                 stage_lines.append(f"    zalloc_scoped_stage {name}, {tile}, " + ", ".join(parents))
             else:
-                stage_lines.append(f"    zalloc_stage {name}, {tile}, {name}")
+                stack_pair = ", 1" if name == "kalloc_zone_distribute" else ""
+                stage_lines.append(f"    zalloc_stage {name}, {tile}, {name}{stack_pair}")
         asm.write_text(asm.read_text().replace("    // SHENNONG_KALLOC_STAGES", "\n".join(stage_lines)))
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 entry_elf = out / 'entry.elf'
