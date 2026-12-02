@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **固定类型 zone 创建已进入（H3/L7 检查点）。** 北京时间 2026-12-02 22:53，候选 `64cbb3f8` 的 Fastboot 下载和启动均退出 0。照片确认类型解析、排序和迭代器创建返回。底行第 15 格见进入标记，未见返回标记。22:57 只读 ADB 确认回到原厂 Android。下一项区分 zone 策略、创建和分配，并保留外层返回标记。 [实机与构建记录](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **kalloc heap 与临时区结果已同步至 GitHub `main`。** PR #46 的交付头为 `95230b235fd1538f36ca4069affd5da187dd6b43`。远端 `main` 已核验为 `13e9353bc1e9ee2e596b8dfc19e1a80dbcb7ff8c`，包含交付头且树一致。首次 CI 缺少 packaging 领域的回读证据，补录后 Porting Record 与 Ubuntu 通过。
+
 - **真机定位到固定大小类型表初始化（H3/L7 检查点）。** 北京时间 2026-12-02 22:34，候选 `6fccb091` 的 Fastboot 下载及启动退出 0。照片确认两个 heap、256 KiB 临时区分配及其取页、分配策略、虚址查找和映射调用均返回。`kalloc_type_view_init_fixed` 已进入，返回标记未观察到。22:36 只读 ADB 确认恢复原厂 Android。 [构建与读图](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
 - **ZALLOC 网格诊断已同步至 GitHub `main`。** PR #45 的交付提交为 `b2061bfebc7adeb34f574a2f7d5d2667726b329d`。已核验远端 `main` 为 `8921c3d4db0b13318acb1172c01a6d66407419a1`，包含交付提交且树一致。Porting Record 与 Ubuntu CI 已成功，macOS 检查仍排队。

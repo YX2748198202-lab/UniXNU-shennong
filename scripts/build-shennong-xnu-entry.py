@@ -99,10 +99,12 @@ modes.add_argument("--vm-zalloc-trace", type=Path, metavar="STOCK_FDT",
                    help="trace native ZALLOC callback progress and VM bootstrap return")
 modes.add_argument("--vm-kalloc-trace", type=Path, metavar="STOCK_FDT",
                    help="trace native kalloc_init heap, scratch allocation and type setup")
+modes.add_argument("--vm-kalloc-fixed-trace", type=Path, metavar="STOCK_FDT",
+                   help="trace fixed-size kalloc views and their Mach-O parsing")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-zalloc_fdt = args.vm_zalloc_trace or args.vm_kalloc_trace
+zalloc_fdt = args.vm_zalloc_trace or args.vm_kalloc_trace or args.vm_kalloc_fixed_trace
 vm_mem_fdt = args.vm_mem_return or zalloc_fdt
 vm_fault_fdt = args.vm_fault_init or vm_mem_fdt
 kmem_startup_fdt = args.kmem_startup or vm_fault_fdt
@@ -905,7 +907,7 @@ if arm_init_console is not None:
                         "zalloc_memory_populate": "s _kernel_memory_populate",
                     }[name])
                 kalloc_stages = ()
-                if args.vm_kalloc_trace is not None:
+                if args.vm_kalloc_trace is not None or args.vm_kalloc_fixed_trace is not None:
                     # kalloc.c:2018-2058 and the locked Mach-O _kalloc_init.
                     kalloc_stages = (
                         (0xfffffff0079d78bc, 0xfffffff0079d54f8, "kalloc_data_heap", "_kalloc_zone_init", True, ()),
@@ -928,6 +930,32 @@ if arm_init_console is not None:
                         (0xfffffff0073570f8, 0xfffffff0073577a8, "kalloc_scratch_populate",
                          "_kernel_memory_populate_object_and_unlock", True, ("kalloc_scratch_alloc",)),
                     )
+                    if args.vm_kalloc_fixed_trace is not None:
+                        # Keep the outer boundaries and reuse the previously
+                        # verified inner heap/scratch tiles for fixed views.
+                        kalloc_stages = kalloc_stages[:7] + (
+                            (0xfffffff0079d737c, 0xfffffff0073ebcbc, "kalloc_fixed_random",
+                             "_early_random", True, ()),
+                            (0xfffffff0079d73d0, 0xfffffff0079d5de0, "kalloc_fixed_parse",
+                             "_kalloc_type_view_parse", True, ()),
+                            (0xfffffff0079d740c, 0xfffffff0077aae6c, "kalloc_fixed_sort",
+                             "_qsort", True, ()),
+                            (0xfffffff0079d7420, 0xfffffff0079d6554, "kalloc_fixed_iterators",
+                             "_kalloc_type_create_iterators_fixed", True, ()),
+                            (0xfffffff0079d7434, 0xfffffff0079d70ac, "kalloc_fixed_zones",
+                             "_kalloc_type_create_zones_fixed", False, ()),
+                            (0xfffffff0079d5e20, 0xfffffff0079a4dd0, "kalloc_fixed_format",
+                             "_PE_get_primary_kc_format", True, ("kalloc_fixed_parse",)),
+                            (0xfffffff0079d5f60, 0xfffffff0079d5bb8, "kalloc_fixed_copy_static",
+                             "_kalloc_type_view_copy", True, ("kalloc_fixed_parse",)),
+                            (0xfffffff0079d5fa4, 0xfffffff0079d5bb8, "kalloc_fixed_copy_kcgen",
+                             "_kalloc_type_view_copy", True, ("kalloc_fixed_parse",)),
+                            (0xfffffff0079d5fc0, 0xfffffff0078c3560, "kalloc_fixed_prelink",
+                             "_getsectbynamefromheader", True, ("kalloc_fixed_parse",)),
+                        )
+                        assert struct.unpack_from("<2I", binary, mapped(0xfffffff0079d5df8)) == (
+                            0xa90e7bfd, 0x910383fd)
+
                     # Scoped wrappers rely on these two frame chains and the leaf
                     # kmem_alloc_guard's tail branch. Fail closed if they change.
                     assert struct.unpack_from("<2I", binary, mapped(0xfffffff007356bb0)) == (
