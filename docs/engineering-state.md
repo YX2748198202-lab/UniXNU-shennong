@@ -2,6 +2,13 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **ZALLOC 网格实机定位到 `kalloc_init`（H3/L7 检查点）。** 北京时间 2026-12-02 22:12，候选 `662bdf2d` 的 Fastboot 下载和启动均为 OKAY，退出 0。照片显示首行前六格绿、第七格品红，底行三格全绿。按固定启动表，首六个回调返回，`kalloc_init` 已进入但返回未观察到。三个 zone 元数据调用均返回。下一项定位 `kalloc_init` 内部调用。
+
+- **合并诊断已确认到达 ZALLOC 调用前（H3/L7 检查点）。** 北京时间 2026-12-02 17:30，照片显示蓝带下方依次为白色细带、品红细带和黄色。白色确认 MMU 开启后的原生帧缓冲控制台检查，品红确认 vm_fault_init 返回、阈值读回通过并到达 STARTUP_SUB_ZALLOC 调用前。青色调度返回和绿色 vm_mem_bootstrap 返回均未观察到。原厂 Android 17 已通过只读 ADB 确认恢复。 [实机与构建记录](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **ZALLOC 与 `vm_mem_bootstrap` 合并候选上机，早期 VM 仍待验收。** 北京时间 2026-12-02 01:58，`0ad8219f` 临时启动的 Fastboot 下载与 Booting 均为 OKAY，退出 0。操作者看到蓝带下方为黄色。02:01 只读 ADB 确认原厂 Android 已恢复。 [构建与验收](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+- **`vm_fault_init` 已同步到 GitHub `main`。** PR #44 的交付提交为 `cbf2bb23f5103542855ee21e17ba0d23d77b70be`。核验远端 `main` 为 `86f252eb2a4bf2ee4054d50ea21f8ebdb75ebf27`，交付提交为其祖先，且树一致。Porting Record、Ubuntu、macOS CI 各有成功结果。
+
 - **`vm_fault_init` 已通过 H3/L7 实机检查。** 北京时间 2026-12-02 01:32，亮黄色带确认原始函数返回且阈值读回满足 `0 < threshold < sane_size`。01:33 只读 ADB 确认恢复原厂 Android。下一个候选合并 ZALLOC 调度和 `vm_mem_bootstrap` 返回验证。 [构建与验收](#h3-vm_fault_init-返回候选2026-12-02)
 - **`STARTUP_SUB_KMEM` 已同步到 GitHub `main`。** PR #43 的交付提交为 `7b5586be6fbffd9bfa934d90941cdecf125f2d10`，Git 核验其为 `main` 提交 `3668a49e76467f50ed5daf3c5b3f7bc02b810502` 的祖先，且交付树一致。Porting Record、Ubuntu 和 macOS CI 各有成功结果。
 
@@ -699,3 +706,22 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - 用 `--vm-fault-init OS4_MERGED_FDT` 产生 Mach-O，SHA-256 `5ccc8edf40d2719d4eedf20302cb27d7157d25d5ba154f2239311dec6ac65f70`。用 `--h2-native-entry mapped-vm-fault-init` 封装 Android v0，5,623,808 字节，SHA-256 `41b987e6a2a4b7879410b98c36ecbc009b5b0f36142430a5120aa7ce1fe8ed09`。Android v0、gzip 和两层固件卷均通过回读。Image 窗口 `[0xa8080000, 0xafed0000)` 与 38 个已解析 FDT 保留区无交叠，另有 17 项未解析。相较 KMEM 实机候选，BootShim 和内层 19/21 个条目逐字节一致，仅诊断 Mach-O 和 ADT 改变。前一 `--kmem-startup` 模式重建的 Mach-O 与真机版一致。 27 项主机测试和 14 个 Porting Record 领域通过。
 - **实机（北京时间 2026-12-02 01:32:15）。** 获授权后执行 `adb reboot bootloader`，退出 0。Bootloader Fastboot 只读确认 shennong、已解锁、A 槽可启动且标记成功。`fastboot boot` 下载和启动分别用时 0.142 和 0.081 秒，均返回 OKAY，合计 0.265 秒，退出 0。操作者看到蓝带下方亮黄色 `0xffffee68`。01:33:16 只读 ADB 核验恢复原厂 `OS4.0.2.0.XNBCNXM`、A 槽、`sys.boot_completed=1`。
 - **下一项。** 固定 Mach-O 的 `STARTUP_SUB_ZALLOC` 含 129 条记录，首级包括 `zone_init`、`kmem_log_init`、`vm_btlog_init`。`osfmk/kern/startup.c:245–266` 的比较器不区分同级回调。实机验收本候选后，先核验 `zone_init` 的子映射与元数据页分配是否仍限于已有 RAM 窗口，再测试 ZALLOC 边界。
+
+
+### H3 ZALLOC 和 vm_mem_bootstrap 合并候选（2026-12-02）
+
+- 设备基线 `86f252eb2a4bf2ee4054d50ea21f8ebdb75ebf27`，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。依照 `osfmk/vm/vm_init.c:133–145` 与 `osfmk/kern/startup.c:433–452`，保留原始 `STARTUP_SUB_ZALLOC` 调度、`vm_mem_bootstrap` 后续原生指令和函数返回。在 `kernel_bootstrap` 内读回 `startup_phase == 7`，回到显示探针。范围截至 `machine_info` 后续写入前。
+- 使用 `--vm-mem-return OS4_MERGED_FDT` 与 `--h2-native-entry mapped-vm-mem-return`。Mach-O SHA-256 `5f55ec31e259f6f60f713e78b72c334828010678cfbcfde084340caa28dcce24`。首次构建超出插桩区 12 字节，改用范围内的 PC 相对读取后与既有 2,480 字节边界吻合。对照重建的 `--vm-fault-init` 保留逐字节一致。Android v0 为 5,627,904 字节，SHA-256 `0ad8219f5191091aaa2696323323121045a32a43e8ce188515e9d1f00bd048aa`。
+- 封装回读通过。BootShim、装载范围 `[0xa8080000, 0xafed0000)` 和内层 19/21 个条目与 `vm_fault_init` 真机候选一致。仅诊断 Mach-O 与 ADT 变化。38 个已解析的 FDT 保留区无交叠，17 项未知。27 项主机测试和 14 个 Porting Record 领域通过。
+- **上机前核验。** 固定 XNU 的 `osfmk/kern/zalloc.c:10059–10087,10132–10223` 区分虚址子映射和实际元数据页迁移。后者经 `osfmk/vm/vm_kern.c:1403–1425` 与 `osfmk/vm/vm_resident.c:6902–6942` 从 VM 空闲页队列取页。当前队列由已实测的 loader RAM 枚举建立，容量是否足够由本次实机验证。诊断 FV 沿用 RAM 模拟 EFI 变量，未加入 UFS 或持久化存储驱动。Windows 只读预检核对了镜像哈希、shennong / 23116PN5BC、原厂系统版本、A 槽和启动完成。
+- **真机传输。** 北京时间 2026-12-02 01:58:31，获授权执行 `adb reboot bootloader`（退出 0）及一次 `fastboot boot shennong-unixnu-uefi-h2.img`。只读 Fastboot 核验为 shennong、Bootloader Fastboot、已解锁、A 槽可启动。下载和 Booting 均为 OKAY，Fastboot 退出 0，总耗时 0.257 秒。原始日志留在仓库外。
+- **真机判读。** 操作者看到蓝带下方黄色。候选 Mach-O 反汇编 `0xfffffff0074188d0–0xfffffff0074188d8` 在开启 MMU 前向第 600 行写入黄色 `0xffffff00`。成功分支在同一位置写入 `0xff29f4c2`，失败分支写入 `0xffff0000`，见 `0xfffffff007418e84–0xfffffff007418e9c` 与 `scripts/build-shennong-xnu-entry.py` 中的 `mmu_pre_witness` 和 `draw_mmu_result`。屏幕结果与前置黄色标记一致。首次停止位置、ZALLOC 是否执行或返回、以及最终显示路径均待区分。北京时间 02:01:34，ADB 核验 shennong / 23116PN5BC、`OS4.0.2.0.XNBCNXM`、A 槽和 `sys.boot_completed=1`。
+- **17:30 复测构建（L3/L4）。** Android v0 SHA-256 `a040489bd62e4d89d46cca3caf946ccd91c329addc7b0f091ff458c8da57be23`，5,623,808 字节。分别画白色控制台确认、品红调度前、青色调度返回和绿色调用者返回。BootShim 与 Image 范围不变，内层 19/21 个条目未变，仅诊断 Mach-O 与 ADT 变化，38 个可解析的 FDT 保留区无交叠，17 项未知。
+- **17:30 真机传输。** 17:30:37 获授权执行一次 `fastboot boot shennong-unixnu-uefi-h2.img`。前置 ADB 重启退出 0。Fastboot 核验产品 shennong、Bootloader Fastboot、已解锁、A 槽可启动并标记成功。下载及 Booting 均返回 OKAY，退出 0，总耗时 0.270 秒。
+- **17:30 真机判读。** 北京时间 2026-12-02 17:30，照片显示蓝带下方依次为白色细带、品红细带和黄色。白色确认 MMU 开启后的原生帧缓冲控制台检查，品红确认 vm_fault_init 返回、阈值读回通过并到达 STARTUP_SUB_ZALLOC 调用前。青色调度返回和绿色 vm_mem_bootstrap 返回均未观察到。旧绘制路径在 EL1 写翻译检查失败时跳过输出，因此首个未返回的函数仍未知。原始照片、日志和镜像留在仓库外。
+- **17:30 测后恢复。** 只读 ADB 确认 shennong / 23116PN5BC 返回原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽，`sys.boot_completed=1`。该次单次授权已使用。
+- **ZALLOC 网格候选（L3/L4，设备基线 `86f252eb2a4bf2ee4054d50ea21f8ebdb75ebf27`）。** 使用 `--vm-zalloc-trace OS4_MERGED_FDT` 生成 Mach-O `eef494f5a2316e9ff487983f5e45611e968d80449cfc0ae6bf65cd88ff96745e`，再以 `--h2-native-entry mapped-vm-zalloc-trace` 封装 Android v0。镜像 SHA-256 `662bdf2d28fda22d57fee6fc6d9488f51ac4fa38216b19b86b3444e99d1bdf58`，5,632,000 字节。沿用通过实机测试的 BootShim、DarwinBoot 和 RAM 变量实现。两层 FV 回读显示仅诊断 Mach-O 与 ADT 两项变化。Image 范围 [0xa8080000, 0xafed0000)，38 个可解析的 FDT 保留区无交叠，17 项未知。
+- **回调顺序与绘制边界。** 原生 `BLR`、游标写回及三个内部原始调用都已反汇编核验，两个对照模式的 Mach-O 重建逐字节一致。使用固定 XNU `bsd/kern/qsort.c` 与 `osfmk/kern/startup.c:246–283` 的比较顺序排序 Mach-O 的 4,006 条启动记录。首行前三格按顺序是 `vm_btlog_init`、`kmem_log_init`、`zone_init`。完整映射见仓库外构建目录的 `zalloc-grid-map.tsv`。网格上方 24 行各 32 格，黑色未进入，品红已进入，绿色已返回。底行前三格对应 `zone_metadata_init`、`zone_meta_populate` ，以及 `zone_metadata_init` 中的直接 `kernel_memory_populate` 调用（固定 XNU `osfmk/kern/zalloc.c:10195,10220,10442`）。每格绘制前核对 EL1 可写翻译和物理范围。网格映射检查失败时尝试把原品红带改红后停住。若该色带也失去映射，仍可能没有新增屏幕输出。
+- **22:12 网格实机传输。** 2026-12-02 22:12:18（北京时间），经授权执行 `adb reboot bootloader`，退出 0。只读 Fastboot 核对 shennong、Bootloader Fastboot、已解锁及 A 槽可启动和已标记成功。22:12:29 对 `662bdf2d28fda22d57fee6fc6d9488f51ac4fa38216b19b86b3444e99d1bdf58` 执行一次 `fastboot boot shennong-unixnu-uefi-h2.img`，下载及 Booting 均为 OKAY，退出 0，总耗时 0.266 秒。
+- **22:12 网格照片。** 首行第 1–6 格为绿色，第 7 格为品红。按构建记录的 `zalloc-grid-map.tsv`，`vm_btlog_init`、`kmem_log_init`、`zone_init`、`vm_kernel_boostraped`、`zleak_init` 和 `vm_page_module_init` 的返回标记均可见。第 7 格是 `kalloc_init` 的进入标记。底行三格均绿，确认 `zone_metadata_init`、`zone_meta_populate` 及嵌套的 `kernel_memory_populate` 均已返回。仍未见 ZALLOC 调度或 `vm_mem_bootstrap` 返回色带。照片 SHA-256 `19ebd563a2428964222b4ae90e39fbb2d29b7712c47de2dc50d1a69b82f2b4e3`，原件与传输日志留在仓库外。北京时间 22:18:37，只读 ADB 验证 shennong / 23116PN5BC 回到原厂 Android 17、OS4.0.2.0.XNBCNXM、A 槽，sys.boot_completed=1。
+- **下一项。** 定位 `kalloc_init` 内部首个未返回的调用。调度和 VM 调用者均返回后，将 `machine_info` 写入、原始 `atm_init` 和截至 `STARTUP_SUB_OSLOG`（阶段值 12）的调度作为同一个候选边界。固定 Mach-O 的 `_kernel_bootstrap` 在 `0xfffffff0072c7bd0` 调用 `_atm_init`，在 `0xfffffff0072c7bd8` 调用启动调度器，来源为构建产物反汇编与 `osfmk/kern/startup.c:436–452`。当前官网设备记录仍引用历史快照 `acea8aa` 的 E 阶段 IOMedia 发布依据来自 iPadOS 17.7.11 供体，根卷挂载仍是独立验收项。

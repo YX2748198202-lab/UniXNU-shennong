@@ -2,6 +2,15 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **ZALLOC 网格实机定位到 `kalloc_init`（H3/L7 检查点）。** 北京时间 2026-12-02 22:12，候选 `662bdf2d` 的 Fastboot 下载和启动均为 OKAY，退出 0。照片显示首行前六格绿、第七格品红，底行三格全绿。按固定启动表，首六个回调返回，`kalloc_init` 已进入但返回未观察到。三个 zone 元数据调用均返回。下一项定位 `kalloc_init` 内部调用。
+
+- **ZALLOC 网格候选封装并回读通过（L3/L4）。** ZALLOC 回调网格版 SHA-256 `662bdf2d28fda22d57fee6fc6d9488f51ac4fa38216b19b86b3444e99d1bdf58`。一次全屏照片覆盖原生回调进入与返回、三个 zone 元数据调用，以及 ZALLOC 与 VM 调用者返回标记。主机已读回 Android v0、两层 FV、Mach-O、ADT 和五处插桩。本轮照片判读见上。 [镜像与看图方法](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **合并诊断已确认到达 ZALLOC 调用前（H3/L7 检查点）。** 北京时间 2026-12-02 17:30，照片显示蓝带下方依次为白色细带、品红细带和黄色。白色确认 MMU 开启后的原生帧缓冲控制台检查，品红确认 vm_fault_init 返回、阈值读回通过并到达 STARTUP_SUB_ZALLOC 调用前。青色调度返回和绿色 vm_mem_bootstrap 返回均未观察到。原厂 Android 17 已通过只读 ADB 确认恢复。 [实机与构建记录](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **ZALLOC 与 `vm_mem_bootstrap` 合并候选上机，早期 VM 仍待验收。** 北京时间 2026-12-02 01:58，`0ad8219f` 临时启动的 Fastboot 下载与 Booting 均为 OKAY，退出 0。操作者看到蓝带下方为黄色，与镜像的 MMU 切换前标记一致。未观察到表示阶段 7 已返回的亮青绿色。02:01 只读 ADB 确认原厂 Android 已恢复。17:30 的复测见上。 [构建与验收](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+- **`vm_fault_init` 已同步到 GitHub `main`。** PR #44 的交付提交为 `cbf2bb23f5103542855ee21e17ba0d23d77b70be`。核验远端 `main` 为 `86f252eb2a4bf2ee4054d50ea21f8ebdb75ebf27`，交付提交为其祖先，且树一致。Porting Record、Ubuntu、macOS CI 各有成功结果。
+
 - **`vm_fault_init` 已通过 H3/L7 实机检查。** 北京时间 2026-12-02 01:32，亮黄色带确认原始函数返回且阈值读回满足 `0 < threshold < sane_size`。01:33 只读 ADB 确认恢复原厂 Android。下一个候选合并 ZALLOC 调度和 `vm_mem_bootstrap` 返回验证。 [构建与验收](engineering-state.md#h3-vm_fault_init-返回候选2026-12-02)
 - **`STARTUP_SUB_KMEM` 已同步到 GitHub `main`。** PR #43 的交付提交为 `7b5586be6fbffd9bfa934d90941cdecf125f2d10`，Git 核验其为 `main` 提交 `3668a49e76467f50ed5daf3c5b3f7bc02b810502` 的祖先，且交付树一致。Porting Record、Ubuntu 和 macOS CI 各有成功结果。
 

@@ -31,7 +31,7 @@ H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-sta
                             "mapped-vm-segments", "mapped-vm-protection", "mapped-vm-ttbr",
                             "mapped-vm-active", "mapped-vm-return", "mapped-arm-init-console",
                             "mapped-arm-init-kprintf", "mapped-arm-init-video", "mapped-arm-init-text", "mapped-arm-init-timebase",
-                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init")
+                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace")
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -175,6 +175,8 @@ H3_VM_KERNEL_SHA256 = {
     "mapped-kmem-init": "4a21cee812eeff18955e861e8a1c441fed4153cf21b51a36d26473167c49520f",
     "mapped-kmem-startup": "14a43c6794da5201b6bc835b32ce7f04ea5b1ef1bd5f969f3ab85583da1b001d",
     "mapped-vm-fault-init": "5ccc8edf40d2719d4eedf20302cb27d7157d25d5ba154f2239311dec6ac65f70",
+    "mapped-vm-mem-return": "3e2106dffc4adc1556c9afce182c32d5665628d3cbb8b6392cdbee9872cb0195",
+    "mapped-vm-zalloc-trace": "eef494f5a2316e9ff487983f5e45611e968d80449cfc0ae6bf65cd88ff96745e",
 }
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
 H3_STARTUP_INIT_KERNEL_SHA256 = "52e5024330bc17b7d7a214f285506729060369bf3bce786547d4430ff8350410"
@@ -595,6 +597,8 @@ def main():
                 "mapped-kmem-init": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-kmem-startup": H3_VM_RETURN_ADT_SHAPE_SHA256,
                 "mapped-vm-fault-init": H3_VM_RETURN_ADT_SHAPE_SHA256,
+                "mapped-vm-mem-return": H3_VM_RETURN_ADT_SHAPE_SHA256,
+                "mapped-vm-zalloc-trace": H3_VM_RETURN_ADT_SHAPE_SHA256,
             }.get(args.h2_native_entry, H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
             expected = (H3_VM_KERNEL_SHA256[args.h2_native_entry], adt_shape_sha256)
         if fixture_digests != expected:
@@ -607,7 +611,7 @@ def main():
     packing = runpy.run_path(str(ROOT / "scripts/build-h1-sec.py"))
     dtb = args.dtb.read_bytes()
     allowed_dtb_digests = {packing["STOCK_DTB_SHA256"]}
-    if args.h2_native_entry in ("mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init"):
+    if args.h2_native_entry in ("mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace"):
         allowed_dtb_digests.add(packing["OS4_STOCK_DTB_SHA256"])
     if hashlib.sha256(dtb).hexdigest() not in allowed_dtb_digests:
         raise ValueError("unexpected stock merged FDT for this firmware profile")

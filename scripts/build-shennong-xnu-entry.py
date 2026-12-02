@@ -93,10 +93,16 @@ modes.add_argument("--kmem-startup", type=Path, metavar="STOCK_FDT",
                    help="verify the native STARTUP_SUB_KMEM phase before vm_fault_init")
 modes.add_argument("--vm-fault-init", type=Path, metavar="STOCK_FDT",
                    help="verify native vm_fault_init returns with a bounded throttle threshold")
+modes.add_argument("--vm-mem-return", type=Path, metavar="STOCK_FDT",
+                   help="verify ZALLOC and the full vm_mem_bootstrap caller return in one boot")
+modes.add_argument("--vm-zalloc-trace", type=Path, metavar="STOCK_FDT",
+                   help="trace native ZALLOC callback progress and VM bootstrap return")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-kmem_startup_fdt = args.kmem_startup or args.vm_fault_init
+vm_mem_fdt = args.vm_mem_return or args.vm_zalloc_trace
+vm_fault_fdt = args.vm_fault_init or vm_mem_fdt
+kmem_startup_fdt = args.kmem_startup or vm_fault_fdt
 kmem_init_fdt = args.kmem_init or kmem_startup_fdt
 vm_map_init_fdt = args.vm_map_init or kmem_init_fdt
 vm_object_bootstrap_fdt = args.vm_object_bootstrap or vm_map_init_fdt
@@ -375,6 +381,7 @@ if startup_fdt is not None:
     }
     for address, name in startup_symbols.values():
         assert f"{address:016x} {name}\n" in symtab
+if startup_fdt is not None or args.vm_zalloc_trace is not None:
     first_entry = 0xfffffff007b0c000
     end_entries = 0xfffffff007b23790
     for segment_vm, _, file_start, file_length in segments.values():
@@ -383,6 +390,13 @@ if startup_fdt is not None:
             end = start + end_entries - first_entry
             entries = list(struct.iter_unpack("<IIQQ", binary[start:end]))
             first_unrun = first_entry + sum(subsystem <= 3 for subsystem, *_ in entries) * 24
+            if args.vm_zalloc_trace is not None:
+                first_zalloc = first_entry + sum(subsystem < 7 for subsystem, *_ in entries) * 24
+                zalloc_entries = [entry for entry in entries if entry[0] == 7]
+                assert len(zalloc_entries) == 768
+                assert {callback for _, rank, callback, _ in zalloc_entries if rank == 0} == {
+                    0xfffffff0079db7e4, 0xfffffff0079de1d4, 0xfffffff0079dfd54,
+                }
             assert first_entry < first_unrun < end_entries
             break
     else:
@@ -841,7 +855,7 @@ if arm_init_console is not None:
                                                         assert le_u32(binary, mapped(0xfffffff0079d8f74)) == 0xb90282b3
                                                         video_symbols["kmem_startup_phase"] = (
                                                             0xfffffff007169280, "s _startup_phase")
-                                                        if args.vm_fault_init is not None:
+                                                        if vm_fault_fdt is not None:
                                                             vm_fault_return_call = 0xfffffff0079dcd58
                                                             assert struct.unpack_from("<3I", binary, mapped(kmem_startup_return_call + 12)) == (
                                                                 0x97ffff58, 0x528000e0, 0x97fff048)
@@ -850,6 +864,43 @@ if arm_init_console is not None:
                                                                 "vm_fault_threshold": (0xfffffff007a76868, "S _vm_hard_throttle_threshold"),
                                                                 "vm_fault_sane_size": (0xfffffff007a8c1e8, "S _sane_size"),
                                                             })
+                                                            if vm_mem_fdt is not None:
+                                                                vm_zalloc_return_call = vm_fault_return_call + 8
+                                                                vm_mem_return_call = 0xfffffff0072c7b54
+                                                                # The video profile already bypasses this BCM2837-only block.
+                                                                vm_trace_start = 0xfffffff0079a6018
+                                                                vm_trace_end = 0xfffffff0079a6094
+                                                                assert le_u32(binary, mapped(vm_trace_start)) == 0x72a781e0
+                                                                assert le_u32(binary, mapped(vm_trace_end - 4)) == 0x94010424
+                                                                assert le_u32(binary, mapped(vm_zalloc_return_call)) == 0xd0ffbc88
+                                                                assert video_symbols["kmem_kernel_map"][0] & ~0xfff == 0xfffffff00716e000
+                                                                assert struct.unpack_from("<3I", binary, mapped(vm_mem_return_call - 4)) == (
+                                                                    0x941c5460, 0xb0003e28, 0xd503201f)
+                                                                assert struct.unpack_from("<3I", binary, mapped(0xfffffff0079dcd84)) == (
+                                                                    0xa9417bfd, 0x910083ff, 0xd65f03c0)
+            if args.vm_zalloc_trace is not None:
+                # The tail of the ARM64 lock code is zero-filled alignment padding
+                # before the exception vectors in the fixed executable segment.
+                zalloc_trace_start = 0xfffffff007413b34
+                zalloc_trace_end = 0xfffffff007414000
+                assert le_u32(binary, mapped(zalloc_trace_start - 4)) == 0x941734d7
+                assert f"{zalloc_trace_end:016x} S _ExceptionVectorsBase\n" in symtab
+                assert not any(binary[mapped(zalloc_trace_start):mapped(zalloc_trace_end)])
+                callback_enter, callback_return = 0xfffffff0079d8f28, 0xfffffff0079d8f30
+                assert struct.unpack_from("<4I", binary, mapped(callback_enter)) == (
+                    0xa94082e8, 0xd63f0100, 0x910062f7, 0xf904f6d7)
+                zalloc_stage_calls = (
+                    (0xfffffff0079db948, 0xfffffff0079dae58, "zalloc_metadata"),
+                    (0xfffffff0079db11c, 0xfffffff0072fa08c, "zalloc_meta_populate"),
+                    (0xfffffff0079db1d8, 0xfffffff007357e00, "zalloc_memory_populate"),
+                )
+                for at, target, name in zalloc_stage_calls:
+                    assert binary[mapped(at):mapped(at) + 4] == branch(at, target, link=True)
+                    video_symbols[name] = (target, {
+                        "zalloc_metadata": "s _zone_metadata_init",
+                        "zalloc_meta_populate": "s _zone_meta_populate",
+                        "zalloc_memory_populate": "s _kernel_memory_populate",
+                    }[name])
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -1721,8 +1772,26 @@ arm_init_console_witness:
 
     // Put the witnesses after the native instructions this candidate runs.
     .pushsection .shennong_platform, "ax"
+#ifdef SHENNONG_VM_MEM_RETURN
+    // Each checkpoint occupies a separate 64 KiB strip inside the yellow
+    // band painted before MMU enable. Earlier strips survive a later stop.
+    .macro vm_trace_mark offset, color
+    // Keep the four page-aligned strips inside the existing rows 600–649.
+    .if (\offset & 0xfff) || (\offset < 5760 * 600) || (\offset + 0x10000 > 5760 * 650)
+    .error "VM trace strip outside the verified framebuffer band"
+    .endif
+    mov x14, #\offset
+    mov w15, #\color
+    adr x17, 99f
+    b vm_trace_draw
+99:
+    .endm
+#endif
 platform_guard:
     b.ne platform_failed
+#ifdef SHENNONG_VM_MEM_RETURN
+    vm_trace_mark 0x350000, 0xffffffff
+#endif
     // Keep IRQ/FIQ masked and take the no-controller path in Platform Expert.
     mrs x8, daif
     and x8, x8, #0xc0
@@ -1853,6 +1922,17 @@ vm_page_init_witness:
     .popsection
 #elif defined(SHENNONG_VM_PAGE_ALLOC)
     .pushsection .shennong_vm_page_alloc, "ax"
+
+    // In the combined checkpoint, use one instruction for data within
+    // the signed LDR literal range. Keep earlier profiles reproducible.
+    .macro vm_load_near dest, symbol, scratch
+#ifdef SHENNONG_VM_MEM_RETURN
+    ldr \dest, \symbol
+#else
+    adrp \scratch, \symbol
+    ldr \dest, [\scratch, :lo12:\symbol]
+#endif
+    .endm
 vm_page_alloc_witness:
     // Native startup has returned and published both allocation addresses.
     adrp x8, xnu_vm_alloc_phase
@@ -1992,12 +2072,10 @@ vm_page_array_witness:
     b.ne vm_page_array_fail
     mov w9, #48
     umaddl x10, w23, w9, x11
-    adrp x8, xnu_vm_page_array_end
-    ldr x8, [x8, :lo12:xnu_vm_page_array_end]
+    vm_load_near x8, xnu_vm_page_array_end, x8
     cmp x8, x10
     b.ne vm_page_array_fail
-    adrp x8, xnu_vm_alloc_virt_start
-    ldr x8, [x8, :lo12:xnu_vm_alloc_virt_start]
+    vm_load_near x8, xnu_vm_alloc_virt_start, x8
     cmp x8, x10
     b.ne vm_page_array_fail
     adds x10, x10, #0xfff
@@ -2078,31 +2156,26 @@ vm_first_page_witness:
     b.ne vm_page_array_fail
 #ifdef SHENNONG_PMAP_FIRST_FREE
     // Keep the native loop bounded to the first normal-queue release.
-    adrp x8, xnu_vm_himemory_mode
-    ldr w8, [x8, :lo12:xnu_vm_himemory_mode]
+    vm_load_near w8, xnu_vm_himemory_mode, x8
     cmp w8, #1
     b.ne vm_page_array_fail
     adrp x8, xnu_vm_fill
     ldrb w8, [x8, :lo12:xnu_vm_fill]
     cbnz w8, vm_page_array_fail
-    adrp x8, xnu_vm_lopage_free_limit
-    ldr w8, [x8, :lo12:xnu_vm_lopage_free_limit]
+    vm_load_near w8, xnu_vm_lopage_free_limit, x8
     cbnz w8, vm_page_array_fail
-    adrp x8, xnu_vm_page_secluded_target
-    ldr w8, [x8, :lo12:xnu_vm_page_secluded_target]
+    vm_load_near w8, xnu_vm_page_secluded_target, x8
     cbnz w8, vm_page_array_fail
 #ifdef SHENNONG_PMAP_RETURN
     // Native releases index the 128 queue heads via this mask.
-    adrp x8, xnu_vm_colors
-    ldr w9, [x8, :lo12:xnu_vm_colors]
+    vm_load_near w9, xnu_vm_colors, x8
     cbz w9, vm_page_array_fail
     cmp w9, #128
     b.hi vm_page_array_fail
     sub w10, w9, #1
     tst w9, w10
     b.ne vm_page_array_fail
-    adrp x8, xnu_vm_color_mask
-    ldr w8, [x8, :lo12:xnu_vm_color_mask]
+    vm_load_near w8, xnu_vm_color_mask, x8
     cmp w8, w10
     b.ne vm_page_array_fail
 #endif
@@ -2115,11 +2188,9 @@ vm_first_free_readback:
     // ARM64 uses phys_page & vm_color_mask. Verify the color before indexing
     // the native array of 128 heads with 64-byte stride.
     ldr w10, [sp, #0x4c]
-    adrp x8, xnu_vm_color_mask
-    ldr w8, [x8, :lo12:xnu_vm_color_mask]
+    vm_load_near w8, xnu_vm_color_mask, x8
     and w10, w10, w8
-    adrp x8, xnu_vm_colors
-    ldr w8, [x8, :lo12:xnu_vm_colors]
+    vm_load_near w8, xnu_vm_colors, x8
     cmp w10, w8
     b.hs vm_page_array_fail
     cmp w10, #128
@@ -2130,12 +2201,10 @@ vm_first_free_readback:
     lsr x12, x9, #6
     eor w12, w12, #0x80000000
 
-    adrp x8, xnu_vm_pages_count
-    ldr w8, [x8, :lo12:xnu_vm_pages_count]
+    vm_load_near w8, xnu_vm_pages_count, x8
     cmp w8, w14
     b.ne vm_page_array_fail
-    adrp x8, xnu_vm_page_free_count
-    ldr w8, [x8, :lo12:xnu_vm_page_free_count]
+    vm_load_near w8, xnu_vm_page_free_count, x8
     cmp w8, w14
     b.ne vm_page_array_fail
     ldp w10, w13, [x9]
@@ -2196,12 +2265,10 @@ vm_pmap_batch_release:
 vm_pmap_batch_last:
     b.hi vm_page_array_fail
 
-    adrp x8, xnu_vm_pages_count
-    ldr w8, [x8, :lo12:xnu_vm_pages_count]
+    vm_load_near w8, xnu_vm_pages_count, x8
     cmp w8, #256
     b.ne vm_page_array_fail
-    adrp x8, xnu_vm_page_free_count
-    ldr w8, [x8, :lo12:xnu_vm_page_free_count]
+    vm_load_near w8, xnu_vm_page_free_count, x8
     cmp w8, #256
     b.ne vm_page_array_fail
     adrp x8, xnu_vm_first_phys_ppnum
@@ -2233,8 +2300,7 @@ vm_pmap_batch_last:
     sub w6, w5, #1
     tst w5, w6
     b.ne vm_page_array_fail
-    adrp x8, xnu_vm_color_mask
-    ldr w8, [x8, :lo12:xnu_vm_color_mask]
+    vm_load_near w8, xnu_vm_color_mask, x8
     cmp w8, w6
     b.ne vm_page_array_fail
 
@@ -2316,8 +2382,7 @@ vm_pmap_return_tail:
     adrp x8, xnu_avail_page_count
     ldr w8, [x8, :lo12:xnu_avail_page_count]
     cbnz w8, vm_page_array_fail
-    adrp x8, xnu_vm_first_phys_ppnum
-    ldr w8, [x8, :lo12:xnu_vm_first_phys_ppnum]
+    vm_load_near w8, xnu_vm_first_phys_ppnum, x8
     subs x10, x10, x8, lsl #12
     b.ls vm_page_array_fail
     ldr w8, [x25, #0xb2c] // Original load of vm_pages_count.
@@ -2327,14 +2392,11 @@ vm_pmap_return_tail:
     ldr w9, [x9, :lo12:xnu_vm_page_free_count]
     cmp w8, w9
     b.ne vm_page_array_fail
-    adrp x9, xnu_vm_delayed_count
-    ldr w9, [x9, :lo12:xnu_vm_delayed_count]
+    vm_load_near w9, xnu_vm_delayed_count, x9
     cbnz w9, vm_page_array_fail
-    adrp x9, xnu_vm_pressure_enabled
-    ldr w9, [x9, :lo12:xnu_vm_pressure_enabled]
+    vm_load_near w9, xnu_vm_pressure_enabled, x9
     cbnz w9, vm_page_array_fail
-    adrp x9, xnu_vm_pressure_limit
-    ldr w9, [x9, :lo12:xnu_vm_pressure_limit]
+    vm_load_near w9, xnu_vm_pressure_limit, x9
     cmp w8, w9
     b.ls vm_page_array_fail
     b xnu_pmap_return_tail_resume
@@ -2356,16 +2418,14 @@ vm_pmap_return_witness:
     and x10, x10, #0xfffffffffffff000
     cmp x9, x10
     b.hs vm_page_alloc_fail
-    adrp x8, xnu_vm_page_array_end
-    ldr x8, [x8, :lo12:xnu_vm_page_array_end]
+    vm_load_near x8, xnu_vm_page_array_end, x8
     adds x8, x8, #0xfff
     b.cs vm_page_alloc_fail
     and x8, x8, #0xfffffffffffff000
     cmp x9, x8
     b.ne vm_page_alloc_fail
 
-    adrp x8, xnu_vm_pages_count
-    ldr w9, [x8, :lo12:xnu_vm_pages_count]
+    vm_load_near w9, xnu_vm_pages_count, x8
 #ifdef SHENNONG_VM_FAULT_INIT
     ldr w8, xnu_vm_page_pages
 #else
@@ -2374,8 +2434,7 @@ vm_pmap_return_witness:
 #endif
     cmp w9, w8
     b.ne vm_page_alloc_fail
-    adrp x8, xnu_vm_memorystatus_available
-    ldr w8, [x8, :lo12:xnu_vm_memorystatus_available]
+    vm_load_near w8, xnu_vm_memorystatus_available, x8
     cmp w9, w8
     b.ne vm_page_alloc_fail
 #ifdef SHENNONG_VM_PAGE_RETURN
@@ -2401,8 +2460,7 @@ vm_page_return_witness:
 #ifdef SHENNONG_VM_FAULT_INIT
     ldr x9, xnu_vm_max_mem
 #else
-    adrp x8, xnu_vm_max_mem
-    ldr x9, [x8, :lo12:xnu_vm_max_mem]
+    vm_load_near x9, xnu_vm_max_mem, x8
 #endif
     lsr x9, x9, #12
     lsr x8, x9, #32
@@ -2416,14 +2474,12 @@ vm_page_return_witness:
 #ifdef SHENNONG_VM_FAULT_INIT
     ldr w11, xnu_vm_lopage_free_count
 #else
-    adrp x8, xnu_vm_lopage_free_count
-    ldr w11, [x8, :lo12:xnu_vm_lopage_free_count]
+    vm_load_near w11, xnu_vm_lopage_free_count, x8
 #endif
 #ifdef SHENNONG_VM_FAULT_INIT
     ldr w12, xnu_vm_secluded_count
 #else
-    adrp x8, xnu_vm_secluded_count
-    ldr w12, [x8, :lo12:xnu_vm_secluded_count]
+    vm_load_near w12, xnu_vm_secluded_count, x8
 #endif
     add x10, x10, x11
     add x10, x10, x12
@@ -2432,16 +2488,14 @@ vm_page_return_witness:
 #ifdef SHENNONG_VM_FAULT_INIT
     ldr w10, xnu_vm_page_wire_count
 #else
-    adrp x8, xnu_vm_page_wire_count
-    ldr w10, [x8, :lo12:xnu_vm_page_wire_count]
+    vm_load_near w10, xnu_vm_page_wire_count, x8
 #endif
     cmp x9, x10
     b.ne vm_page_return_fail
 #ifdef SHENNONG_VM_FAULT_INIT
     ldr w10, xnu_vm_initial_wire_count
 #else
-    adrp x8, xnu_vm_initial_wire_count
-    ldr w10, [x8, :lo12:xnu_vm_initial_wire_count]
+    vm_load_near w10, xnu_vm_initial_wire_count, x8
 #endif
     cmp x9, x10
 #ifdef SHENNONG_ZONE_BOOTSTRAP
@@ -2647,11 +2701,37 @@ vm_fault_return_witness:
     cbz x8, vm_page_return_fail
     ldr x9, xnu_vm_fault_sane_size
     cmp x8, x9
+#ifdef SHENNONG_VM_MEM_RETURN
+    b.hs vm_page_return_fail
+    vm_trace_mark 0x360000, 0xffff00ff
+#ifdef SHENNONG_VM_ZALLOC_TRACE
+    b zalloc_grid_reset
+#else
+    mov w0, #7  // Restore the original dispatcher argument.
+    b xnu_vm_fault_resume
+#endif
+
+vm_mem_return_witness:
+    // vm_mem_bootstrap restored its own frame. Only kernel_bootstrap's
+    // 0x60-byte frame remains when we return to the diagnostic display.
+    adrp x8, xnu_kmem_startup_phase
+    ldr w8, [x8, :lo12:xnu_kmem_startup_phase]
+    cmp w8, #7
+    cset x16, eq
+    cbz x16, vm_mem_return_finish
+    vm_trace_mark 0x380000, 0xff00ff00
+vm_mem_return_finish:
+    mov x15, x16
+    add sp, sp, #0x60
+    b console_restore_tables
+#else
     cset x15, lo
+    b vm_page_return_finish
+#endif
 #else
     cset x15, eq
-#endif
     b vm_page_return_finish
+#endif
 #endif
 #endif
 #endif
@@ -2845,6 +2925,174 @@ vm_page_alloc_finish:
     ldr x22, [sp, #0x60]
     add sp, sp, #0x110
     b console_restore_tables
+    .popsection
+#endif
+#ifdef SHENNONG_VM_MEM_RETURN
+    // XNU's video alias is live here. Check all 16 writable 4 KiB
+    // translations before making any store. The existing video profile
+    // proved the base page on hardware. x17 is the return PC and LR is
+    // untouched, so the hooks do not introduce a native stack frame.
+    .pushsection .shennong_vm_trace, "ax"
+vm_trace_draw:
+    ldr x8, xnu_vinfo + 16
+    tst x8, #0xfff
+    b.ne vm_trace_done
+    add x8, x8, x14
+    mov x10, #0xfc400000
+    add x10, x10, x14
+    add x11, x8, #0x10, lsl #12
+    mov x12, x8
+vm_trace_check_page:
+    at s1e1w, x12
+    isb
+    mrs x9, par_el1
+    tbnz x9, #0, vm_trace_done
+    and x9, x9, #0x000ffffffffff000
+    cmp x9, x10
+    b.ne vm_trace_done
+    add x12, x12, #1, lsl #12
+    add x10, x10, #1, lsl #12
+    cmp x12, x11
+    b.lo vm_trace_check_page
+vm_trace_paint:
+    str w15, [x8], #4
+    cmp x8, x11
+    b.lo vm_trace_paint
+    dsb sy
+vm_trace_done:
+    br x17
+
+vm_zalloc_return_witness:
+    vm_trace_mark 0x370000, 0xff00ffff
+    adrp x8, xnu_kmem_kernel_map  // Replay the displaced page address.
+    b xnu_vm_zalloc_resume
+    .popsection
+#endif
+#ifdef SHENNONG_VM_ZALLOC_TRACE
+    .pushsection .shennong_zalloc_trace, "ax"
+    .equ zalloc_enter_color, 0xffff00ff
+    .equ zalloc_return_color, 0xff00ff00
+
+zalloc_grid_reset:
+    // Only this pre-dispatch hook clears the tiles. Keep the earlier bands.
+    mov w3, #0
+zalloc_grid_reset_tile:
+    mov w14, w3
+    mov w15, #0xff000000
+    bl zalloc_grid_draw
+    add w3, w3, #1
+    cmp w3, #771
+    b.lo zalloc_grid_reset_tile
+    mov w0, #7
+    b xnu_vm_fault_resume
+
+zalloc_callback_enter:
+    cmp w19, #7
+    b.ne zalloc_callback_enter_resume
+    mov w15, #zalloc_enter_color
+    bl zalloc_callback_index
+    bl zalloc_grid_draw
+zalloc_callback_enter_resume:
+    ldp x8, x0, [x23, #8]
+    b xnu_zalloc_callback_enter_resume  // Execute the original BLR.
+
+zalloc_callback_return:
+    cmp w19, #7
+    b.ne zalloc_callback_return_resume
+    mov w15, #zalloc_return_color
+    bl zalloc_callback_index
+    bl zalloc_grid_draw
+zalloc_callback_return_resume:
+    add x23, x23, #24
+    b xnu_zalloc_callback_return_resume
+
+zalloc_callback_index:
+    // x23 is the live sorted startup cursor, before the native increment.
+    adrp x8, xnu_first_zalloc
+    add x8, x8, :lo12:xnu_first_zalloc
+    sub x8, x23, x8
+    mov x9, #24
+    udiv x14, x8, x9
+    msub x8, x14, x9, x8
+    cbnz x8, zalloc_trace_failed
+    cmp x14, #768
+    b.hs zalloc_trace_failed
+    ret
+
+    .macro zalloc_stage name, cell
+\name\()_witness:
+    str x30, [sp, #-16]!
+    mov w14, #\cell
+    mov w15, #zalloc_enter_color
+    bl zalloc_grid_draw
+    bl xnu_\name
+    mov w14, #\cell
+    mov w15, #zalloc_return_color
+    bl zalloc_grid_draw
+    ldr x30, [sp], #16
+    ret
+    .endm
+    zalloc_stage zalloc_metadata, 768
+    zalloc_stage zalloc_meta_populate, 769
+    zalloc_stage zalloc_memory_populate, 770
+
+zalloc_grid_draw:
+    // 32 columns by 25 rows. Each 32x8 tile occupies a 40x12 cell.
+    // Use only x8-x17 so the original callback arguments survive.
+    lsr w9, w14, #5
+    and w10, w14, #31
+    mov w11, #12
+    mov w12, #672
+    madd w9, w9, w11, w12
+    mov w11, #160
+    mov w12, #320
+    madd w10, w10, w11, w12
+    mov x13, #5760
+    madd w14, w9, w13, w10
+    adrp x8, xnu_vinfo + 16
+    ldr x8, [x8, :lo12:xnu_vinfo + 16]
+    tst x8, #0xfff
+    b.ne zalloc_trace_failed
+    add x8, x8, x14
+    and x12, x8, #0xfffffffffffff000
+    and x14, x14, #0xfffffffffffff000
+    mov x10, #0xfc400000
+    add x10, x10, x14
+    mov x11, #(7 * 5760 + 127)
+    add x11, x8, x11
+    and x11, x11, #0xfffffffffffff000
+zalloc_grid_check_page:
+    at s1e1w, x12
+    isb
+    mrs x9, par_el1
+    tbnz x9, #0, zalloc_trace_failed
+    and x9, x9, #0x000ffffffffff000
+    cmp x9, x10
+    b.ne zalloc_trace_failed
+    add x12, x12, #1, lsl #12
+    add x10, x10, #1, lsl #12
+    cmp x12, x11
+    b.ls zalloc_grid_check_page
+
+    mov w11, #8
+zalloc_grid_row:
+    mov x12, x8
+    add x9, x8, #128
+zalloc_grid_pixel:
+    stp w15, w15, [x12], #8
+    cmp x12, x9
+    b.lo zalloc_grid_pixel
+    add x8, x8, x13
+    subs w11, w11, #1
+    b.ne zalloc_grid_row
+    dsb sy
+    ret
+
+zalloc_trace_failed:
+    // Report failure on the previously checked magenta strip if still mapped.
+    // Never store through an invalid framebuffer translation.
+    vm_trace_mark 0x360000, 0xffff0000
+    b halt
     .popsection
 #endif
 #elif defined(SHENNONG_ARM_INIT_TEXT)
@@ -3587,7 +3835,10 @@ mmu_identity_return:
     tst x9, x10
     b.ne halt
     cbz x16, mmu_failed
-#if defined(SHENNONG_VM_FAULT_INIT)
+#if defined(SHENNONG_VM_MEM_RETURN)
+    // Keep all checkpoints visible after successfully restoring the MMU.
+    b halt
+#elif defined(SHENNONG_VM_FAULT_INIT)
     // Bright yellow confirms native vm_fault_init published a bounded threshold.
     mov w15, #0xee68
     movk w15, #0xffff, lsl #16
@@ -4003,10 +4254,23 @@ if vm_mappings is not None:
                                                             cc.append('-DSHENNONG_KMEM_STARTUP')
                                                             linked_symbols.append(
                                                                 f'--defsym=xnu_kmem_return_resume={kmem_return_call + 4:#x}')
-                                                            if args.vm_fault_init is not None:
+                                                            if vm_fault_fdt is not None:
                                                                 cc.append('-DSHENNONG_VM_FAULT_INIT')
                                                                 linked_symbols.append(
                                                                     f'--defsym=xnu_kmem_startup_return_resume={kmem_startup_return_call + 4:#x}')
+                                                                if vm_mem_fdt is not None:
+                                                                    cc.append('-DSHENNONG_VM_MEM_RETURN')
+                                                                    if args.vm_zalloc_trace is not None:
+                                                                        cc.append('-DSHENNONG_VM_ZALLOC_TRACE')
+                                                                        linked_symbols.extend([
+                                                                            f'--defsym=xnu_first_zalloc={first_zalloc:#x}',
+                                                                            f'--defsym=xnu_zalloc_callback_enter_resume={callback_enter + 4:#x}',
+                                                                            f'--defsym=xnu_zalloc_callback_return_resume={callback_return + 4:#x}',
+                                                                        ])
+                                                                    linked_symbols.append(
+                                                                        f'--defsym=xnu_vm_fault_resume={vm_fault_return_call + 4:#x}')
+                                                                    linked_symbols.append(
+                                                                        f'--defsym=xnu_vm_zalloc_resume={vm_zalloc_return_call + 4:#x}')
                     if vm_bucket_init_fdt is not None:
                         linked_symbols.append(f'--defsym=xnu_vm_bucket_resume={vm_page_alloc_hook + 4:#x}')
                     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
@@ -4045,6 +4309,10 @@ elif arm_init_timebase is not None:
         section_layout.append(f'--section-start=.shennong_vm_page_init={vm_page_init_hook:#x}')
     if vm_page_alloc_fdt is not None:
         section_layout.append(f'--section-start=.shennong_vm_page_alloc={vm_page_alloc_patch_start:#x}')
+    if vm_mem_fdt is not None:
+        section_layout.append(f'--section-start=.shennong_vm_trace={vm_trace_start:#x}')
+    if args.vm_zalloc_trace is not None:
+        section_layout.append(f'--section-start=.shennong_zalloc_trace={zalloc_trace_start:#x}')
     main_section = ['--only-section=.text']
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, *section_layout,
                 '-e', '_start', out/'entry.o', '-o', entry_elf], check=True)
@@ -4116,6 +4384,35 @@ if arm_init_video is not None:
     offset = mapped(panic_log)
     modified[offset:offset + 4] = struct.pack("<I", 0x52800034)  # mov w20, #1
     modified[offset + 4:offset + 8] = branch(panic_log + 4, 0xfffffff0079a6094)
+    if vm_mem_fdt is not None:
+        trace_bin = out / 'vm-trace.bin'
+        subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_vm_trace',
+                        entry_elf, trace_bin], check=True)
+        trace = trace_bin.read_bytes()
+        trace_offset = mapped(vm_trace_start)
+        assert 0 < len(trace) <= vm_trace_end - vm_trace_start
+        assert mapped(vm_trace_start + len(trace) - 1) == trace_offset + len(trace) - 1
+        assert f"{vm_trace_start:016x} t vm_trace_draw\n" in symbols
+        modified[trace_offset:trace_offset + len(trace)] = trace
+
+if args.vm_zalloc_trace is not None:
+    zalloc_trace_bin = out / 'zalloc-trace.bin'
+    subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_zalloc_trace',
+                    entry_elf, zalloc_trace_bin], check=True)
+    zalloc_trace = zalloc_trace_bin.read_bytes()
+    assert 0 < len(zalloc_trace) <= zalloc_trace_end - zalloc_trace_start
+    zalloc_trace_offset = mapped(zalloc_trace_start)
+    modified[zalloc_trace_offset:zalloc_trace_offset + len(zalloc_trace)] = zalloc_trace
+    zalloc_hooks = [(callback_enter, "zalloc_callback_enter", False),
+                    (callback_return, "zalloc_callback_return", False)]
+    zalloc_hooks.extend((at, f"{name}_witness", True) for at, _, name in zalloc_stage_calls)
+    for at, name, link in zalloc_hooks:
+        target = next(int(line.split()[0], 16) for line in symbols.splitlines()
+                      if line.endswith(f' t {name}'))
+        assert zalloc_trace_start <= target < zalloc_trace_start + len(zalloc_trace)
+        offset = mapped(at)
+        modified[offset:offset + 4] = branch(at, target, link=link)
+        mmu_hooks[at] = target
 
 if args.arm_init_text is not None:
     console_text_bin = out / 'console-text.bin'
@@ -4240,12 +4537,20 @@ if vm_page_alloc_fdt is not None:
                                         hooks.append((kmem_return_call, "kmem_return_witness", False))
                                         if kmem_startup_fdt is not None:
                                             hooks.append((kmem_startup_return_call, "kmem_startup_return_witness", False))
-                                            if args.vm_fault_init is not None:
+                                            if vm_fault_fdt is not None:
                                                 hooks.append((vm_fault_return_call, "vm_fault_return_witness", False))
+                                                if vm_mem_fdt is not None:
+                                                    hooks.extend([
+                                                        (vm_zalloc_return_call, "vm_zalloc_return_witness", False),
+                                                        (vm_mem_return_call, "vm_mem_return_witness", False),
+                                                    ])
         for at, name, link in hooks:
             target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                           if line.endswith(f' t {name}'))
-            assert vm_page_alloc_patch_start <= target <= vm_page_alloc_last
+            if vm_mem_fdt is not None and at == vm_zalloc_return_call:
+                assert vm_trace_start <= target < vm_trace_start + len(trace)
+            else:
+                assert vm_page_alloc_patch_start <= target <= vm_page_alloc_last
             offset = mapped(at)
             modified[offset:offset + 4] = branch(at, target, link=link)
             mmu_hooks[at] = target
@@ -4273,6 +4578,14 @@ if check_mmu:
     diff.extend((mapped(at), 4) for at in mmu_hooks)
     if arm_init_video is not None:
         diff.append((mapped(panic_log), 8))
+    if args.vm_zalloc_trace is not None:
+        diff.append((zalloc_trace_offset, len(zalloc_trace)))
+        summary["zalloc_grid"] = {
+            "address": hex(zalloc_trace_start), "size": len(zalloc_trace),
+            "first_cursor": hex(first_zalloc), "callbacks": len(zalloc_entries),
+            "origin": [80, 672], "pitch": [40, 12], "tile_size": [32, 8],
+            "last_row": [name for _, _, name in zalloc_stage_calls],
+        }
     if args.arm_init_text is not None:
         diff.append((console_text_offset, len(console_text_patch)))
         summary["console_text_witness"] = hex(console_text_start)
@@ -4309,13 +4622,22 @@ if check_mmu:
                                     summary["kmem_return_witness"] = hex(kmem_return_call)
                                     if kmem_startup_fdt is not None:
                                         summary["kmem_startup_return_witness"] = hex(kmem_startup_return_call)
-                                        if args.vm_fault_init is not None:
+                                        if vm_fault_fdt is not None:
                                             summary["vm_fault_return_witness"] = hex(vm_fault_return_call)
+                                            if vm_mem_fdt is not None:
+                                                summary["vm_mem_return_witness"] = hex(vm_mem_return_call)
+                                                summary["vm_zalloc_return_witness"] = hex(vm_zalloc_return_call)
+                                                summary["vm_trace_draw"] = {
+                                                    "address": hex(vm_trace_start),
+                                                    "size": len(trace),
+                                                }
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native ZALLOC and vm_mem_bootstrap return to kernel_bootstrap'
+                         if vm_mem_fdt is not None else
                          'after native vm_fault_init returns, before STARTUP_SUB_ZALLOC'
-                         if args.vm_fault_init is not None else
+                         if vm_fault_fdt is not None else
                          'after native STARTUP_SUB_KMEM finishes, before vm_fault_init'
                          if kmem_startup_fdt is not None else
                          'after native kmem_init returns, before STARTUP_SUB_KMEM'
@@ -4414,6 +4736,14 @@ if check_arm_init:
             ranges.append((vm_page_init_hook - 32, vm_page_alloc_hook + len(vm_page_alloc_patch)))
         if vm_bucket_init_fdt is not None:
             ranges.append((vm_page_init_hook - 32, vm_bucket_halt + 4))
+            if vm_mem_fdt is not None:
+                subprocess.run(['llvm-objdump', '-d', '--section=.shennong_vm_trace', entry_elf],
+                               stdout=log, check=True)
+            if args.vm_zalloc_trace is not None:
+                subprocess.run(['llvm-objdump', '-d', '--section=.shennong_zalloc_trace', entry_elf],
+                               stdout=log, check=True)
+                ranges.append((callback_enter, callback_return + 8))
+                ranges.extend((at, at + 4) for at, _, _ in zalloc_stage_calls)
             subprocess.run(['llvm-objdump', '-d', '--section=.shennong_vm_page_alloc', entry_elf],
                            stdout=log, check=True)
         if pmap_array_fdt is not None:
@@ -4436,8 +4766,11 @@ if check_arm_init:
                             stop = kmem_return_call
                         if kmem_startup_fdt is not None:
                             stop = kmem_startup_return_call
-                        if args.vm_fault_init is not None:
+                        if vm_fault_fdt is not None:
                             stop = vm_fault_return_call
+                        if vm_mem_fdt is not None:
+                            stop = 0xfffffff0079dcd90
+                            ranges.append((vm_mem_return_call, vm_mem_return_call + 4))
                         ranges.append((vm_page_return_call - 4, stop + 4))
             ranges.append((0xfffffff0073ae62c, end + 4))
         for start, end in ranges:
