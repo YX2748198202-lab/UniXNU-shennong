@@ -2,6 +2,12 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **栈参数修正在真机生效（H3/L7 检查点）。** 北京时间 23:36，修正版 `45c05151` 的 Fastboot 下载和启动均返回 OKAY，退出 0。原图确认底行第 16 格为绿、第 19 格为品红，说明类型分配至少返回过一次，随后进入原生区数断言。23:40 只读 ADB 确认恢复原厂 Android 17。 [构建与实机证据](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **当前阻塞。** 官方 Bring-up 第 5 阶段（内核入口），本项目 H3/L7。断言要求签名区数、类型区数及一个共享区合计不超过 32。`STARTUP_SUB_ZALLOC` 与 `vm_mem_bootstrap` 的完整返回待验收。下一项定位触发断言的大小类、计数与预算来源，同时保留外层返回标记。
+
+- **固定类型解析真机证据已同步至 GitHub `main`。** PR #47 纳入交付头 `d0f7a484234e9b87be4ee39731c1111a48f1276c`，远端 `main` 已核验为 `370c4f2cc6babe30829dbe18c9bef1995a052b37`，提交树与交付树一致。Porting Record、Ubuntu 与 macOS CI 已通过。
+
 - **固定类型 zone 创建已进入（H3/L7 检查点）。** 北京时间 2026-12-02 22:53，候选 `64cbb3f8` 的 Fastboot 下载和启动均退出 0。照片确认类型解析、排序和迭代器创建返回。底行第 15 格见进入标记，未见返回标记。22:57 只读 ADB 确认回到原厂 Android。下一项区分 zone 策略、创建和分配，并保留外层返回标记。 [实机与构建记录](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
 - **kalloc heap 与临时区结果已同步至 GitHub `main`。** PR #46 的交付头为 `95230b235fd1538f36ca4069affd5da187dd6b43`。远端 `main` 已核验为 `13e9353bc1e9ee2e596b8dfc19e1a80dbcb7ff8c`，包含交付头且树一致。首次 CI 缺少 packaging 领域的回读证据，补录后 Porting Record 与 Ubuntu 通过。
@@ -741,3 +747,14 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **22:53 真机传输与恢复。** 2026-12-02 22:53:36（北京时间）经授权执行一次 `adb reboot bootloader`，退出 0。只读 Fastboot 核验 shennong、Bootloader Fastboot、已解锁、A 槽可启动且标记成功。22:53:47 执行一次 `fastboot boot shennong-unixnu-uefi-h2.img`，下载及 Booting 均为 OKAY，退出 0，总耗时 0.263 秒。22:57:43 只读 ADB 确认 shennong / 23116PN5BC 恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽，`sys.boot_completed=1`。
 - **22:53 真机照片。** 首行第 1–6 格绿、第 7 格品红。底行第 1–6、11–14、16、18、19 格绿，第 7、15 格品红，第 8–10、17 格未点亮。随机数、类型解析、排序、迭代器、KC 格式查询、KCGEN 类型表复制和 prelink 查询均见返回标记。第 15 格对应 `kalloc_type_create_zones_fixed`。构建产物 `native/arm-init.dis` 中该包装器调用原函数，并在返回后绘制绿色。照片只见进入标记。ZALLOC 调度和 VM 返回仍待验证。照片 SHA-256 `2ffd7384e78466800b27196435d5b12d0261ee660c3a47951a7e064989e5247e`，原件与传输日志留在仓库外。
 - **下一项。** 核对固定 XNU 的 zone 策略、按大小建 zone 和类型分配路径，并保留外层检查。调度和 VM 调用者均返回后，将 `machine_info` 写入、原始 `atm_init` 和截至 `STARTUP_SUB_OSLOG`（阶段值 12）的调度作为同一个候选边界。固定 Mach-O 的 `_kernel_bootstrap` 在 `0xfffffff0072c7bd0` 调用 `_atm_init`，在 `0xfffffff0072c7bd8` 调用启动调度器，来源为构建产物反汇编与 `osfmk/kern/startup.c:436–452`。当前官网设备记录仍引用历史快照 `acea8aa` 的 E 阶段 IOMedia 发布依据来自 iPadOS 17.7.11 供体，根卷挂载仍是独立验收项。
+
+- **固定类型 zone 合并诊断构建（L3/L4）。** 设备基线 `370c4f2cc6babe30829dbe18c9bef1995a052b37`。源依据为固定 XNU `osfmk/kern/kalloc.c:1747–1828` 与该 Mach-O 的原生调用。使用 `--vm-kalloc-zone-trace STOCK_FDT` 和封装模式 `mapped-vm-kalloc-zone-trace`。Mach-O SHA-256 `5491d3af52e7960adeb075dc3a4357b5005e4da451d8196752b32e3e779e674b`。Android v0 SHA-256 `8c3640446f059acddd4b7c0c90e47205c9a5cd4537f4f373d5f16921247be2ba`，5,636,096 字节。控制版与 22:53 实测 Mach-O 逐字节一致。回读通过 19 个调用点、两处尾调用和 22 个底行格位。两层 FV 仅变更诊断 Mach-O 与 ADT。BootShim 与 Image 装载范围不变，38 项已知保留区无交叠，17 项未知。
+- **合并诊断读图。** 底行第 11 格是固定类型建区的外层调用，第 12–18 格依次为预算策略、按大小建区、shuffle、签名等价类初始化、类型分配、常规建区、共享建区。第 19–22 格依次标记区数断言、shuffle 容量断言、已用区数断言与栈保护失败。品红表示进入，绿色表示观察到返回，黑色表示无可见标记。循环中的格位会覆盖上一次状态，先检查四个故障入口再解释循环格位。23:21 临时启动见下。
+- **23:21 真机传输。** 北京时间 2026-12-02 23:20:59 经授权执行一次 `adb reboot bootloader`，退出 0。只读 Fastboot 确认 shennong、Bootloader Fastboot、解锁、A 槽可启动且标记成功。23:21:10 执行一次 `fastboot boot shennong-unixnu-uefi-h2.img`，下载与 Booting 均返回 OKAY，退出 0，总耗时 0.266 秒。23:23:54 只读 ADB 核验 shennong / 23116PN5BC 已回到原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽、`sys.boot_completed=1`。原始日志留在仓库外。
+- **23:21 屏幕复核。** 3072×4096 原图取样确认首行第 1–6 格绿、第 7 格品红。底行第 1–6、12–15、17 格绿，第 7、11、16 格品红。第 16 格中心 `(1578,2470)` 附近 7×7 RGB 中位数为 `(255,105,255)`，第 17 格中心附近为 `(7,252,10)`。照片 SHA-256 `94443e9b59e52f684e13836b0f430f0e497357c9718ec70d859ad0fd21ff81a1`。第 16 格仅记录分配调用入口。
+- **旧插桩的实测局限。** 固定 Mach-O 在 `0xfffffff0079d7288` 以 `stp x11,x9,[sp]` 传两个 zone 指针，原函数在 `0xfffffff0079d6f7c` 读取。旧包装器压入返回地址后未转发这两个参数。因此 23:21 照片只能确认调用进入和先前已出现的返回标记，不能定位正确传参时的故障点。
+- **修正版（L3/L4）。** 仍使用 `--vm-kalloc-zone-trace` 和 `mapped-vm-kalloc-zone-trace`。包装器保留 32 字节对齐栈帧，将原两个参数复制至被调函数的 SP 后执行原调用。控制镜像与 22:53 实测 Mach-O 逐字节一致。回读验证实参读写、原生指令、19 个调用点、2 个尾调用、Android v0 和两层 FV。BootShim、装载范围和 19/21 个内层文件一致，38 项已知保留区无交叠。Mach-O SHA-256 `091aa5ea78e90a90ec6e9228d9255df08d3de2c6d0ca67372175dc21705eac91`。Android v0 SHA-256 `45c05151765e68e66e2ecdc011a027b88838ab23ebeca2b0cb9461f1e7d5d07d`，5,627,904 字节。
+- **修正版读图。** 第 11 格是固定类型建区外层，第 12–13 格对应策略与按大小建区。第 14–15 格是分配内的 skip list 和类型区数决策。第 16 格仍是分配外围，第 17–18 格变为直接和循环写入 zone 的路径。第 19–22 格仍对应断言和栈检查。队列外层与 VM 调用者返回色带仍可同次确认。
+- **23:36 修正版真机传输。** 北京时间 2026-12-02 23:36:38 经授权执行 `adb reboot bootloader`，退出 0。只读 Fastboot 核对 shennong、Bootloader 模式、解锁及 A 槽可启动和已标记成功。23:36:49 执行一次 `fastboot boot shennong-unixnu-uefi-h2.img`，下载与 Booting 均返回 OKAY，退出 0。23:40:17 只读 ADB 核验 shennong / 23116PN5BC 已恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽、`sys.boot_completed=1`。
+- **23:36 修正版照片。** 原图为 3072×4096，SHA-256 `0c90f2b5b58e368ac907fa97c835531bde2311a7b88f2cac95c224f0ddb9f803`。首行第 1–6 格绿、第 7 格品红。底行第 1–6、12–18 格绿，第 7、11、19 格品红，其余未见点亮。第 16 格中心 `(1561,2310)` 的 7×7 RGB 中位数为 `(7,252,1)`，第 19 格中心 `(1847,2306)` 为 `(255,113,255)`。循环格可被覆盖，绿格表明至少一次原生调用返回。原图和原始日志留在仓库外。
+- **断言对照。** 原始 Mach-O 在 `0xfffffff0079d7190–0xfffffff0079d7198` 对两类区数求和并在和达到 32 时跳转。第 19 格对应 `0xfffffff0079d7338` 调用 `_Assert`，本次构建传入 `kalloc.c:1779`。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的同一条件在 `osfmk/kern/kalloc.c:1726`，为 `n_zones_sig + n_zones_type + 1 <= 32`。触发时的大小类、两个实值及预算待定位。

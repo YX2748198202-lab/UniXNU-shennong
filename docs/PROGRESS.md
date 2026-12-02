@@ -2,6 +2,12 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **栈参数修正在真机生效（H3/L7 检查点）。** 北京时间 23:36，修正版 `45c05151` 的 Fastboot 下载和启动均返回 OKAY，退出 0。原图确认底行第 16 格为绿、第 19 格为品红，说明类型分配至少返回过一次，随后进入原生区数断言。23:40 只读 ADB 确认恢复原厂 Android 17。 [构建与实机证据](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **当前阻塞。** 官方 Bring-up 第 5 阶段（内核入口），本项目 H3/L7。断言要求签名区数、类型区数及一个共享区合计不超过 32。`STARTUP_SUB_ZALLOC` 与 `vm_mem_bootstrap` 的完整返回待验收。下一项定位触发断言的大小类、计数与预算来源，同时保留外层返回标记。
+
+- **固定类型解析真机证据已同步至 GitHub `main`。** PR #47 纳入交付头 `d0f7a484234e9b87be4ee39731c1111a48f1276c`，远端 `main` 已核验为 `370c4f2cc6babe30829dbe18c9bef1995a052b37`，提交树与交付树一致。Porting Record、Ubuntu 与 macOS CI 已通过。
+
 - **固定类型 zone 创建已进入（H3/L7 检查点）。** 北京时间 2026-12-02 22:53，候选 `64cbb3f8` 的 Fastboot 下载和启动均退出 0。照片确认类型解析、排序和迭代器创建返回。底行第 15 格见进入标记，未见返回标记。22:57 只读 ADB 确认回到原厂 Android。下一项区分 zone 策略、创建和分配，并保留外层返回标记。 [实机与构建记录](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
 - **kalloc heap 与临时区结果已同步至 GitHub `main`。** PR #46 的交付头为 `95230b235fd1538f36ca4069affd5da187dd6b43`。远端 `main` 已核验为 `13e9353bc1e9ee2e596b8dfc19e1a80dbcb7ff8c`，包含交付头且树一致。首次 CI 缺少 packaging 领域的回读证据，补录后 Porting Record 与 Ubuntu 通过。
