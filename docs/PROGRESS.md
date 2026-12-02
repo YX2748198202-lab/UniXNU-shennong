@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-02，北京时间）
 
+- **真机定位到固定大小类型表初始化（H3/L7 检查点）。** 北京时间 2026-12-02 22:34，候选 `6fccb091` 的 Fastboot 下载及启动退出 0。照片确认两个 heap、256 KiB 临时区分配及其取页、分配策略、虚址查找和映射调用均返回。`kalloc_type_view_init_fixed` 已进入，返回标记未观察到。22:36 只读 ADB 确认恢复原厂 Android。 [构建与读图](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **ZALLOC 网格诊断已同步至 GitHub `main`。** PR #45 的交付提交为 `b2061bfebc7adeb34f574a2f7d5d2667726b329d`。已核验远端 `main` 为 `8921c3d4db0b13318acb1172c01a6d66407419a1`，包含交付提交且树一致。Porting Record 与 Ubuntu CI 已成功，macOS 检查仍排队。
+
 - **ZALLOC 网格实机定位到 `kalloc_init`（H3/L7 检查点）。** 北京时间 2026-12-02 22:12，候选 `662bdf2d` 的 Fastboot 下载和启动均为 OKAY，退出 0。照片显示首行前六格绿、第七格品红，底行三格全绿。按固定启动表，首六个回调返回，`kalloc_init` 已进入但返回未观察到。三个 zone 元数据调用均返回。下一项定位 `kalloc_init` 内部调用。
 
 - **ZALLOC 网格候选封装并回读通过（L3/L4）。** ZALLOC 回调网格版 SHA-256 `662bdf2d28fda22d57fee6fc6d9488f51ac4fa38216b19b86b3444e99d1bdf58`。一次全屏照片覆盖原生回调进入与返回、三个 zone 元数据调用，以及 ZALLOC 与 VM 调用者返回标记。主机已读回 Android v0、两层 FV、Mach-O、ADT 和五处插桩。本轮照片判读见上。 [镜像与看图方法](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)

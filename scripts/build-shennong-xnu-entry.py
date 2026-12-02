@@ -97,10 +97,13 @@ modes.add_argument("--vm-mem-return", type=Path, metavar="STOCK_FDT",
                    help="verify ZALLOC and the full vm_mem_bootstrap caller return in one boot")
 modes.add_argument("--vm-zalloc-trace", type=Path, metavar="STOCK_FDT",
                    help="trace native ZALLOC callback progress and VM bootstrap return")
+modes.add_argument("--vm-kalloc-trace", type=Path, metavar="STOCK_FDT",
+                   help="trace native kalloc_init heap, scratch allocation and type setup")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-vm_mem_fdt = args.vm_mem_return or args.vm_zalloc_trace
+zalloc_fdt = args.vm_zalloc_trace or args.vm_kalloc_trace
+vm_mem_fdt = args.vm_mem_return or zalloc_fdt
 vm_fault_fdt = args.vm_fault_init or vm_mem_fdt
 kmem_startup_fdt = args.kmem_startup or vm_fault_fdt
 kmem_init_fdt = args.kmem_init or kmem_startup_fdt
@@ -381,7 +384,7 @@ if startup_fdt is not None:
     }
     for address, name in startup_symbols.values():
         assert f"{address:016x} {name}\n" in symtab
-if startup_fdt is not None or args.vm_zalloc_trace is not None:
+if startup_fdt is not None or zalloc_fdt is not None:
     first_entry = 0xfffffff007b0c000
     end_entries = 0xfffffff007b23790
     for segment_vm, _, file_start, file_length in segments.values():
@@ -390,7 +393,7 @@ if startup_fdt is not None or args.vm_zalloc_trace is not None:
             end = start + end_entries - first_entry
             entries = list(struct.iter_unpack("<IIQQ", binary[start:end]))
             first_unrun = first_entry + sum(subsystem <= 3 for subsystem, *_ in entries) * 24
-            if args.vm_zalloc_trace is not None:
+            if zalloc_fdt is not None:
                 first_zalloc = first_entry + sum(subsystem < 7 for subsystem, *_ in entries) * 24
                 zalloc_entries = [entry for entry in entries if entry[0] == 7]
                 assert len(zalloc_entries) == 768
@@ -878,7 +881,7 @@ if arm_init_console is not None:
                                                                     0x941c5460, 0xb0003e28, 0xd503201f)
                                                                 assert struct.unpack_from("<3I", binary, mapped(0xfffffff0079dcd84)) == (
                                                                     0xa9417bfd, 0x910083ff, 0xd65f03c0)
-            if args.vm_zalloc_trace is not None:
+            if zalloc_fdt is not None:
                 # The tail of the ARM64 lock code is zero-filled alignment padding
                 # before the exception vectors in the fixed executable segment.
                 zalloc_trace_start = 0xfffffff007413b34
@@ -901,6 +904,47 @@ if arm_init_console is not None:
                         "zalloc_meta_populate": "s _zone_meta_populate",
                         "zalloc_memory_populate": "s _kernel_memory_populate",
                     }[name])
+                kalloc_stages = ()
+                if args.vm_kalloc_trace is not None:
+                    # kalloc.c:2018-2058 and the locked Mach-O _kalloc_init.
+                    kalloc_stages = (
+                        (0xfffffff0079d78bc, 0xfffffff0079d54f8, "kalloc_data_heap", "_kalloc_zone_init", True, ()),
+                        (0xfffffff0079d78e4, 0xfffffff0079d54f8, "kalloc_shared_heap", "_kalloc_zone_init", True, ()),
+                        (0xfffffff0079d7910, 0xfffffff007356b90, "kalloc_scratch_alloc", "_kmem_alloc_guard", True, ()),
+                        (0xfffffff0079d791c, 0xfffffff0079d7370, "kalloc_fixed_views", "_kalloc_type_view_init_fixed", True, ()),
+                        (0xfffffff0079d7928, 0xfffffff0079e7120, "kalloc_scratch_zero", "_bzero", True, ()),
+                        (0xfffffff0079d7934, 0xfffffff0079d7694, "kalloc_var_views", "_kalloc_type_view_init_var", True, ()),
+                        (0xfffffff0079d7958, 0xfffffff0073594e0, "kalloc_scratch_free", "_kmem_free_guard", False, ()),
+                        (0xfffffff0079d55a8, 0xfffffff0072fa504, "kalloc_heap_name", "_zalloc_permanent_tag", True,
+                         ("kalloc_data_heap", "kalloc_shared_heap")),
+                        (0xfffffff0079d55ec, 0xfffffff007301ba4, "kalloc_heap_zone", "_zone_create_ext", True,
+                         ("kalloc_data_heap", "kalloc_shared_heap")),
+                        (0xfffffff007356dc8, 0xfffffff0073bb380, "kalloc_scratch_pages", "_vm_page_alloc_list", True,
+                         ("kalloc_scratch_alloc",)),
+                        (0xfffffff007356e90, 0xfffffff007359634, "kalloc_scratch_policy", "_kmem_apply_security_policy", True,
+                         ("kalloc_scratch_alloc",)),
+                        (0xfffffff007356eac, 0xfffffff00735fcd4, "kalloc_scratch_space", "_vm_map_find_space", True,
+                         ("kalloc_scratch_alloc",)),
+                        (0xfffffff0073570f8, 0xfffffff0073577a8, "kalloc_scratch_populate",
+                         "_kernel_memory_populate_object_and_unlock", True, ("kalloc_scratch_alloc",)),
+                    )
+                    # Scoped wrappers rely on these two frame chains and the leaf
+                    # kmem_alloc_guard's tail branch. Fail closed if they change.
+                    assert struct.unpack_from("<2I", binary, mapped(0xfffffff007356bb0)) == (
+                        0xa90d7bfd, 0x910343fd)
+                    assert le_u32(binary, mapped(0xfffffff007356b94)) == 0x14000001
+                    assert struct.unpack_from("<2I", binary, mapped(0xfffffff0079d5510)) == (
+                        0xa90d7bfd, 0x910343fd)
+                    symbol_names = {}
+                    for line in symtab.splitlines():
+                        fields = line.split(maxsplit=2)
+                        if len(fields) == 3:
+                            address, kind, symbol = fields
+                            symbol_names[(address, symbol)] = kind
+                    for at, target, name, symbol, link, _ in kalloc_stages:
+                        assert binary[mapped(at):mapped(at) + 4] == branch(at, target, link=link)
+                        kind = symbol_names[(f"{target:016x}", symbol)]
+                        video_symbols[name] = (target, f"{kind} {symbol}")
             video_symbols.update({
                 "vm_alloc_native": (0xfffffff0073aef00, "s _pmap_steal_memory_internal"),
                 "vm_alloc_pte": (0xfffffff007325ab8, "s _pmap_pte"),
@@ -2981,7 +3025,7 @@ zalloc_grid_reset_tile:
     mov w15, #0xff000000
     bl zalloc_grid_draw
     add w3, w3, #1
-    cmp w3, #771
+    cmp w3, #ZALLOC_GRID_TILES
     b.lo zalloc_grid_reset_tile
     mov w0, #7
     b xnu_vm_fault_resume
@@ -3019,22 +3063,40 @@ zalloc_callback_index:
     b.hs zalloc_trace_failed
     ret
 
-    .macro zalloc_stage name, cell
+    .macro zalloc_stage name, cell, target
 \name\()_witness:
     str x30, [sp, #-16]!
     mov w14, #\cell
     mov w15, #zalloc_enter_color
     bl zalloc_grid_draw
-    bl xnu_\name
+    bl xnu_\target
+\name\()_after_native:
     mov w14, #\cell
     mov w15, #zalloc_return_color
     bl zalloc_grid_draw
     ldr x30, [sp], #16
     ret
     .endm
-    zalloc_stage zalloc_metadata, 768
-    zalloc_stage zalloc_meta_populate, 769
-    zalloc_stage zalloc_memory_populate, 770
+    zalloc_stage zalloc_metadata, 768, zalloc_metadata
+    zalloc_stage zalloc_meta_populate, 769, zalloc_meta_populate
+    zalloc_stage zalloc_memory_populate, 770, zalloc_memory_populate
+
+    // Shared helper hooks check the saved parent LR before claiming a tile.
+    .macro zalloc_scoped_stage name, cell, parent, alternate=
+\name\()_witness:
+    ldr x8, [x29, #8]
+    adr x9, \parent\()_after_native
+    cmp x8, x9
+    b.eq \name\()_trace_witness
+    .ifnb \alternate
+    adr x9, \alternate\()_after_native
+    cmp x8, x9
+    b.eq \name\()_trace_witness
+    .endif
+    b xnu_\name
+    zalloc_stage \name\()_trace, \cell, \name
+    .endm
+    // SHENNONG_KALLOC_STAGES
 
 zalloc_grid_draw:
     // 32 columns by 25 rows. Each 32x8 tile occupies a 40x12 cell.
@@ -4260,7 +4322,7 @@ if vm_mappings is not None:
                                                                     f'--defsym=xnu_kmem_startup_return_resume={kmem_startup_return_call + 4:#x}')
                                                                 if vm_mem_fdt is not None:
                                                                     cc.append('-DSHENNONG_VM_MEM_RETURN')
-                                                                    if args.vm_zalloc_trace is not None:
+                                                                    if zalloc_fdt is not None:
                                                                         cc.append('-DSHENNONG_VM_ZALLOC_TRACE')
                                                                         linked_symbols.extend([
                                                                             f'--defsym=xnu_first_zalloc={first_zalloc:#x}',
@@ -4296,6 +4358,16 @@ if args.processor_init is not None:
     linked_symbols.extend(f'--defsym=xnu_{key}={address:#x}'
                           for key, (address, _) in processor_symbols.items())
     linked_symbols.append(f'--defsym=xnu_processor_resume={timer_return_hook + 4:#x}')
+if zalloc_fdt is not None:
+    cc.append(f"-DZALLOC_GRID_TILES={771 + len(kalloc_stages)}")
+    if kalloc_stages:
+        stage_lines = []
+        for tile, (_, _, name, _, _, parents) in enumerate(kalloc_stages, 771):
+            if parents:
+                stage_lines.append(f"    zalloc_scoped_stage {name}, {tile}, " + ", ".join(parents))
+            else:
+                stage_lines.append(f"    zalloc_stage {name}, {tile}, {name}")
+        asm.write_text(asm.read_text().replace("    // SHENNONG_KALLOC_STAGES", "\n".join(stage_lines)))
 subprocess.run([*cc, '-c', asm, '-o', out/'entry.o'], check=True)
 entry_elf = out / 'entry.elf'
 section_layout = []
@@ -4311,7 +4383,7 @@ elif arm_init_timebase is not None:
         section_layout.append(f'--section-start=.shennong_vm_page_alloc={vm_page_alloc_patch_start:#x}')
     if vm_mem_fdt is not None:
         section_layout.append(f'--section-start=.shennong_vm_trace={vm_trace_start:#x}')
-    if args.vm_zalloc_trace is not None:
+    if zalloc_fdt is not None:
         section_layout.append(f'--section-start=.shennong_zalloc_trace={zalloc_trace_start:#x}')
     main_section = ['--only-section=.text']
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, *section_layout,
@@ -4395,7 +4467,7 @@ if arm_init_video is not None:
         assert f"{vm_trace_start:016x} t vm_trace_draw\n" in symbols
         modified[trace_offset:trace_offset + len(trace)] = trace
 
-if args.vm_zalloc_trace is not None:
+if zalloc_fdt is not None:
     zalloc_trace_bin = out / 'zalloc-trace.bin'
     subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_zalloc_trace',
                     entry_elf, zalloc_trace_bin], check=True)
@@ -4406,6 +4478,7 @@ if args.vm_zalloc_trace is not None:
     zalloc_hooks = [(callback_enter, "zalloc_callback_enter", False),
                     (callback_return, "zalloc_callback_return", False)]
     zalloc_hooks.extend((at, f"{name}_witness", True) for at, _, name in zalloc_stage_calls)
+    zalloc_hooks.extend((at, f"{name}_witness", link) for at, _, name, _, link, _ in kalloc_stages)
     for at, name, link in zalloc_hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
                       if line.endswith(f' t {name}'))
@@ -4578,13 +4651,14 @@ if check_mmu:
     diff.extend((mapped(at), 4) for at in mmu_hooks)
     if arm_init_video is not None:
         diff.append((mapped(panic_log), 8))
-    if args.vm_zalloc_trace is not None:
+    if zalloc_fdt is not None:
         diff.append((zalloc_trace_offset, len(zalloc_trace)))
         summary["zalloc_grid"] = {
             "address": hex(zalloc_trace_start), "size": len(zalloc_trace),
             "first_cursor": hex(first_zalloc), "callbacks": len(zalloc_entries),
             "origin": [80, 672], "pitch": [40, 12], "tile_size": [32, 8],
-            "last_row": [name for _, _, name in zalloc_stage_calls],
+            "last_row": [name for _, _, name in zalloc_stage_calls]
+                        + [name for _, _, name, _, _, _ in kalloc_stages],
         }
     if args.arm_init_text is not None:
         diff.append((console_text_offset, len(console_text_patch)))
@@ -4739,11 +4813,12 @@ if check_arm_init:
             if vm_mem_fdt is not None:
                 subprocess.run(['llvm-objdump', '-d', '--section=.shennong_vm_trace', entry_elf],
                                stdout=log, check=True)
-            if args.vm_zalloc_trace is not None:
+            if zalloc_fdt is not None:
                 subprocess.run(['llvm-objdump', '-d', '--section=.shennong_zalloc_trace', entry_elf],
                                stdout=log, check=True)
                 ranges.append((callback_enter, callback_return + 8))
                 ranges.extend((at, at + 4) for at, _, _ in zalloc_stage_calls)
+                ranges.extend((at, at + 4) for at, _, _, _, _, _ in kalloc_stages)
             subprocess.run(['llvm-objdump', '-d', '--section=.shennong_vm_page_alloc', entry_elf],
                            stdout=log, check=True)
         if pmap_array_fdt is not None:
