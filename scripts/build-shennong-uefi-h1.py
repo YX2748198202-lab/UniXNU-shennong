@@ -26,6 +26,7 @@ H2_NATIVE_FD_SIZE = 8 * 1024 * 1024
 H3_KALLOC_BUDGET_PROFILE = "mapped-vm-kalloc-zone-budget"
 H3_BOOT_OSLOG_PROFILE = "mapped-boot-oslog"
 H3_BOOT_MACH_IPC_PROFILE = "mapped-boot-mach-ipc"
+H3_BOOT_BSD_ENTRY_PROFILE = "mapped-boot-bsd-entry"
 H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-stack",
                             "mapped-bootstrap-tables", "mapped-bootstrap-mmu", "mapped-arm-init",
                             "mapped-platform-expert", "mapped-boot-timer", "mapped-cpu-topology",
@@ -34,7 +35,7 @@ H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-sta
                             "mapped-vm-segments", "mapped-vm-protection", "mapped-vm-ttbr",
                             "mapped-vm-active", "mapped-vm-return", "mapped-arm-init-console",
                             "mapped-arm-init-kprintf", "mapped-arm-init-video", "mapped-arm-init-text", "mapped-arm-init-timebase",
-                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace", "mapped-vm-kalloc-trace", "mapped-vm-kalloc-fixed-trace", "mapped-vm-kalloc-zone-trace", H3_KALLOC_BUDGET_PROFILE, H3_BOOT_OSLOG_PROFILE, H3_BOOT_MACH_IPC_PROFILE)
+                            "mapped-machine-startup", "mapped-vm-page-init", "mapped-vm-page-alloc", "mapped-vm-bucket-init", "mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace", "mapped-vm-kalloc-trace", "mapped-vm-kalloc-fixed-trace", "mapped-vm-kalloc-zone-trace", H3_KALLOC_BUDGET_PROFILE, H3_BOOT_OSLOG_PROFILE, H3_BOOT_MACH_IPC_PROFILE, H3_BOOT_BSD_ENTRY_PROFILE)
 H2_NATIVE_HEAP_SIZE = {"initial": 104 * 1024 * 1024, "window": 118 * 1024 * 1024,
                        **dict.fromkeys(H2_NATIVE_MAPPED_PROFILES, 118 * 1024 * 1024)}
 FD_BASE = IMAGE_BASE + FD_OFFSET
@@ -186,6 +187,7 @@ H3_VM_KERNEL_SHA256 = {
     H3_KALLOC_BUDGET_PROFILE: "091aa5ea78e90a90ec6e9228d9255df08d3de2c6d0ca67372175dc21705eac91",
     H3_BOOT_OSLOG_PROFILE: "3227a5bd33a38fc0054885e12a16aa19373c81ed1b76c7af02c89b3bdf7b0629",
     H3_BOOT_MACH_IPC_PROFILE: "7490a867aa9bb1117069cf03212443670b0e4fffa7a5e8c433a2be78f121aeef",
+    H3_BOOT_BSD_ENTRY_PROFILE: "b6d7af9551554d674dbe0540f6f37146c5b0c1154f387356c50f082378932c1a",
 }
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
 H3_STARTUP_INIT_KERNEL_SHA256 = "52e5024330bc17b7d7a214f285506729060369bf3bce786547d4430ff8350410"
@@ -616,6 +618,7 @@ def main():
                 H3_KALLOC_BUDGET_PROFILE: H3_VM_RETURN_ADT_SHAPE_SHA256,
                 H3_BOOT_OSLOG_PROFILE: H3_VM_RETURN_ADT_SHAPE_SHA256,
                 H3_BOOT_MACH_IPC_PROFILE: H3_VM_RETURN_ADT_SHAPE_SHA256,
+                H3_BOOT_BSD_ENTRY_PROFILE: "04db4245c8e71560084c284554fc9899bf69f71736bbe3c8a9d3539b4164f6e3",
             }.get(args.h2_native_entry, H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256)
             expected = (H3_VM_KERNEL_SHA256[args.h2_native_entry], adt_shape_sha256)
         if fixture_digests != expected:
@@ -630,6 +633,8 @@ def main():
     allowed_dtb_digests = {packing["STOCK_DTB_SHA256"]}
     if args.h2_native_entry in ("mapped-pmap-page-array", "mapped-pmap-first-page", "mapped-pmap-first-free", "mapped-pmap-batch", "mapped-pmap-return", "mapped-vm-page-return", "mapped-zone-bootstrap", "mapped-vm-object-bootstrap", "mapped-vm-map-init", "mapped-kmem-init", "mapped-kmem-startup", "mapped-vm-fault-init", "mapped-vm-mem-return", "mapped-vm-zalloc-trace", "mapped-vm-kalloc-trace", "mapped-vm-kalloc-fixed-trace", "mapped-vm-kalloc-zone-trace", H3_KALLOC_BUDGET_PROFILE, H3_BOOT_OSLOG_PROFILE, H3_BOOT_MACH_IPC_PROFILE):
         allowed_dtb_digests.add(packing["OS4_STOCK_DTB_SHA256"])
+    if args.h2_native_entry == H3_BOOT_BSD_ENTRY_PROFILE:
+        allowed_dtb_digests = {packing["OS4_STOCK_DTB_SHA256"]}
     if hashlib.sha256(dtb).hexdigest() not in allowed_dtb_digests:
         raise ValueError("unexpected stock merged FDT for this firmware profile")
     # The sparse-window diagnostic needs a 32 MiB relocation head plus DXE
@@ -692,7 +697,7 @@ def main():
     configure(work, args.original_checkpoint, geometry, args.uefi_app, args.h2_inputs,
               heap_size, darwinboot_sha256, fd_size, args.h2_native_entry in H2_NATIVE_MAPPED_PROFILES,
               args.menu_witness, args.report_live_memory,
-              kalloc_budget_witness=args.h2_native_entry in (H3_KALLOC_BUDGET_PROFILE, H3_BOOT_OSLOG_PROFILE, H3_BOOT_MACH_IPC_PROFILE))
+              kalloc_budget_witness=args.h2_native_entry in (H3_KALLOC_BUDGET_PROFILE, H3_BOOT_OSLOG_PROFILE, H3_BOOT_MACH_IPC_PROFILE, H3_BOOT_BSD_ENTRY_PROFILE))
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=work, env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)

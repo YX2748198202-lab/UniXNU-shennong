@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-03，北京时间）
 
+- **连续启动候选通过 L3/L4 回读（2026-12-03 21:26，北京时间）。** 候选 `cb6821cc` 在阶段 13 验收后恢复原生内核路径，一次覆盖启动线程切换、I/O Kit 与 BSD 调用入口。22:44:38 临时启动退出 0。原图第 25 行第 18–22 格为绿、第 23–26 格为暗，确认 machine_init 返回、进入 kernel_bootstrap_thread 并到达 PE_init_iokit 调用点。I/O Kit 返回未观察到，帧缓冲绘制失败仍是可能原因。22:50 只读 ADB 确认原厂 Android 17 / A 槽已恢复。当前为官方 Bring-up 第 5 阶段（内核入口），项目 H3/L7。下一镜像细分 I/O Kit 并继续运行至 BSD 入口。 [候选证据与判读](#h3-连续启动至-bsd-入口候选2026-12-03)
+
+- **Mach IPC 已同步至 GitHub `main`。** PR #51 合入交付提交 `070676577851b6932f3e2fc0be1b06500c23b804`。已核验远端 `4df511c76cf1f6d9ebe72c6df826e0959453466e` 包含交付提交且树一致。Porting Record、Ubuntu 和 macOS CI 已通过。
+
 - **原生 Mach IPC 调度真机通过（H3/L7 检查点）。** 2026-12-03 21:01（北京时间），候选 8213e363 的原图第 25 行 32 格全绿、第 26 行前 23 格全绿。第 25 行第 18 格确认 37 个 Mach IPC 回调执行完毕且 startup_phase == 13，控制台、stackshot、调度器和 MAC 策略初始化均已返回。21:05:05 只读 ADB 确认恢复原厂 Android 17。下一镜像合并验证启动线程切换、I/O Kit 与进入 BSD 前的内核初始化。 [构建与实机证据](#h3-mach-ipc-合并候选2026-12-03)
 
 - **原生 OSLOG 调度真机通过（H3/L7 检查点）。** 2026-12-03 20:34（北京时间），候选 `65504d43` 临时启动的下载与 Booting 均为 OKAY。原图底行第 4–11 格全绿；第 6 格确认 OSLOG 调度返回且 `startup_phase == 12`。20:39:31 只读 ADB 确认恢复原厂 Android 17。仍处于官方 Bring-up 第 5 阶段（内核入口）。下一项：保留阶段 12 作为对照，合并验证控制台、stackshot、调度器及 Mach IPC 启动调度；完整内核初始化、UFS 和根卷未验收。 [构建与实机证据](#h3-kernel_bootstrap-至-oslog-候选2026-12-03)
@@ -796,3 +800,17 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **2026-12-03 21:01 真机传输（北京时间）。** 重启前只读 ADB 确认 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、槽 A 及启动完成。21:01:28 经授权仅执行一次 adb reboot bootloader，退出 0。只读 Fastboot 确认 shennong、非 userspace Fastboot、Bootloader 解锁、槽 A 可启动且已标记成功。重新核对镜像哈希，21:01:39 仅执行一次 fastboot boot，下载和 Booting 均 OKAY，耗时 0.263 秒，退出 0。本次授权已用。原始日志保存在候选目录，未纳入 Git。
 - **21:01 真机照片（H3/L7，北京时间）。** 原图 3072×4096，SHA-256 a8df2111e0817321fd9a9d75452fd8b198026b046083d9de53b3d6db07801229。按列中心扫描绿格并独立定位两行，第 25 行 32 格均绿，第 26 行前 23 格均绿。第 25 行第 18 格中心 (1600,2352) 的 5×5 RGB 中位数为 (107,255,1)，第 6 格对照为 (6,250,0)。外层验收格确认调度返回且阶段值为 13。37 个回调均显示返回标记。测试在 PMAP_ACTIVATE_KERNEL 和 machine_init 之前按设计停止。
 - **21:05:05 原厂恢复。** 只读 ADB 确认型号和设备代号、Android 17 OS4.0.2.0.XNBCNXM、槽 A 及 sys.boot_completed=1，六项查询均退出 0。
+
+
+## H3 连续启动至 BSD 入口候选（2026-12-03）
+
+- **基线与行为。** 设备基线 `4df511c76cf1f6d9ebe72c6df826e0959453466e`。固定 XNU `d8b80295` 的 `osfmk/kern/startup.c:493–585,599–814`。保留阶段 13 读回，重放 `ldr w8, [x20, #0x284]`，从 `0xfffffff0072c7db0` 恢复原生路径。保持原生中断开启和 `bsd_init` 调用。候选在 `bsd_init` 第一条指令处留下最终标记并停住，当前范围到 BSD 入口。
+- **平台依赖。** UniXNU `e7bddb9a` 的 `ArmDTPlatform.cpp:214–244`、`ArmCpu.cpp:388–451` 与 `scripts/unixnu/devicetree.py:24–43,142–204`。ADT 使用一核和易失 CHRP NVRAM bank。Android 17 OTA 的 `unpack/merged-base-00.dtb:/soc/interrupt-controller@17100000` 给出 GICD `0x17100000/0x10000`、GICR `0x17180000/0x200000` 和 stride `0x40000`。按 stock 总线 cell 翻译为 `/arm-io/intc`。因 legacy `pe_identify_machine` 对该树会套用未证实的时钟默认值并可能使用零总线频率，候选跳过这一处调用，沿用实机 CNTFRQ 路径。见 `pexpert/arm/pe_identify_machine.c:45–55,84–98,149–159`。总线时钟、GIC MMIO 可访问性和真实 IRQ 投递待验证。
+- **构建与回读（L3/L4）。** 用 `scripts/build-shennong-xnu-entry.py SOURCE_MACHO --boot-bsd-entry OS4_MERGED_FDT --unixnu-source UNIXNU_SOURCE OUT`，封装 profile 为 `mapped-boot-bsd-entry`。2026-12-03 21:26，Android v0 为 5,632,000 字节，SHA-256 `cb6821cc9e3a7d62205b61094537b72b8d25dab87c15d18624a9dba3b46350c6`。两层 FV 可解，和 `8213e363` 对比只有 Mach-O 和 ADT 改变。9,944 字节 ADT 跨 3 页，逐页翻译检查已写入入口。新旧 ADT 与 boot_args 都在 `PlaceImage` 同一 16 KiB 对齐区间，头部占用一致。装载区间 `[0xa8080000, 0xafed0000)` 与 38 个已解析 FDT 保留项无重叠，17 项未解析。旧 Mach IPC 对照 Mach-O 逐字节复现。封装器拒绝随机种子以外的 ADT 单字节变更（退出 2）与上版 OS3 FDT（退出 1）。固定同一批封装输入重建镜像，逐字节一致。27 项主机测试与 Porting Record 检查通过。构建命令、回读脚本和日志在仓库外 `boot-bsd-entry-os4-build.TwWIbe7G`。
+- **真机判读。** 优先拍整个屏幕。网格从 1 起算，第 25 行第 18 至 26 格依次表示阶段 13、`machine_init` 返回、`load_context` 调用、实际进入 `kernel_bootstrap_thread`、调用 I/O Kit、I/O Kit 返回、屏幕接管返回、`machine_lockdown` 返回、到达原生 `bsd_init` 入口。绿色表示经过，只有第 18 格使用红色报告读回不符。屏幕接管可能覆盖之前的格，下一步以最后可识别的标记为准。
+- **临时启动边界。** 固件沿用只读 FV 与 RAM 变量，ADT 只发布 GIC，无存储或物理 NVRAM 控制器节点。授权后一次 `adb reboot bootloader` 和一次 `fastboot boot`。目标 GIC 初始化涉及易失 MMIO 写入。候选无设备分区写入路径，长按电源键可回原厂系统。屏幕结果见下。
+- **2026-12-03 22:44 真机传输（北京时间）。** 重启前只读 ADB 核验 Xiaomi 14 Pro `23116PN5BC` / `shennong`、原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽和 `sys.boot_completed=1`。授权后执行一次 `adb reboot bootloader`，退出 0。只读 Fastboot 确认产品、Bootloader 模式、解锁状态及 A 槽可启动并已标记成功。重新核对 SHA-256 后执行一次 `fastboot boot shennong-unixnu-uefi-h2.img`，下载和 Booting 均为 OKAY，退出 0，总耗时 0.266 秒。原始传输日志存于候选目录。
+
+- **真机结果（H3/L7）。** 操作者原图 3072 × 4096，SHA-256 `1db4f947000514760d16b87dcc2f899f31a6aabeaeeb1114ade851f6d8631024`，原图留在仓库外。按该镜像的 `entry.json:continuous_boot_grid` 从 1 起算，第 25 行第 18–22 格为绿、第 23–26 格为暗。原图坐标 (1956, 2078) 和 (2034, 2080) 的 5 × 5 RGB 中位数分别为 (7, 244, 2) 和 (7, 9, 8)。最后可见标记确认 XNU 已进入原生 `kernel_bootstrap_thread` 并到达 `PE_init_iokit` 调用点。返回、后续屏幕接管标记、`machine_lockdown` 返回及 BSD 入口均未观察到。若帧缓冲映射校验失效，`continuous_draw` 会跳过绘制，因此 I/O Kit 内具体停止位置为 UNKNOWN。
+- **22:50:40 原厂恢复（北京时间）。** Windows ADB 只读查询确认 `shennong / 23116PN5BC`、Android 17 `OS4.0.2.0.XNBCNXM`、A 槽、`sys.boot_completed=1`。
+- **下一项。** 在同一路径区分 `PE_init_iokit` 前半、`InitIOKit` 与 `ConfigureIOKit`，对照固定 XNU `d8b80295` 的 `pexpert/arm/pe_init.c:245–376` 和 `iokit/Kernel/IOStartIOKit.cpp:134–178`。保留向 BSD 入口继续执行的路径。

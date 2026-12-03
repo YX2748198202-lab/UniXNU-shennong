@@ -10,7 +10,7 @@
 | 2 UniXNU | H2/H3 由 `FirmwareBds.c` 触发诊断交接。固定上游 Boot Manager 已从只读 RAM FAT 读配置，在真机显示菜单与唯一诊断条目。菜单输入、普通启动项及正常 Payload 待验收。 |
 | 3 Payload | 主机回读诊断 FV 中的 ARM64 Mach-O 与精简 ADT。正常 `unixnu.toml`、`xnu` 菜单项、ADT sidecar 与适用信任缓存待验收。 |
 | 4 DarwinBoot | H2/L6 验证 `ExitBootServices` 后交接真实 ARM64 XNU。正常 Payload、信任缓存及拒绝后返回菜单待核验。 |
-| 5 Kernel Entry | H3 验证 `VBAR_EL1` 和四次原始 `boot_args` 读取。两组启动栈寄存器与初始页表描述符读回通过。原始 MMU 切换和高虚址执行已通过诊断检查点。`_arm_init` 原始序言与高虚址启动参数核验通过。早期 Platform Expert 已用诊断 ADT 在真机返回。原始 WFE 事件设置、单启动核拓扑、启动核数据与当前线程读回、早期时钟双向换算、启动锁与长期定时器队列、启动核与处理器集合通过。2026-12-02 在 Android 17 升级后的 A 槽诊断环境已跑到原始 `vm_fault_init` 返回。17:30 真机照片确认 MMU 开启后的控制台读回和 ZALLOC 调用前检查。23:36 真机确认固定类型分配至少返回过一次，随后到达固定大小类区数断言。ZALLOC 调度与 `vm_mem_bootstrap` 返回待验收。完整 ADT、其他 CPU 和定时器中断投递待验证。 |
+| 5 Kernel Entry | H3 验证 `VBAR_EL1` 和四次原始 `boot_args` 读取。两组启动栈寄存器与初始页表描述符读回通过。原始 MMU 切换和高虚址执行已通过诊断检查点。`_arm_init` 原始序言与高虚址启动参数核验通过。早期 Platform Expert 已用诊断 ADT 在真机返回。原始 WFE 事件设置、单启动核拓扑、启动核数据与当前线程读回、早期时钟双向换算、启动锁与长期定时器队列、启动核与处理器集合通过。2026-12-02 在 Android 17 升级后的 A 槽诊断环境已跑到原始 `vm_fault_init` 返回。17:30 真机照片确认 MMU 开启后的控制台读回和 ZALLOC 调用前检查。23:36 真机确认固定类型分配至少返回过一次，随后到达固定大小类区数断言。2026-12-03 真机相继确认 ZALLOC 与 `vm_mem_bootstrap` 返回，随后通过 OSLOG 和 Mach IPC 调度，阶段读回值为 13。连续启动候选已通过主机回读，待真机验证到 BSD 入口。其他 CPU、GIC 中断投递和完整内核初始化待验收。 22:44 的 cb6821cc 真机照片确认进入 kernel_bootstrap_thread，最后可见 PE_init_iokit 调用前标记。I/O Kit 返回和平台专家匹配尚待核验。 |
 | 6 Storage & Root Volume | UFS、OS/SystemOS、根卷与由此启动 `launchd` 待验收。现有 Android userdata 作为设备数据区管理。 |
 | 7 Userland | iPhone iOS 27 `launchd`、Data 卷与可见用户态待验收。 |
 
