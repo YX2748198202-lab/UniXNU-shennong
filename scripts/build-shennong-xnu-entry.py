@@ -115,6 +115,8 @@ trace.add_argument("--trace-iokit", action="store_true",
                    help="add I/O Kit substage markers to the continuous BSD-entry boot")
 trace.add_argument("--trace-libkern", action="store_true",
                    help="trace libkern metaclass setup and constructor execution")
+trace.add_argument("--trace-postmodload", action="store_true",
+                   help="trace libkern registration through I/O Kit and BSD entry")
 parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
@@ -122,7 +124,7 @@ startup_fdt = args.startup_init or args.processor_init
 continuous = args.boot_bsd_entry is not None
 if continuous != (args.unixnu_source is not None):
     parser.error("--boot-bsd-entry requires --unixnu-source and vice versa")
-if (args.trace_iokit or args.trace_libkern) and not continuous:
+if (args.trace_iokit or args.trace_libkern or args.trace_postmodload) and not continuous:
     parser.error("the continuous trace options require --boot-bsd-entry")
 boot_mach_ipc = args.boot_mach_ipc is not None or continuous
 boot_oslog_fdt = args.boot_oslog or args.boot_mach_ipc or args.boot_bsd_entry
@@ -1014,7 +1016,7 @@ if arm_init_console is not None:
                         (0xfffffff0079a5ba4, 0x97fd03e5, 0xfffffff0078e6b38, "configure_iokit_enter", 801),
                         (0xfffffff0079a5ba8, 0xa9467bfd, None, "configure_iokit_return", 802),
                     )
-                if args.trace_libkern:
+                if args.trace_libkern or args.trace_postmodload:
                     # OSRuntime.cpp:137–155, 182–245 and 480–526. The
                     # constructor loop's BLR uses x8 as its original target.
                     continuous_sites += (
@@ -1028,9 +1030,42 @@ if arm_init_console is not None:
                         (0xfffffff0078ab8f8, 0x9404a501, 0xfffffff0079d4cfc, "cpp_runtime_panic", 801),
                         (0xfffffff0078e6a7c, 0x94019261, 0xfffffff00794b400, "libkern_return", 802),
                     )
+                postmodload_sites = ()
+                if args.trace_postmodload:
+                    # OSMetaClass.cpp:818–978, OSRuntime.cpp and IOStartIOKit.cpp.
+                    # Only replay non-PC-relative instructions at non-call sites.
+                    postmodload_sites = (
+                        (0xfffffff0078895b4, 0xd10243ff, None, "postmodload_body", 803),
+                        (0xfffffff007889744, 0xb949b6e9, None, "postmodload_handle_ok", 804),
+                        (0xfffffff007889760, 0x94001547, 0xfffffff00788ec7c, "class_dict_create", 805),
+                        (0xfffffff007889768, 0xf9008900, None, "class_dict_return", 806),
+                        (0xfffffff007889770, 0xf9400008, None, "class_dict_nonnull", 807),
+                        (0xfffffff007889788, 0xf94086c8, None, "class_dict_options_return", 808),
+                        (0xfffffff007889794, 0xaa0003f3, None, "kext_name_symbol_return", 809),
+                        (0xfffffff0078897a8, 0x940031f8, 0xfffffff007895f88, "kernel_kext_lookup", 810),
+                        (0xfffffff0078897b8, 0xf9413f40, None, "kernel_kext_found", 811),
+                        (0xfffffff0078897c0, 0xf94086c8, None, "duplicate_scan_enter", 812),
+                        (0xfffffff007889948, 0xf94086c8, None, "class_registration_enter", 813),
+                        (0xfffffff0078899b0, 0x91000718, None, "class_add_ok", 814),
+                        (0xfffffff0078899e0, 0xb909b6ff, None, "class_registration_unlocked", 815),
+                        (0xfffffff007889644, 0xf94086c8, None, "kext_release_done", 816),
+                        (0xfffffff0078896a8, 0x97e835a4, 0xfffffff007296d38, "stalled_lock_release", 817),
+                        (0xfffffff0078896b0, 0xa9487bfd, None, "postmodload_epilogue", 818),
+                        (0xfffffff0078ab9f4, 0xaa0003f4, None, "postmodload_error_return", 819),
+                        (0xfffffff0078e6adc, 0xf9414a80, None, "root_nub_init_ok", 820),
+                        (0xfffffff0079a5ba4, 0x97fd03e5, 0xfffffff0078e6b38, "configure_iokit_enter", 821),
+                        (0xfffffff0079a5ba8, 0xa9467bfd, None, "configure_iokit_return", 822),
+                    )
+                    # File-backed alignment between the final panic call in
+                    # mask_user_saved_state_cpsr and the low reset vector.
+                    postmodload_trace_start = 0xfffffff007417e28
+                    postmodload_trace_end = 0xfffffff007418000
+                    assert le_u32(binary, mapped(postmodload_trace_start - 4)) == 0x94172557
+                    assert f"{postmodload_trace_end:016x} S _LowResetVectorBase\n" in symtab
+                    assert not any(binary[mapped(postmodload_trace_start):mapped(postmodload_trace_end)])
                 assert le_u32(binary, mapped(0xfffffff0072c7e58)) == 0x94054f27
                 assert le_u32(binary, mapped(0xfffffff0072c8860)) == 0x94107e56
-                for at, original, target, _, _ in continuous_sites:
+                for at, original, target, _, _ in continuous_sites + postmodload_sites:
                     assert le_u32(binary, mapped(at)) == original
                     if isinstance(target, int):
                         assert binary[mapped(at):mapped(at) + 4] == branch(at, target, link=True)
@@ -4835,21 +4870,29 @@ if zalloc_fdt is not None:
             f"--defsym=xnu_boot_atm_resume={boot_oslog_hooks[1][0] + 4:#x}",
         ])
     if boot_mach_ipc:
-        grid_tiles = (max(tile for _, _, _, _, tile in continuous_sites) + 1
+        grid_tiles = (max(tile for _, _, _, _, tile in continuous_sites + postmodload_sites) + 1
                       if continuous else 786 + len(mach_ipc_entries))
         cc.extend(("-DSHENNONG_BOOT_MACH_IPC",
                    f"-DSHENNONG_MACH_IPC_CALLBACKS={len(mach_ipc_entries)}"))
         if continuous:
             cc.append("-DSHENNONG_BOOT_BSD_ENTRY")
             linked_symbols.append("--defsym=xnu_boot_mach_ipc_done_resume=0xfffffff0072c7db0")
-            for at, _, target, name, _ in continuous_sites:
+            for at, _, target, name, _ in continuous_sites + postmodload_sites:
                 if name != "bsd_entry" and target != "x8":
                     linked_symbols.append(f"--defsym=xnu_{name}_{'target' if target else 'resume'}="
                                           f"{target if target else at + 4:#x}")
-            asm.write_text(asm.read_text().replace("// SHENNONG_CONTINUOUS_SITES", "\n".join(
-                f"continuous_hook {name}, {tile}, {original if target is None else 0:#x}, "
-                f"{int(name == 'bsd_entry')}, {int(target == 'x8')}"
-                for _, original, target, name, tile in continuous_sites)))
+            for sites, section in ((continuous_sites, ".shennong_zalloc_trace"),
+                                   (postmodload_sites, ".shennong_postmodload_trace")):
+                if not sites:
+                    continue
+                hooks = [
+                    f"continuous_hook {name}, {tile}, {original if target is None else 0:#x}, "
+                    f"{int(name == 'bsd_entry')}, {int(target == 'x8')}"
+                    for _, original, target, name, tile in sites
+                ]
+                marker = "// SHENNONG_CONTINUOUS_SITES"
+                asm.write_text(asm.read_text().replace(
+                    marker, "\n".join([f'.pushsection {section}, "ax"', *hooks, ".popsection", marker])))
         linked_symbols.extend([
             f"--defsym=xnu_boot_oslog_resume={boot_oslog_hooks[2][0] + 4:#x}",
             f"--defsym=xnu_first_mach_ipc={first_mach_ipc:#x}",
@@ -4887,6 +4930,8 @@ elif arm_init_timebase is not None:
         section_layout.append(f'--section-start=.shennong_vm_trace={vm_trace_start:#x}')
     if zalloc_fdt is not None:
         section_layout.append(f'--section-start=.shennong_zalloc_trace={zalloc_trace_start:#x}')
+    if args.trace_postmodload:
+        section_layout.append(f'--section-start=.shennong_postmodload_trace={postmodload_trace_start:#x}')
     main_section = ['--only-section=.text']
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, *section_layout,
                 '-e', '_start', out/'entry.o', '-o', entry_elf], check=True)
@@ -4989,13 +5034,27 @@ if zalloc_fdt is not None:
         zalloc_hooks.extend((at, name, target is not None) for at, _, target, name, _ in continuous_sites)
         struct.pack_into("<I", modified, mapped(early_clock_call), 0xd503201f)
     zalloc_hooks.extend((at, f"{name}_witness", link) for at, _, name, _, link, _ in kalloc_stages)
-    for at, name, link in zalloc_hooks:
-        target = next(int(line.split()[0], 16) for line in symbols.splitlines()
-                      if line.endswith(f' t {name}'))
-        assert zalloc_trace_start <= target < zalloc_trace_start + len(zalloc_trace)
-        offset = mapped(at)
-        modified[offset:offset + 4] = branch(at, target, link=link)
-        mmu_hooks[at] = target
+    hook_regions = [(zalloc_hooks, zalloc_trace_start, len(zalloc_trace))]
+    if args.trace_postmodload:
+        trace_bin = out / 'postmodload-trace.bin'
+        subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_postmodload_trace',
+                        entry_elf, trace_bin], check=True)
+        postmodload_trace = trace_bin.read_bytes()
+        assert 0 < len(postmodload_trace) <= postmodload_trace_end - postmodload_trace_start
+        postmodload_offset = mapped(postmodload_trace_start)
+        assert mapped(postmodload_trace_start + len(postmodload_trace) - 1) == (
+            postmodload_offset + len(postmodload_trace) - 1)
+        modified[postmodload_offset:postmodload_offset + len(postmodload_trace)] = postmodload_trace
+        hooks = [(at, name, target is not None) for at, _, target, name, _ in postmodload_sites]
+        hook_regions.append((hooks, postmodload_trace_start, len(postmodload_trace)))
+    for hooks, start, size in hook_regions:
+        for at, name, link in hooks:
+            target = next(int(line.split()[0], 16) for line in symbols.splitlines()
+                          if line.endswith(f' t {name}'))
+            assert start <= target < start + size
+            offset = mapped(at)
+            modified[offset:offset + 4] = branch(at, target, link=link)
+            mmu_hooks[at] = target
 
 if args.arm_init_text is not None:
     console_text_bin = out / 'console-text.bin'
@@ -5180,10 +5239,14 @@ if check_mmu:
             diff.append((mapped(early_clock_call), 4))
             summary["continuous_boot_grid"] = {
                 "columns": 32, "mach_ipc_return_phase_13": 785,
-                "tiles_zero_based": {name: tile for _, _, _, name, tile in continuous_sites},
+                "tiles_zero_based": {
+                    name: tile for _, _, _, name, tile in continuous_sites + postmodload_sites
+                },
                 "adt_pages": (adt_size + 4095) // 4096,
                 "legacy_clock_call_skipped": hex(early_clock_call),
             }
+            if args.trace_postmodload:
+                diff.append((postmodload_offset, len(postmodload_trace)))
         elif boot_mach_ipc:
             summary["mach_ipc_grid"] = {
                 "startup_phase": 13,
