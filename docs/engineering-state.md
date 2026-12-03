@@ -2,6 +2,8 @@
 
 ## 当前接力点（2026-12-03，北京时间）
 
+- **I/O Kit 实机（2026-12-03 23:45，北京时间）。** 真机确认 PE_init_printf(TRUE) 和 IOLibInit 返回，已到达 OSlibkernInit 调用前。OSlibkernInit 返回、root nub、ConfigureIOKit 和 BSD 入口未观察到。23:52:01 只读 ADB 确认原厂 Android 17 / A 槽恢复。 [实机证据](#h3-i-o-kit-连续启动候选2026-12-03)
+
 - **连续启动候选通过 L3/L4 回读（2026-12-03 21:26，北京时间）。** 候选 `cb6821cc` 在阶段 13 验收后恢复原生内核路径，一次覆盖启动线程切换、I/O Kit 与 BSD 调用入口。22:44:38 临时启动退出 0。原图第 25 行第 18–22 格为绿、第 23–26 格为暗，确认 machine_init 返回、进入 kernel_bootstrap_thread 并到达 PE_init_iokit 调用点。I/O Kit 返回未观察到，帧缓冲绘制失败仍是可能原因。22:50 只读 ADB 确认原厂 Android 17 / A 槽已恢复。当前为官方 Bring-up 第 5 阶段（内核入口），项目 H3/L7。下一镜像细分 I/O Kit 并继续运行至 BSD 入口。 [候选证据与判读](#h3-连续启动至-bsd-入口候选2026-12-03)
 
 - **Mach IPC 已同步至 GitHub `main`。** PR #51 合入交付提交 `070676577851b6932f3e2fc0be1b06500c23b804`。已核验远端 `4df511c76cf1f6d9ebe72c6df826e0959453466e` 包含交付提交且树一致。Porting Record、Ubuntu 和 macOS CI 已通过。
@@ -814,3 +816,16 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **真机结果（H3/L7）。** 操作者原图 3072 × 4096，SHA-256 `1db4f947000514760d16b87dcc2f899f31a6aabeaeeb1114ade851f6d8631024`，原图留在仓库外。按该镜像的 `entry.json:continuous_boot_grid` 从 1 起算，第 25 行第 18–22 格为绿、第 23–26 格为暗。原图坐标 (1956, 2078) 和 (2034, 2080) 的 5 × 5 RGB 中位数分别为 (7, 244, 2) 和 (7, 9, 8)。最后可见标记确认 XNU 已进入原生 `kernel_bootstrap_thread` 并到达 `PE_init_iokit` 调用点。返回、后续屏幕接管标记、`machine_lockdown` 返回及 BSD 入口均未观察到。若帧缓冲映射校验失效，`continuous_draw` 会跳过绘制，因此 I/O Kit 内具体停止位置为 UNKNOWN。
 - **22:50:40 原厂恢复（北京时间）。** Windows ADB 只读查询确认 `shennong / 23116PN5BC`、Android 17 `OS4.0.2.0.XNBCNXM`、A 槽、`sys.boot_completed=1`。
 - **下一项。** 在同一路径区分 `PE_init_iokit` 前半、`InitIOKit` 与 `ConfigureIOKit`，对照固定 XNU `d8b80295` 的 `pexpert/arm/pe_init.c:245–376` 和 `iokit/Kernel/IOStartIOKit.cpp:134–178`。保留向 BSD 入口继续执行的路径。
+
+## H3 I/O Kit 连续启动候选（2026-12-03）
+
+- **基线与范围。** 设备提交 `dc5de002d50330d366421128370b9bb42967a520`，固定 XNU `d8b80295` 的 `pexpert/arm/pe_init.c:245–376`、`iokit/Kernel/IOStartIOKit.cpp:134–178`，以及原生 Mach-O 反汇编。本候选增加调用边界标记，校验原始指令、保留参数和返回值，回到原生路径。若到达 `bsd_init`，在执行其函数体前停住。平台专家匹配、BSD 初始化、GIC IRQ 投递和存储待核验。
+- **构建与回读（L3/L4）。** 沿用现有构建命令并加 `--trace-iokit`，封装 profile 为 `mapped-boot-iokit`。Android v0 为 5,636,096 字节，SHA-256 `61778f953ae8449a6eaef13abdfca818cc89833034b9d4c96edb2c6b7f722c7b`。两层 FV 回读通过，19/21 个文件与实测 `cb6821cc` 字节一致。仅 Mach-O 和 ADT 有变化。ADT 仅更换 64 字节随机种子，布局和功能一致。Mach-O 新增九个标记指令点，三个旧跳转因插桩地址变化而重定位，已回读确认三个原生被调用者不变。首版插桩为 1232 字节，超过 1228 字节既有空间。最终去掉 root nub 分配前的冗余标记，插桩为 1208 字节。关闭 `--trace-iokit` 字节级复现上版 Mach-O。固定本次输入重新封装，成品逐字节一致。Windows 读取路径重新计算的 SHA-256 一致。Porting Record 14 个领域和 27 项主机测试通过。构建命令、镜像和回读日志位于仓库外 `boot-iokit-os4-build.rnWqnGqc`。
+- **真机判读。** 从 1 起算。第 25 行第 18–26 格沿用上版定义。第 25 行第 27–32 格依次对应 `PE_init_printf(TRUE)` 返回、调用 `InitIOKit`、`IOLibInit` 返回、`OSlibkernInit` 返回、准备调用 root nub 初始化、该初始化成功。第 26 行第 1–3 格依次对应 root nub 初始化失败的 panic 调用点、调用 `ConfigureIOKit`、`ConfigureIOKit` 返回。若第 26 行第 1 格为绿，说明已到达该失败分支。全屏照片可同时记录内部和后续标记。帧缓冲译址失败会跳过绘制，暗格仍不是故障点定论。
+- **临时启动边界。** 沿用同一 BootShim、固件和存储禁用布局，运行前校验镜像、设备身份和原厂恢复状态。从 Android 运行一次 `adb reboot bootloader`，在确认设备身份后运行一次 `fastboot boot shennong-unixnu-uefi-h2.img`。Linux 源镜像和 Windows 读取路径的 SHA-256 必须一致。以原厂 Android 恢复后的只读 ADB 核验收尾。本次授权已用于 23:45 的临时启动。
+
+- **2026-12-03 23:45:29 真机传输（北京时间）。** Windows 侧暂存镜像 SHA-256 与构建记录一致。只读 ADB 确认 shennong、型号 23116PN5BC、Android 17 OS4.0.2.0.XNBCNXM、A 槽和 sys.boot_completed=1。adb reboot bootloader 退出 0。只读 Fastboot 确认产品、Bootloader 模式、解锁状态及 A 槽可启动且已标记成功。fastboot boot 下载和启动均返回 OKAY，退出 0，总用时 0.230 秒。日志存于本候选目录的 fastboot-authorized-attempt.log。23:47:26 只读 ADB 查询为 0 个设备，原厂恢复尚待核验。实机进度待屏幕照片判读。
+
+- **真机结果（H3/L7）。** 原图 6144 × 8192，SHA-256 `4a1268fe19ca5cc2a1f101fc7497babe5e591ef4b471f907690230706dcaeb35`，存于仓库外。先从 1–24 行定位每一列及底部行距，再逐格取原图 11 × 11 RGB 中位数。第 25 行第 18–22、27–29 格绿，第 23–26、30–32 格暗。第 29 格中心 (5088, 5468) 的中位数为 (6, 249, 1)，第 30 格 (5250, 5468) 为 (1, 17, 3)。第 26 行第 1–3 格均暗。按镜像自己的 `entry.json`，`PE_init_printf(TRUE)` 和 `IOLibInit` 返回，最后可见标记在 `OSlibkernInit` 调用前。该函数是否返回、内部故障位置均未知，后续标记可能因帧缓冲翻译失效而不可见。root nub、配置返回与 BSD 入口均待核验。
+- **23:52:01 原厂恢复（北京时间）。** 只读 ADB 确认 `shennong / 23116PN5BC`、Android 17 `OS4.0.2.0.XNBCNXM`、A 槽及 `sys.boot_completed=1`。
+- **下一项。** 固定 XNU `d8b80295` 的 `libkern/c++/OSRuntime.cpp:137–155,480–526` 指向元类准备、构造器遍历与注册三个边界。在单次连续启动中区分这些边界，并记录 C++ runtime 的显式失败分支，保留 I/O Kit 返回至 BSD 入口的观察点。

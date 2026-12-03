@@ -110,6 +110,8 @@ modes.add_argument("--boot-mach-ipc", type=Path, metavar="STOCK_FDT",
                    help="trace early native kernel_bootstrap through Mach IPC startup without enabling interrupts")
 modes.add_argument("--boot-bsd-entry", type=Path, metavar="OS4_STOCK_FDT",
                    help="follow native XNU startup to the bsd_init entry boundary")
+parser.add_argument("--trace-iokit", action="store_true",
+                    help="add I/O Kit substage markers to the continuous BSD-entry boot")
 parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
@@ -117,6 +119,8 @@ startup_fdt = args.startup_init or args.processor_init
 continuous = args.boot_bsd_entry is not None
 if continuous != (args.unixnu_source is not None):
     parser.error("--boot-bsd-entry requires --unixnu-source and vice versa")
+if args.trace_iokit and not continuous:
+    parser.error("--trace-iokit requires --boot-bsd-entry")
 boot_mach_ipc = args.boot_mach_ipc is not None or continuous
 boot_oslog_fdt = args.boot_oslog or args.boot_mach_ipc or args.boot_bsd_entry
 zalloc_fdt = (args.vm_zalloc_trace or args.vm_kalloc_trace or
@@ -992,6 +996,21 @@ if arm_init_console is not None:
                     (0xfffffff0072c87cc, 0x9401550e, 0xfffffff00731dc04, "lockdown_return", 792),
                     (0xfffffff0076e81b8, 0xd10483ff, None, "bsd_entry", 793),
                 )
+                if args.trace_iokit:
+                    # pexpert/arm/pe_init.c PE_init_iokit and
+                    # iokit/Kernel/IOStartIOKit.cpp InitIOKit. Keep ABI and
+                    # argument/return registers intact at each boundary.
+                    continuous_sites += (
+                        (0xfffffff0079a5838, 0x9111c108, None, "pe_printf_return", 794),
+                        (0xfffffff0079a5ba0, 0x97fd03a6, 0xfffffff0078e6a38, "init_iokit_enter", 795),
+                        (0xfffffff0078e6a78, 0x97ff1388, 0xfffffff0078ab898, "iolib_return", 796),
+                        (0xfffffff0078e6a7c, 0x94019261, 0xfffffff00794b400, "libkern_return", 797),
+                        (0xfffffff0078e6ad0, 0xaa1303e1, None, "root_nub_init_enter", 798),
+                        (0xfffffff0078e6adc, 0xf9414a80, None, "root_nub_init_ok", 799),
+                        (0xfffffff0078e6b34, 0x9403b872, 0xfffffff0079d4cfc, "root_nub_init_panic", 800),
+                        (0xfffffff0079a5ba4, 0x97fd03e5, 0xfffffff0078e6b38, "configure_iokit_enter", 801),
+                        (0xfffffff0079a5ba8, 0xa9467bfd, None, "configure_iokit_return", 802),
+                    )
                 assert le_u32(binary, mapped(0xfffffff0072c7e58)) == 0x94054f27
                 assert le_u32(binary, mapped(0xfffffff0072c8860)) == 0x94107e56
                 for at, original, target, _, _ in continuous_sites:
@@ -4797,7 +4816,8 @@ if zalloc_fdt is not None:
             f"--defsym=xnu_boot_atm_resume={boot_oslog_hooks[1][0] + 4:#x}",
         ])
     if boot_mach_ipc:
-        grid_tiles = 794 if continuous else 786 + len(mach_ipc_entries)
+        grid_tiles = (max(tile for _, _, _, _, tile in continuous_sites) + 1
+                      if continuous else 786 + len(mach_ipc_entries))
         cc.extend(("-DSHENNONG_BOOT_MACH_IPC",
                    f"-DSHENNONG_MACH_IPC_CALLBACKS={len(mach_ipc_entries)}"))
         if continuous:
