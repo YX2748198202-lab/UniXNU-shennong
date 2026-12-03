@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
+- **真机验证至少一次元类父类链遍历（H3/L7 检查点）。** 镜像 20441c5271d9031bbbe70b383635ff492272ff66b8af93907a9f9ee1ddca422c。在同一次启动中区分类名查找、重名分支、父类链、解锁和第二次取锁，保留类注册、I/O Kit 返回与 BSD 入口。北京时间 01:46:20 临时启动退出 0。原图第 26 行第 4–7、10–11 格亮绿，确认至少一次类名查找返回并完成父类链遍历。首次解锁、类注册、I/O Kit 返回与 BSD 入口未观察到。01:52:40 只读 ADB 确认恢复原厂 Android 17 / A 槽。下一项是区分最深层级写入和后续迭代，保留至 BSD 入口的原生路径。 [构建与判读](#h3-postmodload-重名检查候选2026-12-04)
+
+- **postModLoad 实机证据已同步。** [PR #55](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/55) 合入交付提交 536993f2e52386f6ff879fdf12a8deb34eb9908f。已核验远端 main 04e9c8489649696527e942bcd33447f365ecba67 包含该提交，且交付树一致。Porting Record、Ubuntu 与 macOS CI 各有成功结果。
+
 - **真机到达 postModLoad 重名检查（H3/L7 检查点）。** 北京时间 01:02:45，候选 47a23697 的 Fastboot 下载和启动均返回 OKAY，退出 0。原图第 26 行第 4–13 格亮绿，确认原生元类字典初始化、内核 kext 查找和首次取锁返回。第 14–23 格暗，类注册返回、I/O Kit 返回与 BSD 入口待验证。01:11:09 只读 ADB 确认恢复原厂 Android 17 / A 槽。下一项是分辨首次重名查找、父类链遍历、首次解锁和第二次取锁，保留至 BSD 入口的原生路径。 [构建与判读](#h3-postmodload-连续启动候选2026-12-04)
 
 - **libkern 实机证据已同步。** [PR #54](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/54) 合入交付提交 86dbaef96a902a50fc1b6c09076f0a851c06e46d。远端 main 356bb0c5fe12b037d993fd8f1ad3c788b5fd7955 已核验包含交付提交且树一致。Porting Record、Ubuntu 和 macOS CI 各有成功结果。
@@ -858,3 +862,13 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **实机结果（H3/L7）。** 原图 6144 × 8192，SHA-256 523b2f105270880b2d957312587d35299826b7e32d20e26a6e09f17605834130，归档在候选目录，仓库仅保存摘要。通过第 24 行各列中心定位下两行，取原图每格 11 × 11 像素 RGB 中位数。第 25 行第 18–22、27–32 格亮绿，第 23–26 格暗；第 26 行第 4–13 格亮绿，第 1–3、14–23 格暗。临界两格中心分别为 (2623, 4661) 和 (2775, 4662)，RGB 中位数分别为 (49, 253, 87) 和 (3, 16, 11)。第 13 格在 Mach-O 0xfffffff0078897bc 取锁调用返回后绘制，确认已进入重名检查路径。第二次取锁返回标记（第 14 格）、原生清理、C++ runtime 成败、I/O Kit 返回和 BSD 入口未观察到。暗格同时可能受帧缓冲影响。
 - **01:11:09 原厂恢复（北京时间）。** 只读 ADB 确认 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽和 sys.boot_completed=1。
 - **下一项。** 固定 XNU d8b80295 的 libkern/c++/OSMetaClass.cpp:871–918 与源 Mach-O 0xfffffff0078897c0–0xfffffff007889948 将两格之间划分为类名查找、重名路径、父类链、解锁和后续取锁。先核对构造器登记的元类指针和父类链是否与映像及运行地址一致，再决定候选修复。
+
+## H3 postModLoad 重名检查候选（2026-12-04）
+
+- **主机验证（L3/L4）。** 基线 04e9c8489649696527e942bcd33447f365ecba67，固定 XNU d8b80295 的 libkern/c++/OSMetaClass.cpp:871–918、OSDictionary.cpp:577–580 与原始 Mach-O。build-shennong-xnu-entry.py 使用 --boot-bsd-entry OS4_MERGED_FDT --unixnu-source UNIXNU_SOURCE --trace-postmodload-scan，封装 profile 为 mapped-boot-postmodload-scan。Android v0 为 5,619,712 字节，SHA-256 20441c5271d9031bbbe70b383635ff492272ff66b8af93907a9f9ee1ddca422c。命令、标记表与回读在仓库外 boot-postmodload-scan-os4-build.Lz5fO0mG/。
+- **成品回读。** 两层 FV 可解，19/21 项和实测 47a23697 字节一致，BootShim、FirmwareBds 和 DarwinBoot 保持原样。八处已验证初始化指令恢复原样，新增八处标记并移动重名检查入口的标记，沿用同一 464 字节代码区。逐条核验 37 处标记的分支、重放和原生返回路径。ADT 仅随机种子变化，无存储或 NVRAM 控制器节点。装载地址范围与 38 个已解析保留区无交叠，另有 17 项未解析。到达 BSD 入口时停在函数体执行前。
+- **真机判读。** 本版第 26 行第 4–7 格依次表示 postModLoad 入口、首次取锁返回、装入类指针、调用字典查找。第 8、9 格只在字典有非空匹配值或进入重名分支时点亮。第 10–13 格依次为父类链遍历前、遍历完成、第一次解锁调用与返回。第 14–23 格延续上一版注册、清理、错误返回和 I/O Kit 标记。第 25 行第 23、26 格分别为 I/O Kit 返回与 BSD 入口。第 8、9 格在无重名路径上预期为暗。
+- **实机命令（2026-12-04 01:46，北京时间）。** 核对镜像 SHA-256。只读 ADB 确认单台 shennong / 23116PN5BC，原厂 Android 17 / A 槽。经授权执行 `adb reboot bootloader`，退出 0。只读 Fastboot 确认 `product=shennong`、`is-userspace=no` 与 `unlocked=yes`。01:46:20 执行 `fastboot boot shennong-unixnu-uefi-h2.img`，下载与 Booting 均为 OKAY，总耗时 0.263 秒，退出 0。命令日志保存在候选目录。
+- **屏幕证据（H3/L7）。** 6144 × 8192 原图 SHA-256 `e9516e4a10c417530f7b4a220e9b4b693e684e5bb26dc436d323be84c50a0542`，存于仓库外。以第 24 行的 32 个格中心和各列行距定位后，取原图每格 11 × 11 像素 RGB 中位数。第 25 行第 1–11、18–22、27–32 格亮绿。第 26 行第 4–7、10–11 格亮绿，第 1–3、8–9、12–23 格暗。第 11 格中心 (2138, 4942) 中位数为 (10, 253, 108)，第 12 格中心 (2286, 4936) 为 (9, 23, 10)。第 10–11 格证明至少一次无匹配字典查找返回且父类链遍历完成。循环重复使用标记，不能据此推定所有类均已遍历。第 12 格为解锁调用点，未观察到。后继类注册、I/O Kit 返回和 BSD 入口未观察到。帧缓冲后续可能无法绘制，具体停点 UNKNOWN。
+- **原厂恢复。** 01:52:40 只读 ADB 确认 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、A 槽和 sys.boot_completed=1。
+- **下一项。** 固定 XNU 的 OSMetaClass.cpp:879–908 及实测 Mach-O 区分最深层级写入、循环回边、后继类指针读取与首次解锁。按累计迭代数区分最后一次完成的操作，并继续保留到 BSD 入口的原生路径。
