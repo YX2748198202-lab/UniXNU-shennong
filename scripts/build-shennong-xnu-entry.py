@@ -119,10 +119,16 @@ trace.add_argument("--trace-postmodload", action="store_true",
                    help="trace libkern registration through I/O Kit and BSD entry")
 trace.add_argument("--trace-postmodload-scan", action="store_true",
                    help="trace the native postModLoad duplicate scan and lock transitions")
+trace.add_argument("--trace-postmodload-iterations", action="store_true",
+                   help="trace individual class-scan iterations and native registration")
 parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
-trace_postmodload = args.trace_postmodload or args.trace_postmodload_scan
+trace_postmodload = (args.trace_postmodload or args.trace_postmodload_scan
+                     or args.trace_postmodload_iterations)
+scan_iteration_first_tile = 832
+scan_iteration_stride = 8
+scan_individual_iterations = 8
 startup_fdt = args.startup_init or args.processor_init
 continuous = args.boot_bsd_entry is not None
 if continuous != (args.unixnu_source is not None):
@@ -1063,7 +1069,23 @@ if arm_init_console is not None:
                             (0xfffffff00788992c, 0x97e83503, 0xfffffff007296d38, "scan_unlock_enter", 811),
                             (0xfffffff007889930, 0xf94086c8, None, "scan_unlock_return", 812),
                         )
-                    postmodload_sites = (postmodload_body, *postmodload_setup,
+                    postmodload_entry = (postmodload_body,)
+                    if args.trace_postmodload_iterations:
+                        # OSMetaClass.cpp:879–918 and the pinned Mach-O. The
+                        # live x25 is the zero-based index until the ADD at the back edge.
+                        postmodload_entry = ()
+                        postmodload_setup = (
+                            (0xfffffff0078899e8, 0xf94086c8, None, "scan_duplicate_class", 806),
+                            (0xfffffff007889928, 0xf9413f40, None, "scan_complete", 807),
+                            (0xfffffff00788992c, 0x97e83503, 0xfffffff007296d38, "scan_unlock_enter", 811),
+                            (0xfffffff007889930, 0xf94086c8, None, "scan_unlock_return", 812),
+                            (0xfffffff0078897f8, 0xf9400d08, None, "scan_class_array_read", scan_iteration_first_tile),
+                            (0xfffffff007889800, 0xf9408b40, None, "scan_class_pointer_loaded", scan_iteration_first_tile + 1),
+                            (0xfffffff007889848, 0xb9411b69, None, "scan_superclass_end", scan_iteration_first_tile + 2),
+                            (0xfffffff007889854, 0xb9011b68, None, "scan_depth_store_enter", scan_iteration_first_tile + 3),
+                            (0xfffffff0078897e4, 0x91000739, None, "scan_iteration_advance", scan_iteration_first_tile + 4),
+                        )
+                    postmodload_sites = (*postmodload_entry, *postmodload_setup,
                         (0xfffffff007889948, 0xf94086c8, None, "class_registration_enter", 813),
                         (0xfffffff0078899b0, 0x91000718, None, "class_add_ok", 814),
                         (0xfffffff0078899e0, 0xb909b6ff, None, "class_registration_unlocked", 815),
@@ -3533,6 +3555,21 @@ continuous_draw:
     mrs x11, nzcv
     stp x9, x10, [sp, #64]
     str x11, [sp, #80]
+#ifdef SHENNONG_POSTMODLOAD_ITERATIONS
+    // Each of the first eight indices has its own cells. Later indices share
+    // the final group. Only the indexed scan hooks use tiles at or above BASE.
+    cmp w14, #SHENNONG_SCAN_TILE_BASE
+    b.hs continuous_draw_scan_iteration
+continuous_draw_tile:
+    .pushsection .shennong_postmodload_trace, "ax"
+continuous_draw_scan_iteration:
+    mov x9, #SHENNONG_SCAN_INDIVIDUAL
+    cmp x25, x9
+    csel w9, w25, w9, lo
+    add w14, w14, w9, lsl #SHENNONG_SCAN_STRIDE_SHIFT
+    b continuous_draw_tile
+    .popsection
+#endif
     mov w15, #zalloc_return_color
     bl zalloc_grid_draw
     ldr x11, [sp, #80]
@@ -4897,6 +4934,12 @@ if zalloc_fdt is not None:
                    f"-DSHENNONG_MACH_IPC_CALLBACKS={len(mach_ipc_entries)}"))
         if continuous:
             cc.append("-DSHENNONG_BOOT_BSD_ENTRY")
+            if args.trace_postmodload_iterations:
+                grid_tiles += scan_individual_iterations * scan_iteration_stride
+                cc.extend(("-DSHENNONG_POSTMODLOAD_ITERATIONS",
+                           f"-DSHENNONG_SCAN_TILE_BASE={scan_iteration_first_tile}",
+                           f"-DSHENNONG_SCAN_INDIVIDUAL={scan_individual_iterations}",
+                           f"-DSHENNONG_SCAN_STRIDE_SHIFT={scan_iteration_stride.bit_length() - 1}"))
             linked_symbols.append("--defsym=xnu_boot_mach_ipc_done_resume=0xfffffff0072c7db0")
             for at, _, target, name, _ in continuous_sites + postmodload_sites:
                 if name != "bsd_entry" and target != "x8":
@@ -5266,6 +5309,18 @@ if check_mmu:
                 "adt_pages": (adt_size + 4095) // 4096,
                 "legacy_clock_call_skipped": hex(early_clock_call),
             }
+            if args.trace_postmodload_iterations:
+                grid = summary["continuous_boot_grid"]
+                tiles = grid["tiles_zero_based"]
+                grid["class_scan_iterations"] = {
+                    "tiles_at_index_zero": {
+                        name: tiles.pop(name) for _, _, _, name, tile in postmodload_sites
+                        if tile >= scan_iteration_first_tile
+                    },
+                    "tile_stride": scan_iteration_stride,
+                    "individual_indices": scan_individual_iterations,
+                    "later_indices_share_last_group": True,
+                }
             if trace_postmodload:
                 diff.append((postmodload_offset, len(postmodload_trace)))
         elif boot_mach_ipc:
