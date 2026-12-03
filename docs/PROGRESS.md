@@ -2,9 +2,11 @@
 
 ## 当前接力点（2026-12-03，北京时间）
 
+- **原生 OSLOG 调度真机通过（H3/L7 检查点）。** 2026-12-03 20:34（北京时间），候选 `65504d43` 临时启动的下载与 Booting 均为 OKAY。原图底行第 4–11 格全绿；第 6 格确认 OSLOG 调度返回且 `startup_phase == 12`。20:39:31 只读 ADB 确认恢复原厂 Android 17。仍处于官方 Bring-up 第 5 阶段（内核入口）。下一项：保留阶段 12 作为对照，合并验证控制台、stackshot、调度器及 Mach IPC 启动调度；完整内核初始化、UFS 和根卷未验收。 [构建与实机证据](engineering-state.md#h3-kernel_bootstrap-至-oslog-候选2026-12-03)
+
 - **ZALLOC 与 `vm_mem_bootstrap` 均在真机返回（H3/L7 检查点）。** 12 月 3 日 20:00，预算候选 `5f167622` 的 Fastboot 下载及启动均为 OKAY。原图确认蓝带下方出现青、绿细带，阶段读回值为 7。旧的区数断言格未点亮。20:05 只读 ADB 确认恢复原厂 Android 17。 [实机记录](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
-- **下一项。** 仍处于内核入口阶段。在同一候选中保留早期 VM 返回证据，继续执行 `machine_info` 更新、`atm_init` 和截至 `STARTUP_SUB_OSLOG` 的启动调度。完整内核初始化、UFS 和根卷未验收。
+- **VM 返回节点已同步到 GitHub `main`。** PR #49 合入交付提交 `4ea330aae36fc763244636f29c5f132e1cfb5603`。已核验远端 `45ddee3769768db16c75ef7980f0a89aee35672b` 包含交付提交且树一致。Porting Record、Ubuntu 和 macOS CI 均通过。
 
 - **栈参数修正在真机生效（H3/L7 检查点）。** 北京时间 23:36，修正版 `45c05151` 的 Fastboot 下载和启动均返回 OKAY，退出 0。原图确认底行第 16 格为绿、第 19 格为品红，说明类型分配至少返回过一次，随后进入原生区数断言。23:40 只读 ADB 确认恢复原厂 Android 17。 [构建与实机证据](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
