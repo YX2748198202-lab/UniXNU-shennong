@@ -2,7 +2,11 @@
 
 ## 当前接力点（2026-12-03，北京时间）
 
+- **原生 Mach IPC 调度真机通过（H3/L7 检查点）。** 2026-12-03 21:01（北京时间），候选 8213e363 的原图第 25 行 32 格全绿、第 26 行前 23 格全绿。第 25 行第 18 格确认 37 个 Mach IPC 回调执行完毕且 startup_phase == 13，控制台、stackshot、调度器和 MAC 策略初始化均已返回。21:05:05 只读 ADB 确认恢复原厂 Android 17。下一镜像合并验证启动线程切换、I/O Kit 与进入 BSD 前的内核初始化。 [构建与实机证据](#h3-mach-ipc-合并候选2026-12-03)
+
 - **原生 OSLOG 调度真机通过（H3/L7 检查点）。** 2026-12-03 20:34（北京时间），候选 `65504d43` 临时启动的下载与 Booting 均为 OKAY。原图底行第 4–11 格全绿；第 6 格确认 OSLOG 调度返回且 `startup_phase == 12`。20:39:31 只读 ADB 确认恢复原厂 Android 17。仍处于官方 Bring-up 第 5 阶段（内核入口）。下一项：保留阶段 12 作为对照，合并验证控制台、stackshot、调度器及 Mach IPC 启动调度；完整内核初始化、UFS 和根卷未验收。 [构建与实机证据](#h3-kernel_bootstrap-至-oslog-候选2026-12-03)
+
+- **OSLOG 节点已同步到 GitHub main。** PR #50 合入交付提交 4adad22981d98977c9b36c8602a3d661dc12e2b2。远端 6a663e8e23648ed2715f8cbb6045aab6ebf0d2dd 已核验包含交付提交且树一致。Porting Record、Ubuntu 与 macOS CI 均通过。
 
 - **ZALLOC 与 `vm_mem_bootstrap` 均在真机返回（H3/L7 检查点）。** 12 月 3 日 20:00，预算候选 `5f167622` 的 Fastboot 下载及启动均为 OKAY。原图确认蓝带下方出现青、绿细带，阶段读回值为 7。旧的区数断言格未点亮。20:05 只读 ADB 确认恢复原厂 Android 17。 [实机记录](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
@@ -782,3 +786,13 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **2026-12-03 20:34 真机传输（北京时间）。** 重启前只读 ADB 确认 shennong / 23116PN5BC、原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽及 `sys.boot_completed=1`。20:34:37 经授权执行一次 `adb reboot bootloader`，退出 0。只读 Fastboot 确认 shennong、Bootloader 模式、解锁、A 槽可启动且标记成功。20:34:48 对核对哈希后的 `65504d43` 只执行一次 `fastboot boot`；下载和 Booting 均为 OKAY，总耗时 0.260 秒，退出 0。未发出刷写命令；原始日志留在仓库外。
 - **2026-12-03 20:34 屏幕证据（H3/L7 检查点，北京时间）。** 原图 1280×1706，SHA-256 `795d7a730b3a2b308ba53896ab1f91b54de624c4212c6ae862d1f6349b26325d`。蓝带下青、绿细带确认 ZALLOC 与 `vm_mem_bootstrap` 返回。底行第 4–11 格全绿，第 12 格未点亮；第 6 格原图中心 (267,1017) 的 3×3 RGB 中位数为 (12,238,5)。第 4、5 格分别确认原生 `machine_info` 存储组结束和 `atm_init` 返回。第 7–11 格是有覆盖的回调标记；第 6 格才确认原生调度器在执行完 64 条记录后返回，且阶段读回值为 12。此候选有意在后续启动逻辑前停止，不代表常规内核、Mach IPC、UFS、根卷或用户态通过。照片原件留在仓库外。
 - **20:39:31 原厂恢复。** 只读 ADB 确认 shennong / 23116PN5BC、Android 17 `OS4.0.2.0.XNBCNXM`、槽 `_a`、`sys.boot_completed=1`，查询均退出 0。
+
+## H3 Mach IPC 合并候选（2026-12-03）
+
+- **基线与边界。** 设备基线 6a663e8e23648ed2715f8cbb6045aab6ebf0d2dd。XNU d8b80295 的 osfmk/kern/startup.c:245–278、452–506 和 startup.h:74–78；固定 Mach-O 的 _kernel_bootstrap 和 _kernel_startup_initialize_upto。新候选重放阶段 12 停点处的原生加载指令后恢复原路径，保留六处原生初始化和 Mach IPC 调度调用。原生 qsort 先按子阶段再按 rank 排序，回调格按实际游标而非文件顺序索引。阶段 13 返回后先读回阶段值，再有意停在 PMAP_ACTIVATE_KERNEL 和 machine_init 之前。代码签名行为不变；未运行 IPC 消息或测试调度线程切换。
+- **构建与回读（L3/L4）。** 用 --boot-mach-ipc STOCK_FDT 和 mapped-boot-mach-ipc，Android v0 5,632,000 字节，SHA-256 8213e363ab34e062bc8da3f066ad150a68004472e801c2e43ec9c6aa0a6b8a5c。与已通过的 65504d43 对比，两层 FV 可解，19/21 内层文件一致；仅 Mach-O 与 ADT 条目变动。BootShim、FirmwareBds、DarwinBoot 与装载区间不变。38 个已解析 FDT 保留项无重叠，17 项未解析。回读确认 6 个返回钩子正确重放被替换指令，原始回调 BLR 保留，阶段 13 钩子直接进入停点。另重建阶段 12 的旧版 Mach-O，逐字节一致。元数据、构建命令和回读日志保存在仓库外 boot-mach-ipc-os4-build.WENg0MnD。
+- **实机判读。** 网格从上到下、从左到右均由 1 开始。第 25 行第 6 格仍是阶段 12 对照；第 12–17 格分别为 UBSan、telemetry、控制台、stackshot、调度器、MAC 策略返回。**第 25 行第 18 格绿才确认 Mach IPC 调度返回并读到阶段 13**，红为阶段值不符。37 个回调占第 25 行第 19–32 格与第 26 行第 1–23 格；品红为进入，绿为返回。不要把第 26 行当成旧的判读行，也不要用回调格代替外层阶段读回。
+- **临时启动范围。** 只读 FV、RAM 变量与既有装载路径不变。此次新增启动路径检查覆盖内核内存、队列及注册初始化，停点之前未进入 UFS、分区、挂载或用户态路径。本轮没有发出刷写、擦除或切槽命令。
+- **2026-12-03 21:01 真机传输（北京时间）。** 重启前只读 ADB 确认 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、槽 A 及启动完成。21:01:28 经授权仅执行一次 adb reboot bootloader，退出 0。只读 Fastboot 确认 shennong、非 userspace Fastboot、Bootloader 解锁、槽 A 可启动且已标记成功。重新核对镜像哈希，21:01:39 仅执行一次 fastboot boot，下载和 Booting 均 OKAY，耗时 0.263 秒，退出 0。本次授权已用。原始日志保存在候选目录，未纳入 Git。
+- **21:01 真机照片（H3/L7，北京时间）。** 原图 3072×4096，SHA-256 a8df2111e0817321fd9a9d75452fd8b198026b046083d9de53b3d6db07801229。按列中心扫描绿格并独立定位两行，第 25 行 32 格均绿，第 26 行前 23 格均绿。第 25 行第 18 格中心 (1600,2352) 的 5×5 RGB 中位数为 (107,255,1)，第 6 格对照为 (6,250,0)。外层验收格确认调度返回且阶段值为 13。37 个回调均显示返回标记。测试在 PMAP_ACTIVATE_KERNEL 和 machine_init 之前按设计停止。
+- **21:05:05 原厂恢复。** 只读 ADB 确认型号和设备代号、Android 17 OS4.0.2.0.XNBCNXM、槽 A 及 sys.boot_completed=1，六项查询均退出 0。

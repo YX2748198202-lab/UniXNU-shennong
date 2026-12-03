@@ -105,11 +105,14 @@ modes.add_argument("--vm-kalloc-zone-trace", type=Path, metavar="STOCK_FDT",
                    help="trace native fixed-size kalloc zone creation and assertions")
 modes.add_argument("--boot-oslog", type=Path, metavar="STOCK_FDT",
                    help="trace native kernel_bootstrap through the OSLOG startup phase")
+modes.add_argument("--boot-mach-ipc", type=Path, metavar="STOCK_FDT",
+                   help="trace early native kernel_bootstrap through Mach IPC startup without enabling interrupts")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
+boot_oslog_fdt = args.boot_oslog or args.boot_mach_ipc
 zalloc_fdt = (args.vm_zalloc_trace or args.vm_kalloc_trace or
-              args.vm_kalloc_fixed_trace or args.vm_kalloc_zone_trace or args.boot_oslog)
+              args.vm_kalloc_fixed_trace or args.vm_kalloc_zone_trace or boot_oslog_fdt)
 vm_mem_fdt = args.vm_mem_return or zalloc_fdt
 vm_fault_fdt = args.vm_fault_init or vm_mem_fdt
 kmem_startup_fdt = args.kmem_startup or vm_fault_fdt
@@ -407,6 +410,12 @@ if startup_fdt is not None or zalloc_fdt is not None:
                 assert {callback for _, rank, callback, _ in zalloc_entries if rank == 0} == {
                     0xfffffff0079db7e4, 0xfffffff0079de1d4, 0xfffffff0079dfd54,
                 }
+            if args.boot_mach_ipc is not None:
+                # The native startup sorter orders by subsystem, then by rank.
+                # Index each phase-13 record by its live cursor, not file order.
+                mach_ipc_entries = [record for record in entries if record[0] == 13]
+                assert len(mach_ipc_entries) == 37
+                first_mach_ipc = first_entry + 24 * sum(record[0] < 13 for record in entries)
             assert first_entry < first_unrun < end_entries
             break
     else:
@@ -888,7 +897,7 @@ if arm_init_console is not None:
                                                                     0x941c5460, 0xb0003e28, 0xd503201f)
                                                                 assert struct.unpack_from("<3I", binary, mapped(0xfffffff0079dcd84)) == (
                                                                     0xa9417bfd, 0x910083ff, 0xd65f03c0)
-            if args.boot_oslog is not None:
+            if boot_oslog_fdt is not None:
                 # The original ATM and OSLOG calls stay in place.
                 boot_oslog_hooks = (
                     (0xfffffff0072c7b98, 0xb9428688, "boot_machine_info_done"),
@@ -901,6 +910,20 @@ if arm_init_console is not None:
                 for at, original, _ in boot_oslog_hooks:
                     assert le_u32(binary, mapped(at)) == original
                 video_symbols["boot_mem_size"] = (0xfffffff007a8c1d0, "S _mem_size")
+            if args.boot_mach_ipc is not None:
+                # startup.c:454-493 and the pinned _kernel_bootstrap.
+                # Keep the native calls and observe their return sites.
+                boot_mach_ipc_hooks = (
+                    (0xfffffff0072c7c18, 0x941c7a62, 0xb9428688, "boot_ubsan_done", 779),
+                    (0xfffffff0072c7c60, 0x94047da4, 0xd2800000, "boot_telemetry_done", 780),
+                    (0xfffffff0072c7cf0, 0x94046105, 0xb9428688, "boot_console_done", 781),
+                    (0xfffffff0072c7d2c, 0x97fddb21, 0xb9428688, "boot_stackshot_done", 782),
+                    (0xfffffff0072c7d68, 0x97ffabd8, 0xb9428688, "boot_sched_done", 783),
+                    (0xfffffff0072c7da4, 0x941b7f50, 0x528001a0, "boot_mac_policy_done", 784),
+                    (0xfffffff0072c7dac, 0x941c4435, 0xb9428688, "boot_mach_ipc_done", 785),
+                )
+                for at, native_call, original, _, _ in boot_mach_ipc_hooks:
+                    assert struct.unpack_from("<2I", binary, mapped(at - 4)) == (native_call, original)
             if zalloc_fdt is not None:
                 # The tail of the ARM64 lock code is zero-filled alignment padding
                 # before the exception vectors in the fixed executable segment.
@@ -3123,6 +3146,10 @@ zalloc_callback_enter:
     cmp w19, #12
     b.eq boot_oslog_callback_enter
 #endif
+#ifdef SHENNONG_BOOT_MACH_IPC
+    cmp w19, #13
+    b.eq boot_mach_ipc_callback_enter
+#endif
     cmp w19, #7
     b.ne zalloc_callback_enter_resume
     mov w15, #zalloc_enter_color
@@ -3136,6 +3163,10 @@ zalloc_callback_return:
 #ifdef SHENNONG_BOOT_OSLOG
     cmp w19, #12
     b.eq boot_oslog_callback_return
+#endif
+#ifdef SHENNONG_BOOT_MACH_IPC
+    cmp w19, #13
+    b.eq boot_mach_ipc_callback_return
 #endif
     cmp w19, #7
     b.ne zalloc_callback_return_resume
@@ -3191,8 +3222,74 @@ boot_oslog_done:
     b.ne boot_oslog_show
     mov w15, #zalloc_return_color
 boot_oslog_show:
+#ifdef SHENNONG_BOOT_MACH_IPC
+    str x30, [sp, #-16]!
+    bl zalloc_grid_draw
+    ldr x30, [sp], #16
+    adrp x8, xnu_kmem_startup_phase
+    ldr w8, [x8, :lo12:xnu_kmem_startup_phase]
+    cmp w8, #12
+    b.ne halt
+    ldr w8, [x20, #0x284]
+    b xnu_boot_oslog_resume
+#else
     bl zalloc_grid_draw
     b halt
+#endif
+#endif
+
+#ifdef SHENNONG_BOOT_MACH_IPC
+    .macro boot_observe_return name, tile, displaced
+\name:
+    str x30, [sp, #-16]!
+    mov w14, #\tile
+    mov w15, #zalloc_return_color
+    bl zalloc_grid_draw
+    ldr x30, [sp], #16
+    .inst \displaced
+    b xnu_\name\()_resume
+    .endm
+    // SHENNONG_BOOT_MACH_IPC_RETURNS
+
+boot_mach_ipc_index:
+    ldr w14, [x23]
+    cmp w14, #13
+    b.ne zalloc_trace_failed
+    adrp x8, xnu_first_mach_ipc
+    add x8, x8, :lo12:xnu_first_mach_ipc
+    sub x8, x23, x8
+    mov x9, #24
+    udiv x14, x8, x9
+    msub x8, x14, x9, x8
+    cbnz x8, zalloc_trace_failed
+    cmp x14, #SHENNONG_MACH_IPC_CALLBACKS
+    b.hs zalloc_trace_failed
+    add w14, w14, #786
+    ret
+
+boot_mach_ipc_callback_enter:
+    mov w15, #zalloc_enter_color
+    bl boot_mach_ipc_index
+    bl zalloc_grid_draw
+    b zalloc_callback_enter_resume
+
+boot_mach_ipc_callback_return:
+    mov w15, #zalloc_return_color
+    bl boot_mach_ipc_index
+    bl zalloc_grid_draw
+    b zalloc_callback_return_resume
+
+boot_mach_ipc_done:
+    mov w14, #785
+    mov w15, #0xffff0000
+    adrp x8, xnu_kmem_startup_phase
+    ldr w8, [x8, :lo12:xnu_kmem_startup_phase]
+    cmp w8, #13
+    b.ne boot_mach_ipc_show
+    mov w15, #zalloc_return_color
+boot_mach_ipc_show:
+    bl zalloc_grid_draw
+    b halt  // Before PMAP_ACTIVATE_KERNEL and machine_init.
 #endif
 
 zalloc_callback_index:
@@ -4520,7 +4617,7 @@ if args.processor_init is not None:
     linked_symbols.append(f'--defsym=xnu_processor_resume={timer_return_hook + 4:#x}')
 if zalloc_fdt is not None:
     grid_tiles = 771 + len(kalloc_stages)
-    if args.boot_oslog is not None:
+    if boot_oslog_fdt is not None:
         grid_tiles += 8
         cc.append("-DSHENNONG_BOOT_OSLOG")
         linked_symbols.extend([
@@ -4528,6 +4625,19 @@ if zalloc_fdt is not None:
             f"--defsym=xnu_boot_machine_info_resume={boot_oslog_hooks[0][0] + 4:#x}",
             f"--defsym=xnu_boot_atm_resume={boot_oslog_hooks[1][0] + 4:#x}",
         ])
+    if args.boot_mach_ipc is not None:
+        grid_tiles = 786 + len(mach_ipc_entries)
+        cc.extend(("-DSHENNONG_BOOT_MACH_IPC",
+                   f"-DSHENNONG_MACH_IPC_CALLBACKS={len(mach_ipc_entries)}"))
+        linked_symbols.extend([
+            f"--defsym=xnu_boot_oslog_resume={boot_oslog_hooks[2][0] + 4:#x}",
+            f"--defsym=xnu_first_mach_ipc={first_mach_ipc:#x}",
+        ])
+        for at, _, _, name, _ in boot_mach_ipc_hooks[:-1]:
+            linked_symbols.append(f"--defsym=xnu_{name}_resume={at + 4:#x}")
+        asm.write_text(asm.read_text().replace("// SHENNONG_BOOT_MACH_IPC_RETURNS", "\n".join(
+            f"boot_observe_return {name}, {tile}, {original:#x}"
+            for _, _, original, name, tile in boot_mach_ipc_hooks[:-1])))
     cc.append(f"-DZALLOC_GRID_TILES={grid_tiles}")
     if kalloc_stages:
         stage_lines = []
@@ -4648,8 +4758,10 @@ if zalloc_fdt is not None:
     zalloc_hooks = [(callback_enter, "zalloc_callback_enter", False),
                     (callback_return, "zalloc_callback_return", False)]
     zalloc_hooks.extend((at, f"{name}_witness", True) for at, _, name in zalloc_stage_calls)
-    if args.boot_oslog is not None:
+    if boot_oslog_fdt is not None:
         zalloc_hooks.extend((at, name, False) for at, _, name in boot_oslog_hooks)
+    if args.boot_mach_ipc is not None:
+        zalloc_hooks.extend((at, name, False) for at, _, _, name, _ in boot_mach_ipc_hooks)
     zalloc_hooks.extend((at, f"{name}_witness", link) for at, _, name, _, link, _ in kalloc_stages)
     for at, name, link in zalloc_hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
@@ -4832,12 +4944,21 @@ if check_mmu:
             "last_row": [name for _, _, name in zalloc_stage_calls]
                         + [name for _, _, name, _, _, _ in kalloc_stages],
         }
-        if args.boot_oslog is not None:
+        if boot_oslog_fdt is not None:
             summary["zalloc_grid"]["last_row"].extend([
                 "machine_info_stores", "atm_init_return", "oslog_dispatch_return_phase_12",
                 "ktrace_callback", "percpu_callback", "event_callback",
                 "codesigning_callback", "oslog_callback",
             ])
+        if args.boot_mach_ipc is not None:
+            summary["mach_ipc_grid"] = {
+                "startup_phase": 13,
+                "columns": 32,
+                "return_tiles_zero_based": {name: tile for _, _, _, name, tile in boot_mach_ipc_hooks},
+                "callback_first_tile_zero_based": 786,
+                "callback_count": len(mach_ipc_entries),
+                "sorted_cursor": hex(first_mach_ipc),
+            }
     if args.arm_init_text is not None:
         diff.append((console_text_offset, len(console_text_patch)))
         summary["console_text_witness"] = hex(console_text_start)
@@ -4886,8 +5007,10 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native Mach IPC dispatch, before PMAP_ACTIVATE_KERNEL'
+                         if args.boot_mach_ipc is not None else
                          'after native kernel_bootstrap OSLOG dispatch, before later startup work'
-                         if args.boot_oslog is not None else
+                         if boot_oslog_fdt is not None else
                          'after native ZALLOC and vm_mem_bootstrap return to kernel_bootstrap'
                          if vm_mem_fdt is not None else
                          'after native vm_fault_init returns, before STARTUP_SUB_ZALLOC'
