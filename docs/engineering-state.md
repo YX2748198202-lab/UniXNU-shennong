@@ -2,9 +2,11 @@
 
 ## 当前接力点（2026-12-03，北京时间）
 
+- **原生 OSLOG 调度真机通过（H3/L7 检查点）。** 2026-12-03 20:34（北京时间），候选 `65504d43` 临时启动的下载与 Booting 均为 OKAY。原图底行第 4–11 格全绿；第 6 格确认 OSLOG 调度返回且 `startup_phase == 12`。20:39:31 只读 ADB 确认恢复原厂 Android 17。仍处于官方 Bring-up 第 5 阶段（内核入口）。下一项：保留阶段 12 作为对照，合并验证控制台、stackshot、调度器及 Mach IPC 启动调度；完整内核初始化、UFS 和根卷未验收。 [构建与实机证据](#h3-kernel_bootstrap-至-oslog-候选2026-12-03)
+
 - **ZALLOC 与 `vm_mem_bootstrap` 均在真机返回（H3/L7 检查点）。** 12 月 3 日 20:00，预算候选 `5f167622` 的 Fastboot 下载及启动均为 OKAY。原图确认蓝带下方出现青、绿细带，阶段读回值为 7。旧的区数断言格未点亮。20:05 只读 ADB 确认恢复原厂 Android 17。 [实机记录](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
-- **下一项。** 仍处于内核入口阶段。在同一候选中保留早期 VM 返回证据，继续执行 `machine_info` 更新、`atm_init` 和截至 `STARTUP_SUB_OSLOG` 的启动调度。完整内核初始化、UFS 和根卷未验收。
+- **VM 返回节点已同步到 GitHub `main`。** PR #49 合入交付提交 `4ea330aae36fc763244636f29c5f132e1cfb5603`。已核验远端 `45ddee3769768db16c75ef7980f0a89aee35672b` 包含交付提交且树一致。Porting Record、Ubuntu 和 macOS CI 均通过。
 
 - **栈参数修正在真机生效（H3/L7 检查点）。** 北京时间 23:36，修正版 `45c05151` 的 Fastboot 下载和启动均返回 OKAY，退出 0。原图确认底行第 16 格为绿、第 19 格为品红，说明类型分配至少返回过一次，随后进入原生区数断言。23:40 只读 ADB 确认恢复原厂 Android 17。 [构建与实机证据](#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
@@ -771,3 +773,12 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **2026-12-03 20:00 真机传输（北京时间）。** 基于 `cbdd032cdfa71ed0e5b07f43947630c75d48214e` 和上述预算候选。重启前只读 ADB 确认 shennong / 23116PN5BC、原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽及 `sys.boot_completed=1`。19:58 经授权执行一次 `adb reboot bootloader`，退出 0。首次主机检查把查询输出连成一行导致产品名校验误拒；查询本身退出 0。改为逐行校验后在同一次重启中继续，确认 Bootloader Fastboot、解锁、A 槽可启动且标记成功。20:00 仅执行一次 `fastboot boot shennong-unixnu-uefi-h2.img`，下载和 Booting 均返回 OKAY，工具总耗时 0.260 秒，退出 0。未发出刷写命令。屏幕结果和 Android 恢复见下。原始日志留在仓库外。
 - **2026-12-03 20:00 屏幕证据（H3/L7 检查点）。** 原图 4096×3072，SHA-256 `5b8947129376f462fef3df5d97f1c0655b815beff0813b22365014579faa6097`。对照同一 Mach-O 的 `native/entry.json`、`arm-init.dis` 及返回 hook，蓝带下方依次为白、品红、青、绿。青、绿带中心附近 7×7 像素 RGB 中位数分别为 `(2,248,242)` 与 `(2,245,1)`。它们分别确认原始 ZALLOC 调度返回，及 `vm_mem_bootstrap` 已回到 `kernel_bootstrap` 且 `startup_phase == 7`。诊断底行第 1–18 格为绿，第 19–22 格未点亮。镜像原样保留断言，此运行未命中原先观测到的区数断言；不能将主机复算的区数表当作真机读回。本镜像有意在后续 `machine_info` 更新前停止。
 - **20:05 原厂恢复。** 只读 ADB 确认 shennong / 23116PN5BC、Android 17 `OS4.0.2.0.XNBCNXM`、A 槽及 `sys.boot_completed=1`。照片原件留在仓库外。
+
+## H3 kernel_bootstrap 至 OSLOG 候选（2026-12-03）
+
+- **基线与范围。** 设备基线 `45ddee3769768db16c75ef7980f0a89aee35672b`。依据 XNU `d8b80295` 的 `osfmk/kern/startup.c:405–420,431–452` 和 `osfmk/kern/startup.h:68–75`，用 `--boot-oslog STOCK_FDT` 保留已实测的 VM 返回标记并继续运行原生 `kernel_bootstrap`。读回固定 Mach-O `native/entry.elf` 和原生指令，验证 `machine_info` 写入后、`atm_init` 返回及 OSLOG 调度返回三个插桩边界。原生调用保留。默认代码签名路径未修改，候选在后续 Mach IPC、BSD、UFS 或分区路径之前有意停止。
+- **封装（L3/L4）。** `mapped-boot-oslog`，Android v0 SHA-256 `65504d4317a2d3df4c4e3a313b41aa0a8862193a468e056422c0bdd108faa34a`，5,623,808 字节。BootShim 保持原样，两层 FV 回读，19/21 个条目一致；仅 Mach-O 与 ADT 条目变动。沿用已实测的只读 FV、FirmwareBds 参数 `kt_fixed_zones=120`、DarwinBoot 与装载区间。38 个已解析保留区无交叠，17 项未解析。原已实测 Mach-O 重建逐字节一致。元数据及命令在仓库外 `boot-oslog-os4-build.wE4QG9kj`。
+- **实机验收和判读。** 底行第 4 格：原生 `machine_info` 存储组结束；第 5 格：`atm_init` 返回；第 6 格绿：调度返回且阶段值 12（红为读回不符）。第 7–11 格分别为 KTRACE、PERCPU、EVENT、CODESIGNING 和 OSLOG。品红为调用进入，绿为返回，同阶段的格会被后续回调覆盖。固定启动表的记录数依次为 1、55、1、1、6（共 64）；第 6 格才是这批回调全部走完的外层证据。
+- **2026-12-03 20:34 真机传输（北京时间）。** 重启前只读 ADB 确认 shennong / 23116PN5BC、原厂 Android 17 `OS4.0.2.0.XNBCNXM`、A 槽及 `sys.boot_completed=1`。20:34:37 经授权执行一次 `adb reboot bootloader`，退出 0。只读 Fastboot 确认 shennong、Bootloader 模式、解锁、A 槽可启动且标记成功。20:34:48 对核对哈希后的 `65504d43` 只执行一次 `fastboot boot`；下载和 Booting 均为 OKAY，总耗时 0.260 秒，退出 0。未发出刷写命令；原始日志留在仓库外。
+- **2026-12-03 20:34 屏幕证据（H3/L7 检查点，北京时间）。** 原图 1280×1706，SHA-256 `795d7a730b3a2b308ba53896ab1f91b54de624c4212c6ae862d1f6349b26325d`。蓝带下青、绿细带确认 ZALLOC 与 `vm_mem_bootstrap` 返回。底行第 4–11 格全绿，第 12 格未点亮；第 6 格原图中心 (267,1017) 的 3×3 RGB 中位数为 (12,238,5)。第 4、5 格分别确认原生 `machine_info` 存储组结束和 `atm_init` 返回。第 7–11 格是有覆盖的回调标记；第 6 格才确认原生调度器在执行完 64 条记录后返回，且阶段读回值为 12。此候选有意在后续启动逻辑前停止，不代表常规内核、Mach IPC、UFS、根卷或用户态通过。照片原件留在仓库外。
+- **20:39:31 原厂恢复。** 只读 ADB 确认 shennong / 23116PN5BC、Android 17 `OS4.0.2.0.XNBCNXM`、槽 `_a`、`sys.boot_completed=1`，查询均退出 0。

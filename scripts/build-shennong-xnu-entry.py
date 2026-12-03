@@ -103,11 +103,13 @@ modes.add_argument("--vm-kalloc-fixed-trace", type=Path, metavar="STOCK_FDT",
                    help="trace fixed-size kalloc views and their Mach-O parsing")
 modes.add_argument("--vm-kalloc-zone-trace", type=Path, metavar="STOCK_FDT",
                    help="trace native fixed-size kalloc zone creation and assertions")
+modes.add_argument("--boot-oslog", type=Path, metavar="STOCK_FDT",
+                   help="trace native kernel_bootstrap through the OSLOG startup phase")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
 zalloc_fdt = (args.vm_zalloc_trace or args.vm_kalloc_trace or
-              args.vm_kalloc_fixed_trace or args.vm_kalloc_zone_trace)
+              args.vm_kalloc_fixed_trace or args.vm_kalloc_zone_trace or args.boot_oslog)
 vm_mem_fdt = args.vm_mem_return or zalloc_fdt
 vm_fault_fdt = args.vm_fault_init or vm_mem_fdt
 kmem_startup_fdt = args.kmem_startup or vm_fault_fdt
@@ -886,6 +888,19 @@ if arm_init_console is not None:
                                                                     0x941c5460, 0xb0003e28, 0xd503201f)
                                                                 assert struct.unpack_from("<3I", binary, mapped(0xfffffff0079dcd84)) == (
                                                                     0xa9417bfd, 0x910083ff, 0xd65f03c0)
+            if args.boot_oslog is not None:
+                # The original ATM and OSLOG calls stay in place.
+                boot_oslog_hooks = (
+                    (0xfffffff0072c7b98, 0xb9428688, "boot_machine_info_done"),
+                    (0xfffffff0072c7bd4, 0x52800180, "boot_atm_done"),
+                    (0xfffffff0072c7bdc, 0xb9428688, "boot_oslog_done"),
+                )
+                assert le_u32(binary, mapped(0xfffffff0072c7b94)) == 0x29002928
+                assert le_u32(binary, mapped(0xfffffff0072c7bd0)) == 0x94018c98
+                assert le_u32(binary, mapped(0xfffffff0072c7bd8)) == 0x941c44a9
+                for at, original, _ in boot_oslog_hooks:
+                    assert le_u32(binary, mapped(at)) == original
+                video_symbols["boot_mem_size"] = (0xfffffff007a8c1d0, "S _mem_size")
             if zalloc_fdt is not None:
                 # The tail of the ARM64 lock code is zero-filled alignment padding
                 # before the exception vectors in the fixed executable segment.
@@ -2832,6 +2847,11 @@ vm_mem_return_witness:
     cset x16, eq
     cbz x16, vm_mem_return_finish
     vm_trace_mark 0x380000, 0xff00ff00
+#ifdef SHENNONG_BOOT_OSLOG
+    // Replay the displaced ADRP and keep the original caller frame.
+    adrp x8, xnu_boot_mem_size
+    b xnu_vm_mem_resume
+#endif
 vm_mem_return_finish:
     mov x15, x16
     add sp, sp, #0x60
@@ -3099,6 +3119,10 @@ zalloc_grid_reset_tile:
     b xnu_vm_fault_resume
 
 zalloc_callback_enter:
+#ifdef SHENNONG_BOOT_OSLOG
+    cmp w19, #12
+    b.eq boot_oslog_callback_enter
+#endif
     cmp w19, #7
     b.ne zalloc_callback_enter_resume
     mov w15, #zalloc_enter_color
@@ -3109,6 +3133,10 @@ zalloc_callback_enter_resume:
     b xnu_zalloc_callback_enter_resume  // Execute the original BLR.
 
 zalloc_callback_return:
+#ifdef SHENNONG_BOOT_OSLOG
+    cmp w19, #12
+    b.eq boot_oslog_callback_return
+#endif
     cmp w19, #7
     b.ne zalloc_callback_return_resume
     mov w15, #zalloc_return_color
@@ -3117,6 +3145,55 @@ zalloc_callback_return:
 zalloc_callback_return_resume:
     add x23, x23, #24
     b xnu_zalloc_callback_return_resume
+
+#ifdef SHENNONG_BOOT_OSLOG
+boot_oslog_callback_enter:
+    mov w15, #zalloc_enter_color
+    bl boot_oslog_phase_tile
+    bl zalloc_grid_draw
+    b zalloc_callback_enter_resume
+
+boot_oslog_callback_return:
+    mov w15, #zalloc_return_color
+    bl boot_oslog_phase_tile
+    bl zalloc_grid_draw
+    b zalloc_callback_return_resume
+
+boot_oslog_phase_tile:
+    // The pinned dispatcher uses x23 as the unincremented record pointer.
+    ldr w14, [x23]
+    sub w14, w14, #8
+    cmp w14, #4
+    b.hi zalloc_trace_failed
+    add w14, w14, #774
+    ret
+
+boot_machine_info_done:
+    mov w14, #771
+    mov w15, #zalloc_return_color
+    bl zalloc_grid_draw
+    ldr w8, [x20, #0x284]
+    b xnu_boot_machine_info_resume
+
+boot_atm_done:
+    mov w14, #772
+    mov w15, #zalloc_return_color
+    bl zalloc_grid_draw
+    mov w0, #12
+    b xnu_boot_atm_resume
+
+boot_oslog_done:
+    mov w14, #773
+    mov w15, #0xffff0000
+    adrp x8, xnu_kmem_startup_phase
+    ldr w8, [x8, :lo12:xnu_kmem_startup_phase]
+    cmp w8, #12
+    b.ne boot_oslog_show
+    mov w15, #zalloc_return_color
+boot_oslog_show:
+    bl zalloc_grid_draw
+    b halt
+#endif
 
 zalloc_callback_index:
     // x23 is the live sorted startup cursor, before the native increment.
@@ -4442,7 +4519,16 @@ if args.processor_init is not None:
                           for key, (address, _) in processor_symbols.items())
     linked_symbols.append(f'--defsym=xnu_processor_resume={timer_return_hook + 4:#x}')
 if zalloc_fdt is not None:
-    cc.append(f"-DZALLOC_GRID_TILES={771 + len(kalloc_stages)}")
+    grid_tiles = 771 + len(kalloc_stages)
+    if args.boot_oslog is not None:
+        grid_tiles += 8
+        cc.append("-DSHENNONG_BOOT_OSLOG")
+        linked_symbols.extend([
+            f"--defsym=xnu_vm_mem_resume={vm_mem_return_call + 4:#x}",
+            f"--defsym=xnu_boot_machine_info_resume={boot_oslog_hooks[0][0] + 4:#x}",
+            f"--defsym=xnu_boot_atm_resume={boot_oslog_hooks[1][0] + 4:#x}",
+        ])
+    cc.append(f"-DZALLOC_GRID_TILES={grid_tiles}")
     if kalloc_stages:
         stage_lines = []
         for tile, (_, _, name, _, _, parents) in enumerate(kalloc_stages, 771):
@@ -4562,6 +4648,8 @@ if zalloc_fdt is not None:
     zalloc_hooks = [(callback_enter, "zalloc_callback_enter", False),
                     (callback_return, "zalloc_callback_return", False)]
     zalloc_hooks.extend((at, f"{name}_witness", True) for at, _, name in zalloc_stage_calls)
+    if args.boot_oslog is not None:
+        zalloc_hooks.extend((at, name, False) for at, _, name in boot_oslog_hooks)
     zalloc_hooks.extend((at, f"{name}_witness", link) for at, _, name, _, link, _ in kalloc_stages)
     for at, name, link in zalloc_hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
@@ -4744,6 +4832,12 @@ if check_mmu:
             "last_row": [name for _, _, name in zalloc_stage_calls]
                         + [name for _, _, name, _, _, _ in kalloc_stages],
         }
+        if args.boot_oslog is not None:
+            summary["zalloc_grid"]["last_row"].extend([
+                "machine_info_stores", "atm_init_return", "oslog_dispatch_return_phase_12",
+                "ktrace_callback", "percpu_callback", "event_callback",
+                "codesigning_callback", "oslog_callback",
+            ])
     if args.arm_init_text is not None:
         diff.append((console_text_offset, len(console_text_patch)))
         summary["console_text_witness"] = hex(console_text_start)
@@ -4792,6 +4886,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native kernel_bootstrap OSLOG dispatch, before later startup work'
+                         if args.boot_oslog is not None else
                          'after native ZALLOC and vm_mem_bootstrap return to kernel_bootstrap'
                          if vm_mem_fdt is not None else
                          'after native vm_fault_init returns, before STARTUP_SUB_ZALLOC'
