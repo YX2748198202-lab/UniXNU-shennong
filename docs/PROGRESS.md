@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
+- **真机确认元类重名扫描到达索引 8 或更高（H3/L7 检查点）。** 镜像 `1825b2378ec68836d65e8c09ba8ee853ddc3092ef93012dc020527e33d20b2f9`，北京时间 02:26:33 临时启动退出 0。照片确认进入索引 8 及以上的共用格，且至少一次到达索引递增前。最高索引和最后停止点为 UNKNOWN。扫描退出、首次解锁、类注册、I/O Kit 返回、BSD 入口和原厂 Android 恢复待确认。 [构建与实测](engineering-state.md#h3-postmodload-逐次扫描候选2026-12-04)
+
+- **父类链实机证据已同步。** [PR #56](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/56) 已将交付提交 `a2c1c24e2d3fdf155e8d374539ae072b5b1ed48c` 合入默认分支 `main`。`git ls-remote` 复核远端为 `8dac6986e715dfb113d50ae3ef0ee653a6f6a5b3`，且该交付提交是其祖先、两棵交付树一致。
+
 - **真机验证至少一次元类父类链遍历（H3/L7 检查点）。** 镜像 20441c5271d9031bbbe70b383635ff492272ff66b8af93907a9f9ee1ddca422c。在同一次启动中区分类名查找、重名分支、父类链、解锁和第二次取锁，保留类注册、I/O Kit 返回与 BSD 入口。北京时间 01:46:20 临时启动退出 0。原图第 26 行第 4–7、10–11 格亮绿，确认至少一次类名查找返回并完成父类链遍历。首次解锁、类注册、I/O Kit 返回与 BSD 入口未观察到。01:52:40 只读 ADB 确认恢复原厂 Android 17 / A 槽。下一项是区分最深层级写入和后续迭代，保留至 BSD 入口的原生路径。 [构建与判读](engineering-state.md#h3-postmodload-重名检查候选2026-12-04)
 
 - **postModLoad 实机证据已同步。** [PR #55](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/55) 合入交付提交 536993f2e52386f6ff879fdf12a8deb34eb9908f。已核验远端 main 04e9c8489649696527e942bcd33447f365ecba67 包含该提交，且交付树一致。Porting Record、Ubuntu 与 macOS CI 各有成功结果。
