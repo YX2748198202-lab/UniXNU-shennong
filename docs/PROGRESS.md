@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
+- **真机验证至少一次元类父类链遍历（H3/L7 检查点）。** 镜像 20441c5271d9031bbbe70b383635ff492272ff66b8af93907a9f9ee1ddca422c。在同一次启动中区分类名查找、重名分支、父类链、解锁和第二次取锁，保留类注册、I/O Kit 返回与 BSD 入口。北京时间 01:46:20 临时启动退出 0。原图第 26 行第 4–7、10–11 格亮绿，确认至少一次类名查找返回并完成父类链遍历。首次解锁、类注册、I/O Kit 返回与 BSD 入口未观察到。01:52:40 只读 ADB 确认恢复原厂 Android 17 / A 槽。下一项是区分最深层级写入和后续迭代，保留至 BSD 入口的原生路径。 [构建与判读](engineering-state.md#h3-postmodload-重名检查候选2026-12-04)
+
+- **postModLoad 实机证据已同步。** [PR #55](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/55) 合入交付提交 536993f2e52386f6ff879fdf12a8deb34eb9908f。已核验远端 main 04e9c8489649696527e942bcd33447f365ecba67 包含该提交，且交付树一致。Porting Record、Ubuntu 与 macOS CI 各有成功结果。
+
 - **真机到达 postModLoad 重名检查（H3/L7 检查点）。** 北京时间 01:02:45，候选 47a23697 的 Fastboot 下载和启动均返回 OKAY，退出 0。原图第 26 行第 4–13 格亮绿，确认原生元类字典初始化、内核 kext 查找和首次取锁返回。第 14–23 格暗，类注册返回、I/O Kit 返回与 BSD 入口待验证。01:11:09 只读 ADB 确认恢复原厂 Android 17 / A 槽。下一项是分辨首次重名查找、父类链遍历、首次解锁和第二次取锁，保留至 BSD 入口的原生路径。 [构建与判读](engineering-state.md#h3-postmodload-连续启动候选2026-12-04)
 
 - **libkern 实机证据已同步。** [PR #54](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/54) 合入交付提交 86dbaef96a902a50fc1b6c09076f0a851c06e46d。远端 main 356bb0c5fe12b037d993fd8f1ad3c788b5fd7955 已核验包含交付提交且树一致。Porting Record、Ubuntu 和 macOS CI 各有成功结果。

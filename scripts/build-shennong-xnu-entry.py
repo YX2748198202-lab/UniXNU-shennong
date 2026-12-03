@@ -117,14 +117,17 @@ trace.add_argument("--trace-libkern", action="store_true",
                    help="trace libkern metaclass setup and constructor execution")
 trace.add_argument("--trace-postmodload", action="store_true",
                    help="trace libkern registration through I/O Kit and BSD entry")
+trace.add_argument("--trace-postmodload-scan", action="store_true",
+                   help="trace the native postModLoad duplicate scan and lock transitions")
 parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
+trace_postmodload = args.trace_postmodload or args.trace_postmodload_scan
 startup_fdt = args.startup_init or args.processor_init
 continuous = args.boot_bsd_entry is not None
 if continuous != (args.unixnu_source is not None):
     parser.error("--boot-bsd-entry requires --unixnu-source and vice versa")
-if (args.trace_iokit or args.trace_libkern or args.trace_postmodload) and not continuous:
+if (args.trace_iokit or args.trace_libkern or trace_postmodload) and not continuous:
     parser.error("the continuous trace options require --boot-bsd-entry")
 boot_mach_ipc = args.boot_mach_ipc is not None or continuous
 boot_oslog_fdt = args.boot_oslog or args.boot_mach_ipc or args.boot_bsd_entry
@@ -1016,7 +1019,7 @@ if arm_init_console is not None:
                         (0xfffffff0079a5ba4, 0x97fd03e5, 0xfffffff0078e6b38, "configure_iokit_enter", 801),
                         (0xfffffff0079a5ba8, 0xa9467bfd, None, "configure_iokit_return", 802),
                     )
-                if args.trace_libkern or args.trace_postmodload:
+                if args.trace_libkern or trace_postmodload:
                     # OSRuntime.cpp:137–155, 182–245 and 480–526. The
                     # constructor loop's BLR uses x8 as its original target.
                     continuous_sites += (
@@ -1031,11 +1034,11 @@ if arm_init_console is not None:
                         (0xfffffff0078e6a7c, 0x94019261, 0xfffffff00794b400, "libkern_return", 802),
                     )
                 postmodload_sites = ()
-                if args.trace_postmodload:
+                if trace_postmodload:
                     # OSMetaClass.cpp:818–978, OSRuntime.cpp and IOStartIOKit.cpp.
                     # Only replay non-PC-relative instructions at non-call sites.
-                    postmodload_sites = (
-                        (0xfffffff0078895b4, 0xd10243ff, None, "postmodload_body", 803),
+                    postmodload_body = (0xfffffff0078895b4, 0xd10243ff, None, "postmodload_body", 803)
+                    postmodload_setup = (
                         (0xfffffff007889744, 0xb949b6e9, None, "postmodload_handle_ok", 804),
                         (0xfffffff007889760, 0x94001547, 0xfffffff00788ec7c, "class_dict_create", 805),
                         (0xfffffff007889768, 0xf9008900, None, "class_dict_return", 806),
@@ -1045,6 +1048,22 @@ if arm_init_console is not None:
                         (0xfffffff0078897a8, 0x940031f8, 0xfffffff007895f88, "kernel_kext_lookup", 810),
                         (0xfffffff0078897b8, 0xf9413f40, None, "kernel_kext_found", 811),
                         (0xfffffff0078897c0, 0xf94086c8, None, "duplicate_scan_enter", 812),
+                    )
+                    if args.trace_postmodload_scan:
+                        # OSMetaClass.cpp:871–918. Reuse the tiles for the
+                        # verified dictionary setup between entry and registration.
+                        postmodload_setup = (
+                            (0xfffffff0078897c0, 0xf94086c8, None, "duplicate_scan_enter", 804),
+                            (0xfffffff007889800, 0xf9408b40, None, "scan_class_pointer_loaded", 805),
+                            (0xfffffff007889810, 0xd63f0100, "x8", "scan_dictionary_lookup_enter", 806),
+                            (0xfffffff007889818, 0xaa0003f5, None, "scan_dictionary_match", 807),
+                            (0xfffffff0078899e8, 0xf94086c8, None, "scan_duplicate_class", 808),
+                            (0xfffffff007889838, 0x52800008, None, "scan_superclass_enter", 809),
+                            (0xfffffff007889848, 0xb9411b69, None, "scan_superclass_end", 810),
+                            (0xfffffff00788992c, 0x97e83503, 0xfffffff007296d38, "scan_unlock_enter", 811),
+                            (0xfffffff007889930, 0xf94086c8, None, "scan_unlock_return", 812),
+                        )
+                    postmodload_sites = (postmodload_body, *postmodload_setup,
                         (0xfffffff007889948, 0xf94086c8, None, "class_registration_enter", 813),
                         (0xfffffff0078899b0, 0x91000718, None, "class_add_ok", 814),
                         (0xfffffff0078899e0, 0xb909b6ff, None, "class_registration_unlocked", 815),
@@ -1069,6 +1088,8 @@ if arm_init_console is not None:
                     assert le_u32(binary, mapped(at)) == original
                     if isinstance(target, int):
                         assert binary[mapped(at):mapped(at) + 4] == branch(at, target, link=True)
+                    elif target == "x8":
+                        assert original == 0xd63f0100  # blr x8
             if zalloc_fdt is not None:
                 # The tail of the ARM64 lock code is zero-filled alignment padding
                 # before the exception vectors in the fixed executable segment.
@@ -4930,7 +4951,7 @@ elif arm_init_timebase is not None:
         section_layout.append(f'--section-start=.shennong_vm_trace={vm_trace_start:#x}')
     if zalloc_fdt is not None:
         section_layout.append(f'--section-start=.shennong_zalloc_trace={zalloc_trace_start:#x}')
-    if args.trace_postmodload:
+    if trace_postmodload:
         section_layout.append(f'--section-start=.shennong_postmodload_trace={postmodload_trace_start:#x}')
     main_section = ['--only-section=.text']
 subprocess.run(['ld.lld', f'-Ttext={aligned_start:#x}', *linked_symbols, *section_layout,
@@ -5035,7 +5056,7 @@ if zalloc_fdt is not None:
         struct.pack_into("<I", modified, mapped(early_clock_call), 0xd503201f)
     zalloc_hooks.extend((at, f"{name}_witness", link) for at, _, name, _, link, _ in kalloc_stages)
     hook_regions = [(zalloc_hooks, zalloc_trace_start, len(zalloc_trace))]
-    if args.trace_postmodload:
+    if trace_postmodload:
         trace_bin = out / 'postmodload-trace.bin'
         subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.shennong_postmodload_trace',
                         entry_elf, trace_bin], check=True)
@@ -5245,7 +5266,7 @@ if check_mmu:
                 "adt_pages": (adt_size + 4095) // 4096,
                 "legacy_clock_call_skipped": hex(early_clock_call),
             }
-            if args.trace_postmodload:
+            if trace_postmodload:
                 diff.append((postmodload_offset, len(postmodload_trace)))
         elif boot_mach_ipc:
             summary["mach_ipc_grid"] = {
