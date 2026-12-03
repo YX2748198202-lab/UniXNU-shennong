@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-03，北京时间）
 
+- **I/O Kit 连续启动候选通过 L3/L4。** SHA-256 `61778f953ae8449a6eaef13abdfca818cc89833034b9d4c96edb2c6b7f722c7b`。在同一张镜像里增加 I/O Kit 九个内部标记，沿原生路径继续至 BSD 入口。回读确认 19/21 个 FV 文件字节一致，ADT 仅更新随机种子。候选及回读位于仓库外 `boot-iokit-os4-build.rnWqnGqc`，北京时间 23:45:29 已在 Xiaomi 14 Pro 临时启动，下载和启动均为 OKAY，退出 0。真机确认 PE_init_printf(TRUE) 和 IOLibInit 返回，已到达 OSlibkernInit 调用前。OSlibkernInit 返回、root nub、ConfigureIOKit 和 BSD 入口未观察到。23:52:01 只读 ADB 确认原厂 Android 17 / A 槽恢复。 下一镜像区分元类准备、构造器执行与注册，保留到 BSD 的原生路径。 [判读表](engineering-state.md#h3-i-o-kit-连续启动候选2026-12-03)
+
+- **连续启动至 I/O Kit 调用点已同步。** PR #52 的交付提交为 `8d92a2f58c2ce8f1c76db5aa7ec3650224320067`。远端 `main` 为 `dc5de002d50330d366421128370b9bb42967a520`，已核验包含交付提交且树一致。合并时 Porting Record 与 Ubuntu CI 已通过。
+
 - **连续启动候选通过 L3/L4 回读（2026-12-03 21:26，北京时间）。** 候选 `cb6821cc` 在阶段 13 验收后恢复原生内核路径，一次覆盖启动线程切换、I/O Kit 与 BSD 调用入口。22:44:38 临时启动退出 0。原图第 25 行第 18–22 格为绿、第 23–26 格为暗，确认 machine_init 返回、进入 kernel_bootstrap_thread 并到达 PE_init_iokit 调用点。I/O Kit 返回未观察到，帧缓冲绘制失败仍是可能原因。22:50 只读 ADB 确认原厂 Android 17 / A 槽已恢复。当前为官方 Bring-up 第 5 阶段（内核入口），项目 H3/L7。下一镜像细分 I/O Kit 并继续运行至 BSD 入口。 [候选证据与判读](engineering-state.md#h3-连续启动至-bsd-入口候选2026-12-03)
 
 - **Mach IPC 已同步至 GitHub `main`。** PR #51 合入交付提交 `070676577851b6932f3e2fc0be1b06500c23b804`。已核验远端 `4df511c76cf1f6d9ebe72c6df826e0959453466e` 包含交付提交且树一致。Porting Record、Ubuntu 和 macOS CI 已通过。
