@@ -1,6 +1,10 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-12-03，北京时间）
+## 当前接力点（2026-12-04，北京时间）
+
+- **libkern 连续启动候选通过 L3/L4。** SHA-256 `1d91bb6c714cdcc361075e46d1c0eb3195f064da5deaed1110f76dea03d216e5`。一次启动覆盖元类锁、构造器、注册、C++ runtime 成败，保留 I/O Kit 返回和 BSD 入口。北京时间 00:24 真机确认元类准备通过、至少一个原生构造器返回，并到达 OSMetaClass::postModLoad 调用点（H3/L7）。C++ runtime、I/O Kit 返回与 BSD 入口未观察到。00:28:58 只读 ADB 确认恢复原厂 Android 17 / A 槽。下一版区分注册调用内部与返回，保留至 BSD 入口。 [判读](engineering-state.md#h3-libkern-连续启动候选2026-12-04)
+
+- **IOLibInit 实机证据已同步。** PR #53 合入交付提交 `116fe55e577896ef315216daa0e8970bf109777a`，远端 `main` 为 `1d9da9213be3af1581fe283b8ec10babd069ee25`，已核验包含交付提交且树一致。Porting Record、Ubuntu 与 macOS CI 各有成功结果。
 
 - **I/O Kit 连续启动候选通过 L3/L4。** SHA-256 `61778f953ae8449a6eaef13abdfca818cc89833034b9d4c96edb2c6b7f722c7b`。在同一张镜像里增加 I/O Kit 九个内部标记，沿原生路径继续至 BSD 入口。回读确认 19/21 个 FV 文件字节一致，ADT 仅更新随机种子。候选及回读位于仓库外 `boot-iokit-os4-build.rnWqnGqc`，北京时间 23:45:29 已在 Xiaomi 14 Pro 临时启动，下载和启动均为 OKAY，退出 0。真机确认 PE_init_printf(TRUE) 和 IOLibInit 返回，已到达 OSlibkernInit 调用前。OSlibkernInit 返回、root nub、ConfigureIOKit 和 BSD 入口未观察到。23:52:01 只读 ADB 确认原厂 Android 17 / A 槽恢复。 下一镜像区分元类准备、构造器执行与注册，保留到 BSD 的原生路径。 [判读表](engineering-state.md#h3-i-o-kit-连续启动候选2026-12-03)
 

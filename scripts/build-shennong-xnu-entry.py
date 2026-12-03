@@ -110,8 +110,11 @@ modes.add_argument("--boot-mach-ipc", type=Path, metavar="STOCK_FDT",
                    help="trace early native kernel_bootstrap through Mach IPC startup without enabling interrupts")
 modes.add_argument("--boot-bsd-entry", type=Path, metavar="OS4_STOCK_FDT",
                    help="follow native XNU startup to the bsd_init entry boundary")
-parser.add_argument("--trace-iokit", action="store_true",
-                    help="add I/O Kit substage markers to the continuous BSD-entry boot")
+trace = parser.add_mutually_exclusive_group()
+trace.add_argument("--trace-iokit", action="store_true",
+                   help="add I/O Kit substage markers to the continuous BSD-entry boot")
+trace.add_argument("--trace-libkern", action="store_true",
+                   help="trace libkern metaclass setup and constructor execution")
 parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
@@ -119,8 +122,8 @@ startup_fdt = args.startup_init or args.processor_init
 continuous = args.boot_bsd_entry is not None
 if continuous != (args.unixnu_source is not None):
     parser.error("--boot-bsd-entry requires --unixnu-source and vice versa")
-if args.trace_iokit and not continuous:
-    parser.error("--trace-iokit requires --boot-bsd-entry")
+if (args.trace_iokit or args.trace_libkern) and not continuous:
+    parser.error("the continuous trace options require --boot-bsd-entry")
 boot_mach_ipc = args.boot_mach_ipc is not None or continuous
 boot_oslog_fdt = args.boot_oslog or args.boot_mach_ipc or args.boot_bsd_entry
 zalloc_fdt = (args.vm_zalloc_trace or args.vm_kalloc_trace or
@@ -1011,11 +1014,25 @@ if arm_init_console is not None:
                         (0xfffffff0079a5ba4, 0x97fd03e5, 0xfffffff0078e6b38, "configure_iokit_enter", 801),
                         (0xfffffff0079a5ba8, 0xa9467bfd, None, "configure_iokit_return", 802),
                     )
+                if args.trace_libkern:
+                    # OSRuntime.cpp:137–155, 182–245 and 480–526. The
+                    # constructor loop's BLR uses x8 as its original target.
+                    continuous_sites += (
+                        (0xfffffff0078e6a78, 0x97ff1388, 0xfffffff0078ab898, "iolib_return", 794),
+                        (0xfffffff0078ab8bc, 0xd2800000, None, "metaclass_locks_return", 795),
+                        (0xfffffff0078ab994, 0xaa0003f8, None, "premodload_nonnull", 796),
+                        (0xfffffff0078abe2c, 0xd63f0100, "x8", "constructor_enter", 797),
+                        (0xfffffff0078abe30, 0xf100075a, None, "constructor_return", 798),
+                        (0xfffffff0078ab9ec, 0x97ff76f2, 0xfffffff0078895b4, "postmodload_enter", 799),
+                        (0xfffffff0078ab8cc, 0x52800029, None, "cpp_runtime_ok", 800),
+                        (0xfffffff0078ab8f8, 0x9404a501, 0xfffffff0079d4cfc, "cpp_runtime_panic", 801),
+                        (0xfffffff0078e6a7c, 0x94019261, 0xfffffff00794b400, "libkern_return", 802),
+                    )
                 assert le_u32(binary, mapped(0xfffffff0072c7e58)) == 0x94054f27
                 assert le_u32(binary, mapped(0xfffffff0072c8860)) == 0x94107e56
                 for at, original, target, _, _ in continuous_sites:
                     assert le_u32(binary, mapped(at)) == original
-                    if target is not None:
+                    if isinstance(target, int):
                         assert binary[mapped(at):mapped(at) + 4] == branch(at, target, link=True)
             if zalloc_fdt is not None:
                 # The tail of the ARM64 lock code is zero-filled alignment padding
@@ -3428,7 +3445,7 @@ boot_adt_check_pages:
     b.ne 1b
     ret
 
-    .macro continuous_hook name, tile, displaced, stop=0
+    .macro continuous_hook name, tile, displaced, stop=0, indirect=0
 \name:
     stp x14, x30, [sp, #-16]!
     mov w14, #\tile
@@ -3437,6 +3454,8 @@ boot_adt_check_pages:
     .if \stop
     msr daifset, #3
     b halt  // Before executing the BSD body or root I/O.
+    .elseif \indirect
+    br x8
     .elseif \displaced == 0
     b xnu_\name\()_target
     .else
@@ -4824,11 +4843,12 @@ if zalloc_fdt is not None:
             cc.append("-DSHENNONG_BOOT_BSD_ENTRY")
             linked_symbols.append("--defsym=xnu_boot_mach_ipc_done_resume=0xfffffff0072c7db0")
             for at, _, target, name, _ in continuous_sites:
-                if name != "bsd_entry":
+                if name != "bsd_entry" and target != "x8":
                     linked_symbols.append(f"--defsym=xnu_{name}_{'target' if target else 'resume'}="
                                           f"{target if target else at + 4:#x}")
             asm.write_text(asm.read_text().replace("// SHENNONG_CONTINUOUS_SITES", "\n".join(
-                f"continuous_hook {name}, {tile}, {original if target is None else 0:#x}, {int(name == 'bsd_entry')}"
+                f"continuous_hook {name}, {tile}, {original if target is None else 0:#x}, "
+                f"{int(name == 'bsd_entry')}, {int(target == 'x8')}"
                 for _, original, target, name, tile in continuous_sites)))
         linked_symbols.extend([
             f"--defsym=xnu_boot_oslog_resume={boot_oslog_hooks[2][0] + 4:#x}",

@@ -1,6 +1,8 @@
 # UniXNU-shennong 工程状态
 
-## 当前接力点（2026-12-03，北京时间）
+## 当前接力点（2026-12-04，北京时间）
+
+- **libkern 连续启动候选通过 L3/L4。** SHA-256 `1d91bb6c714cdcc361075e46d1c0eb3195f064da5deaed1110f76dea03d216e5`。一次启动覆盖元类锁、构造器、注册、C++ runtime 成败，保留 I/O Kit 返回和 BSD 入口。北京时间 00:24 真机确认元类准备通过、至少一个原生构造器返回，并到达 OSMetaClass::postModLoad 调用点（H3/L7）。C++ runtime、I/O Kit 返回与 BSD 入口未观察到。00:28:58 只读 ADB 确认恢复原厂 Android 17 / A 槽。下一版区分注册调用内部与返回，保留至 BSD 入口。 [判读](#h3-libkern-连续启动候选2026-12-04)
 
 - **I/O Kit 实机（2026-12-03 23:45，北京时间）。** 真机确认 PE_init_printf(TRUE) 和 IOLibInit 返回，已到达 OSlibkernInit 调用前。OSlibkernInit 返回、root nub、ConfigureIOKit 和 BSD 入口未观察到。23:52:01 只读 ADB 确认原厂 Android 17 / A 槽恢复。 [实机证据](#h3-i-o-kit-连续启动候选2026-12-03)
 
@@ -829,3 +831,16 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **真机结果（H3/L7）。** 原图 6144 × 8192，SHA-256 `4a1268fe19ca5cc2a1f101fc7497babe5e591ef4b471f907690230706dcaeb35`，存于仓库外。先从 1–24 行定位每一列及底部行距，再逐格取原图 11 × 11 RGB 中位数。第 25 行第 18–22、27–29 格绿，第 23–26、30–32 格暗。第 29 格中心 (5088, 5468) 的中位数为 (6, 249, 1)，第 30 格 (5250, 5468) 为 (1, 17, 3)。第 26 行第 1–3 格均暗。按镜像自己的 `entry.json`，`PE_init_printf(TRUE)` 和 `IOLibInit` 返回，最后可见标记在 `OSlibkernInit` 调用前。该函数是否返回、内部故障位置均未知，后续标记可能因帧缓冲翻译失效而不可见。root nub、配置返回与 BSD 入口均待核验。
 - **23:52:01 原厂恢复（北京时间）。** 只读 ADB 确认 `shennong / 23116PN5BC`、Android 17 `OS4.0.2.0.XNBCNXM`、A 槽及 `sys.boot_completed=1`。
 - **下一项。** 固定 XNU `d8b80295` 的 `libkern/c++/OSRuntime.cpp:137–155,480–526` 指向元类准备、构造器遍历与注册三个边界。在单次连续启动中区分这些边界，并记录 C++ runtime 的显式失败分支，保留 I/O Kit 返回至 BSD 入口的观察点。
+
+## H3 libkern 连续启动候选（2026-12-04）
+
+- **基线与构建（L3/L4）。** 设备提交 `1d9da9213be3af1581fe283b8ec10babd069ee25`，固定 XNU `d8b80295` 的 `libkern/c++/OSRuntime.cpp:137–155,182–245,480–526`。原候选 `61778f95` 真机到达 `OSlibkernInit` 调用前。以同一固定 Mach-O、OS4 FDT 和 UniXNU 源码运行 `build-shennong-xnu-entry.py SOURCE_MACHO --boot-bsd-entry OS4_MERGED_FDT --unixnu-source UNIXNU_SOURCE --trace-libkern OUT`，封装 profile 为 `mapped-boot-libkern`。Android v0 为 5,632,000 字节，SHA-256 `1d91bb6c714cdcc361075e46d1c0eb3195f064da5deaed1110f76dea03d216e5`。构建目录 `boot-libkern-os4-build.XFIF8Kj4` 保留命令、原始日志和回读脚本。
+- **成品回读。** 两层 FV 可解，19/21 项与实测 I/O Kit 镜像一致。ADT 仅随机种子变化，装载区间与已解析的 38 个保留区无重叠，另有 17 项仍未解析。旧 I/O Kit 对照 Mach-O 逐字节复现。17 个后期标记均检查分支或被替换指令的重放。构造器的间接调用保留原始 x8 目标和返回地址。在到达 BSD 时停在函数体前。I/O Kit、平台专家匹配、BSD、UFS 和根卷待真机验收。
+- **真机判读。** 第 25 行第 18–26 格沿用连续启动定义。第 25 行第 27–32 格依次是 `IOLibInit` 返回、元类锁初始化返回、`preModLoad` 返回非空、到达原生构造器调用、至少一个构造器返回、开始 `postModLoad` 注册。第 26 行第 1–3 格依次是 C++ runtime 返回成功、其显式失败的 panic 调用点、`OSlibkernInit` 返回。循环格表示至少一次，不代表全部构造器返回。帧缓冲若无法绘制，暗格不能独立定位故障。
+- **临时启动边界。** 同一 BootShim、加载器、RAM 变量与存储禁用布局。仅在明确获得本镜像授权后执行一次 `adb reboot bootloader` 和一次 `fastboot boot`，保留只读 ADB 恢复核验。BSD 函数体、分区写入、切槽、刷写均不在此测试范围。
+
+- **2026-12-04 00:24:54 真机传输（北京时间）。** Windows 暂存镜像的 SHA-256 和大小与构建记录一致。只读 ADB 确认 shennong、型号 23116PN5BC、Android 17 OS4.0.2.0.XNBCNXM、A 槽及 sys.boot_completed=1。经授权执行一次 adb reboot bootloader，退出 0。只读 Fastboot 确认 Bootloader 模式、产品、已解锁及 A 槽可启动、已标记成功。一次 fastboot boot 的下载和启动均返回 OKAY，退出 0，总耗时 0.229 秒。原始日志保存在候选目录的 fastboot-authorized-attempt.log。原图判读与恢复见下。
+
+- **真机结果（H3/L7）。** 原图 6144 × 8192，SHA-256 EEA3F3902CD597DAAE542DCD518F84E9C092CC6D0ED2E730FE7F2B1DCDE8132B。按原图第 15–24 行逐列拟合中心，取 11 × 11 像素 RGB 中位数。第 25 行第 18–22、27–32 格绿，第 23–26 格暗；第 26 行第 1–3 格均暗。第 25 行第 32 格中心 (5535, 4925) 的中位数为 (5, 248, 2)，第 26 行前三格绿通道为 11、8、11。按镜像自己的 entry.json，IOLibInit 返回、元类锁初始化返回、preModLoad 返回非空、至少一个原生构造器返回，且到达 postModLoad 调用点。最后一格在分支之前绘制，函数体入口尚未验证。C++ runtime 成功标记、显式 panic 调用点、OSlibkernInit 返回、I/O Kit 返回和 BSD 入口均未见。帧缓冲后续可能无法绘制，内部停止点未知。
+- **00:28:58 原厂恢复（北京时间）。** 只读 ADB 确认 shennong / 23116PN5BC、原厂 OS4.0.2.0.XNBCNXM、A 槽及 sys.boot_completed=1。
+- **下一项。** 固定 XNU d8b80295 的 libkern/c++/OSMetaClass.cpp:818–978 包含初始化字典、查找内核 kext、两轮注册及清理。在保持原生后续路径的候选中记录这些边界和 postModLoad 返回，判断首个缺失环节。

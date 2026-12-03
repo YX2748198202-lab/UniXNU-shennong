@@ -28,7 +28,8 @@ H3_BOOT_OSLOG_PROFILE = "mapped-boot-oslog"
 H3_BOOT_MACH_IPC_PROFILE = "mapped-boot-mach-ipc"
 H3_BOOT_BSD_ENTRY_PROFILE = "mapped-boot-bsd-entry"
 H3_BOOT_IOKIT_PROFILE = "mapped-boot-iokit"
-H3_CONTINUOUS_PROFILES = (H3_BOOT_BSD_ENTRY_PROFILE, H3_BOOT_IOKIT_PROFILE)
+H3_BOOT_LIBKERN_PROFILE = "mapped-boot-libkern"
+H3_CONTINUOUS_PROFILES = (H3_BOOT_BSD_ENTRY_PROFILE, H3_BOOT_IOKIT_PROFILE, H3_BOOT_LIBKERN_PROFILE)
 H2_NATIVE_MAPPED_PROFILES = ("mapped", "mapped-boot-args", "mapped-bootstrap-stack",
                             "mapped-bootstrap-tables", "mapped-bootstrap-mmu", "mapped-arm-init",
                             "mapped-platform-expert", "mapped-boot-timer", "mapped-cpu-topology",
@@ -191,6 +192,7 @@ H3_VM_KERNEL_SHA256 = {
     H3_BOOT_MACH_IPC_PROFILE: "7490a867aa9bb1117069cf03212443670b0e4fffa7a5e8c433a2be78f121aeef",
     H3_BOOT_BSD_ENTRY_PROFILE: "b6d7af9551554d674dbe0540f6f37146c5b0c1154f387356c50f082378932c1a",
     H3_BOOT_IOKIT_PROFILE: "e0a91880b7043172e8e90fe5d17de0d00fd2a10b70695d0356b16e7e7255a954",
+    H3_BOOT_LIBKERN_PROFILE: "014a16b08bd05cf3fd4a0826e6abc02b0317127986202213c9443942e334f2e4",
 }
 H3_PROCESSOR_INIT_KERNEL_SHA256 = "25415a0c6085e89e2eef94eeda06f97fc6ea498b6d36d60eadb972a80e13710f"
 H3_STARTUP_INIT_KERNEL_SHA256 = "52e5024330bc17b7d7a214f285506729060369bf3bce786547d4430ff8350410"
