@@ -111,6 +111,10 @@ BootDarwinFromFirmwareVolume(EFI_HANDLE Parent, VOID (*ReportStage)(unsigned, EF
     ZeroMem(&Request, sizeof(Request));
     Request.Volume = Volume;
     Request.KernelPath = L"kernel.macho";
+#ifdef FIRMWARE_KALLOC_BUDGET_WITNESS
+    // Fixed-view policy replay fits the native 32-slot limit with this diagnostic budget.
+    Request.BootArgs = L"kt_fixed_zones=120";
+#endif
     ReportStage(5, 0);
     return Loader->Boot(Loader, &Request);
 }

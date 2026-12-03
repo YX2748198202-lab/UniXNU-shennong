@@ -1,10 +1,16 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-12-02，北京时间）
+## 当前接力点（2026-12-03，北京时间）
+
+- **ZALLOC 与 `vm_mem_bootstrap` 均在真机返回（H3/L7 检查点）。** 12 月 3 日 20:00，预算候选 `5f167622` 的 Fastboot 下载及启动均为 OKAY。原图确认蓝带下方出现青、绿细带，阶段读回值为 7。旧的区数断言格未点亮。20:05 只读 ADB 确认恢复原厂 Android 17。 [实机记录](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **下一项。** 仍处于内核入口阶段。在同一候选中保留早期 VM 返回证据，继续执行 `machine_info` 更新、`atm_init` 和截至 `STARTUP_SUB_OSLOG` 的启动调度。完整内核初始化、UFS 和根卷未验收。
 
 - **栈参数修正在真机生效（H3/L7 检查点）。** 北京时间 23:36，修正版 `45c05151` 的 Fastboot 下载和启动均返回 OKAY，退出 0。原图确认底行第 16 格为绿、第 19 格为品红，说明类型分配至少返回过一次，随后进入原生区数断言。23:40 只读 ADB 确认恢复原厂 Android 17。 [构建与实机证据](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
 
-- **当前阻塞。** 官方 Bring-up 第 5 阶段（内核入口），本项目 H3/L7。断言要求签名区数、类型区数及一个共享区合计不超过 32。`STARTUP_SUB_ZALLOC` 与 `vm_mem_bootstrap` 的完整返回待验收。下一项定位触发断言的大小类、计数与预算来源，同时保留外层返回标记。
+- **预算候选主机验收（L3/L4）。** 官方 Bring-up 仍在第 5 阶段（内核入口），本项目 H3/L7。主机使用已实测 Mach-O 的固定类型表复算，默认预算 260 时 48 字节类需 34 个区，超过原生上限 32。将诊断候选的 `kt_fixed_zones` 设为 120 后，复算最大值为 13。封装并回读通过，镜像 SHA-256 为 `5f16762241e51c87416db7f26d9f91b303f8a5d75c4d37863decf4c90718f0a8`。本镜像的实机验收见上。 [构建与判读](engineering-state.md#h3-zalloc-和-vm_mem_bootstrap-合并候选2026-12-02)
+
+- **栈参数修正已同步。** PR #48 的验证提交 `940fe2b` 已纳入 GitHub `main`，已用 `git ls-remote` 核验默认分支为 `cbdd032cdfa71ed0e5b07f43947630c75d48214e`。
 
 - **固定类型解析真机证据已同步至 GitHub `main`。** PR #47 纳入交付头 `d0f7a484234e9b87be4ee39731c1111a48f1276c`，远端 `main` 已核验为 `370c4f2cc6babe30829dbe18c9bef1995a052b37`，提交树与交付树一致。Porting Record、Ubuntu 与 macOS CI 已通过。
 
