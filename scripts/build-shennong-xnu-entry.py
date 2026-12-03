@@ -9,6 +9,7 @@ import runpy
 import secrets
 import struct
 import subprocess
+import sys
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("kernel", type=Path, help="pinned source-built ARM64 Mach-O")
@@ -107,10 +108,17 @@ modes.add_argument("--boot-oslog", type=Path, metavar="STOCK_FDT",
                    help="trace native kernel_bootstrap through the OSLOG startup phase")
 modes.add_argument("--boot-mach-ipc", type=Path, metavar="STOCK_FDT",
                    help="trace early native kernel_bootstrap through Mach IPC startup without enabling interrupts")
+modes.add_argument("--boot-bsd-entry", type=Path, metavar="OS4_STOCK_FDT",
+                   help="follow native XNU startup to the bsd_init entry boundary")
+parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 startup_fdt = args.startup_init or args.processor_init
-boot_oslog_fdt = args.boot_oslog or args.boot_mach_ipc
+continuous = args.boot_bsd_entry is not None
+if continuous != (args.unixnu_source is not None):
+    parser.error("--boot-bsd-entry requires --unixnu-source and vice versa")
+boot_mach_ipc = args.boot_mach_ipc is not None or continuous
+boot_oslog_fdt = args.boot_oslog or args.boot_mach_ipc or args.boot_bsd_entry
 zalloc_fdt = (args.vm_zalloc_trace or args.vm_kalloc_trace or
               args.vm_kalloc_fixed_trace or args.vm_kalloc_zone_trace or boot_oslog_fdt)
 vm_mem_fdt = args.vm_mem_return or zalloc_fdt
@@ -165,7 +173,10 @@ if stock_cpu_fdt is not None:
     if pmap_first_page_fdt is not None:
         packing = runpy.run_path(str(Path(__file__).with_name("build-h1-sec.py")))
         allowed_stock_digests.add(packing["OS4_STOCK_DTB_SHA256"])
-    if hashlib.sha256(stock_cpu_fdt.read_bytes()).hexdigest() not in allowed_stock_digests:
+    if continuous:
+        allowed_stock_digests = {packing["OS4_STOCK_DTB_SHA256"]}
+    stock_fdt = stock_cpu_fdt.read_bytes()
+    if hashlib.sha256(stock_fdt).hexdigest() not in allowed_stock_digests:
         parser.error("unexpected stock shennong FDT SHA-256")
 
     def fdt_cells(node, prop):
@@ -194,6 +205,41 @@ if stock_cpu_fdt is not None:
     # Native arm_vm_prot_init looks up chosen/memory-map. This RAM fixture
     # carries no TrustCache or AuxKC, so supply an empty container.
     chosen_children = [node("memory-map")] if vm_protection is not None else []
+    if continuous:
+        source = args.unixnu_source.resolve()
+        revision = (Path(__file__).resolve().parents[1] / "upstream.rev").read_text().strip()
+        for module in ("__init__.py", "util.py", "devicetree.py"):
+            path = f"scripts/unixnu/{module}"
+            pinned = subprocess.check_output(["git", "-C", source, "show", f"{revision}:{path}"])
+            if (source / path).read_bytes() != pinned:
+                parser.error(f"unexpected UniXNU source content: {path}")
+        sys.path.insert(0, str(source / "scripts"))
+        from unixnu import devicetree as dt
+
+        chosen_properties.extend(dt.empty_nvram_proxy())
+        root = dt.read_fdt(stock_fdt)
+        soc = next(entry for entry in root.children if entry.name == "soc")
+        gic = next(entry for entry in soc.children if entry.name == "interrupt-controller@17100000")
+        if (not gic.enabled() or gic.strings("compatible") != ["arm,gic-v3"]
+                or gic.scalar("#redistributor-regions") != 1 or len(dt.registers(gic)) != 2):
+            parser.error("unexpected OS4 GICv3 description")
+        base, length = dt.arm_io_window([gic])
+        # Only the properties consumed by ArmCpu::mapGic. The stock
+        # FDT interrupt specifier uses a different binding from this ADT.
+        regions = [(dt.physical(gic.parent, address, size) - base, size)
+                   for address, size in dt.registers(gic)]
+        stride_cells = gic.cells("redistributor-stride")
+        if len(stride_cells) not in (1, 2):
+            parser.error("unexpected OS4 GIC redistributor stride field")
+        properties = [
+            ("compatible", gic.properties["compatible"]),
+            ("reg", b"".join(struct.pack("<QQ", *pair) for pair in regions)),
+            ("redistributor-stride", struct.pack("<Q", dt.number(stride_cells))),
+        ]
+        arm_io = node("arm-io", [
+            ("device_type", b"arm-io\0"), ("#address-cells", struct.pack("<I", 2)),
+            ("#size-cells", struct.pack("<I", 2)), ("ranges", struct.pack("<QQQ", 0, base, length)),
+        ], [node("intc", properties)])
     chosen = node("chosen", chosen_properties, children=chosen_children)
     boot = node(matching[0], [("state", b"running\0"), ("reg", struct.pack("<I", boot_affinity)),
                               ("device_type", b"cpu\0")])
@@ -202,11 +248,16 @@ if stock_cpu_fdt is not None:
         # pmap_compute_max_asids requires /defaults. Let the pinned kernel
         # choose MAX_ASIDS by omitting the optional pmap-max-asids property.
         children.append(node("defaults"))
+    if continuous:
+        children.extend((arm_io, node("options")))
     adt = node("device-tree", children=children)
     adt_size = len(adt)
     adt_children = len(children)
-    if adt_size >= 4096:
-        parser.error("diagnostic ADT must fit its mapped page")
+    # DarwinBoot PlaceImage puts Args on a 16 KiB boundary and Tree on
+    # the next 4 KiB page. Keep Tree before the following 16 KiB boundary.
+    max_adt = 3 * 4096 if continuous else 4095
+    if not 0 < adt_size <= max_adt:
+        parser.error("diagnostic ADT exceeds its boot allocation")
 
 out.mkdir(mode=0o700)
 if adt is not None:
@@ -410,7 +461,7 @@ if startup_fdt is not None or zalloc_fdt is not None:
                 assert {callback for _, rank, callback, _ in zalloc_entries if rank == 0} == {
                     0xfffffff0079db7e4, 0xfffffff0079de1d4, 0xfffffff0079dfd54,
                 }
-            if args.boot_mach_ipc is not None:
+            if boot_mach_ipc:
                 # The native startup sorter orders by subsystem, then by rank.
                 # Index each phase-13 record by its live cursor, not file order.
                 mach_ipc_entries = [record for record in entries if record[0] == 13]
@@ -910,7 +961,7 @@ if arm_init_console is not None:
                 for at, original, _ in boot_oslog_hooks:
                     assert le_u32(binary, mapped(at)) == original
                 video_symbols["boot_mem_size"] = (0xfffffff007a8c1d0, "S _mem_size")
-            if args.boot_mach_ipc is not None:
+            if boot_mach_ipc:
                 # startup.c:454-493 and the pinned _kernel_bootstrap.
                 # Keep the native calls and observe their return sites.
                 boot_mach_ipc_hooks = (
@@ -924,6 +975,29 @@ if arm_init_console is not None:
                 )
                 for at, native_call, original, _, _ in boot_mach_ipc_hooks:
                     assert struct.unpack_from("<2I", binary, mapped(at - 4)) == (native_call, original)
+            if continuous:
+                # The stock tree lacks a validated bus clock for the legacy
+                # Apple clock discovery. Retain the existing CNTFRQ path.
+                early_clock_call = 0xfffffff0079a5d64
+                assert le_u32(binary, mapped(early_clock_call)) == 0x97fffce0
+                # A non-null target denotes a displaced BL. Its witness
+                # tail-branches so the native callee returns to its caller.
+                continuous_sites = (
+                    (0xfffffff0072c7e5c, 0xb9428688, None, "machine_init_return", 786),
+                    (0xfffffff0072c81fc, 0x940001b4, 0xfffffff0072c88cc, "load_context_enter", 787),
+                    (0xfffffff0072c8370, 0xd10143ff, None, "bootstrap_thread_enter", 788),
+                    (0xfffffff0072c8620, 0x941b747a, 0xfffffff0079a5808, "iokit_enter", 789),
+                    (0xfffffff0072c8624, 0x94054dac, 0xfffffff00741bcd4, "iokit_return", 790),
+                    (0xfffffff0072c8648, 0x9403e838, 0xfffffff0073c2728, "screen_acquired", 791),
+                    (0xfffffff0072c87cc, 0x9401550e, 0xfffffff00731dc04, "lockdown_return", 792),
+                    (0xfffffff0076e81b8, 0xd10483ff, None, "bsd_entry", 793),
+                )
+                assert le_u32(binary, mapped(0xfffffff0072c7e58)) == 0x94054f27
+                assert le_u32(binary, mapped(0xfffffff0072c8860)) == 0x94107e56
+                for at, original, target, _, _ in continuous_sites:
+                    assert le_u32(binary, mapped(at)) == original
+                    if target is not None:
+                        assert binary[mapped(at):mapped(at) + 4] == branch(at, target, link=True)
             if zalloc_fdt is not None:
                 # The tail of the ARM64 lock code is zero-filled alignment padding
                 # before the exception vectors in the fixed executable segment.
@@ -1521,14 +1595,24 @@ boot_copy_witness:
     cmp x9, x23
     b.ne arm_init_failed
     ldr w8, [x19, #0x68]
+#ifdef SHENNONG_BOOT_BSD_ENTRY
+    mov w9, #SHENNONG_ADT_SIZE
+    cmp w8, w9
+#else
     cmp w8, #SHENNONG_ADT_SIZE
+#endif
     b.ne arm_init_failed
     ldr x8, [x19, #0x60]
     add x9, x19, #1, lsl #12
     cmp x8, x9
     b.ne arm_init_failed
     sub x10, x8, x22
+#ifdef SHENNONG_BOOT_BSD_ENTRY
+    mov x11, #SHENNONG_ADT_SIZE
+    add x10, x10, x11
+#else
     add x10, x10, #SHENNONG_ADT_SIZE
+#endif
     ldr x11, [x19, #0x18]
     cmp x10, x11
     b.hi arm_init_failed
@@ -1536,6 +1620,9 @@ boot_copy_witness:
     tbz x9, #20, arm_init_failed
     // The ADT is on the page after args. The first word is the root
     // property count, followed by the diagnostic root child count.
+#ifdef SHENNONG_BOOT_BSD_ENTRY
+    bl boot_adt_check_pages
+#else
     at s1e1r, x8
     isb
     mrs x9, par_el1
@@ -1545,6 +1632,7 @@ boot_copy_witness:
     add x10, x10, x23
     cmp x9, x10, lsr #12
     b.ne arm_init_failed
+#endif
     ldr x9, [x8]
     mov x10, #1
 #ifdef SHENNONG_CPU_TOPOLOGY
@@ -3146,7 +3234,7 @@ zalloc_callback_enter:
     cmp w19, #12
     b.eq boot_oslog_callback_enter
 #endif
-#ifdef SHENNONG_BOOT_MACH_IPC
+#if defined(SHENNONG_BOOT_MACH_IPC) && !defined(SHENNONG_BOOT_BSD_ENTRY)
     cmp w19, #13
     b.eq boot_mach_ipc_callback_enter
 #endif
@@ -3164,7 +3252,7 @@ zalloc_callback_return:
     cmp w19, #12
     b.eq boot_oslog_callback_return
 #endif
-#ifdef SHENNONG_BOOT_MACH_IPC
+#if defined(SHENNONG_BOOT_MACH_IPC) && !defined(SHENNONG_BOOT_BSD_ENTRY)
     cmp w19, #13
     b.eq boot_mach_ipc_callback_return
 #endif
@@ -3251,6 +3339,7 @@ boot_oslog_show:
     .endm
     // SHENNONG_BOOT_MACH_IPC_RETURNS
 
+#ifndef SHENNONG_BOOT_BSD_ENTRY
 boot_mach_ipc_index:
     ldr w14, [x23]
     cmp w14, #13
@@ -3279,6 +3368,8 @@ boot_mach_ipc_callback_return:
     bl zalloc_grid_draw
     b zalloc_callback_return_resume
 
+#endif
+
 boot_mach_ipc_done:
     mov w14, #785
     mov w15, #0xffff0000
@@ -3288,8 +3379,82 @@ boot_mach_ipc_done:
     b.ne boot_mach_ipc_show
     mov w15, #zalloc_return_color
 boot_mach_ipc_show:
+#ifdef SHENNONG_BOOT_BSD_ENTRY
+    str x30, [sp, #-16]!
+    bl zalloc_grid_draw
+    ldr x30, [sp], #16
+    adrp x8, xnu_kmem_startup_phase
+    ldr w8, [x8, :lo12:xnu_kmem_startup_phase]
+    cmp w8, #13
+    b.ne halt
+    ldr w8, [x20, #0x284]
+    b xnu_boot_mach_ipc_done_resume
+
+boot_adt_check_pages:
+    sub x10, x8, x22
+    add x10, x10, x23
+    mov x11, #((SHENNONG_ADT_SIZE + 4095) >> 12)
+    mov x12, x8
+1:
+    at s1e1r, x12
+    isb
+    mrs x9, par_el1
+    tbnz x9, #0, arm_init_failed
+    ubfx x9, x9, #12, #40
+    cmp x9, x10, lsr #12
+    b.ne arm_init_failed
+    add x12, x12, #1, lsl #12
+    add x10, x10, #1, lsl #12
+    subs x11, x11, #1
+    b.ne 1b
+    ret
+
+    .macro continuous_hook name, tile, displaced, stop=0
+\name:
+    stp x14, x30, [sp, #-16]!
+    mov w14, #\tile
+    bl continuous_draw
+    ldp x14, x30, [sp], #16
+    .if \stop
+    msr daifset, #3
+    b halt  // Before executing the BSD body or root I/O.
+    .elseif \displaced == 0
+    b xnu_\name\()_target
+    .else
+    .inst \displaced
+    b xnu_\name\()_resume
+    .endif
+    .endm
+    // SHENNONG_CONTINUOUS_SITES
+
+continuous_draw:
+    // Preserve state at non-call hooks, including flags and PAR_EL1.
+    stp x8, x9, [sp, #-96]!
+    stp x10, x11, [sp, #16]
+    stp x12, x13, [sp, #32]
+    stp x15, x30, [sp, #48]
+    mrs x9, daif
+    msr daifset, #3
+    mrs x10, par_el1
+    mrs x11, nzcv
+    stp x9, x10, [sp, #64]
+    str x11, [sp, #80]
+    mov w15, #zalloc_return_color
+    bl zalloc_grid_draw
+    ldr x11, [sp, #80]
+    ldp x9, x10, [sp, #64]
+    msr nzcv, x11
+    msr par_el1, x10
+    msr daif, x9
+    ldp x15, x30, [sp, #48]
+    ldp x12, x13, [sp, #32]
+    ldp x10, x11, [sp, #16]
+    ldp x8, x9, [sp], #96
+    ret
+#else
     bl zalloc_grid_draw
     b halt  // Before PMAP_ACTIVATE_KERNEL and machine_init.
+#endif
 #endif
 
 zalloc_callback_index:
@@ -3355,6 +3520,11 @@ zalloc_callback_index:
     .endm
     // SHENNONG_KALLOC_STAGES
 
+#ifdef SHENNONG_BOOT_BSD_ENTRY
+    .set grid_fault, grid_done
+#else
+    .set grid_fault, zalloc_trace_failed
+#endif
 zalloc_grid_draw:
     // 32 columns by 25 rows. Each 32x8 tile occupies a 40x12 cell.
     // Use only x8-x17 so the original callback arguments survive.
@@ -3371,7 +3541,7 @@ zalloc_grid_draw:
     adrp x8, xnu_vinfo + 16
     ldr x8, [x8, :lo12:xnu_vinfo + 16]
     tst x8, #0xfff
-    b.ne zalloc_trace_failed
+    b.ne grid_fault
     add x8, x8, x14
     and x12, x8, #0xfffffffffffff000
     and x14, x14, #0xfffffffffffff000
@@ -3384,10 +3554,10 @@ zalloc_grid_check_page:
     at s1e1w, x12
     isb
     mrs x9, par_el1
-    tbnz x9, #0, zalloc_trace_failed
+    tbnz x9, #0, grid_fault
     and x9, x9, #0x000ffffffffff000
     cmp x9, x10
-    b.ne zalloc_trace_failed
+    b.ne grid_fault
     add x12, x12, #1, lsl #12
     add x10, x10, #1, lsl #12
     cmp x12, x11
@@ -3405,6 +3575,7 @@ zalloc_grid_pixel:
     subs w11, w11, #1
     b.ne zalloc_grid_row
     dsb sy
+grid_done:
     ret
 
 zalloc_trace_failed:
@@ -4625,19 +4796,30 @@ if zalloc_fdt is not None:
             f"--defsym=xnu_boot_machine_info_resume={boot_oslog_hooks[0][0] + 4:#x}",
             f"--defsym=xnu_boot_atm_resume={boot_oslog_hooks[1][0] + 4:#x}",
         ])
-    if args.boot_mach_ipc is not None:
-        grid_tiles = 786 + len(mach_ipc_entries)
+    if boot_mach_ipc:
+        grid_tiles = 794 if continuous else 786 + len(mach_ipc_entries)
         cc.extend(("-DSHENNONG_BOOT_MACH_IPC",
                    f"-DSHENNONG_MACH_IPC_CALLBACKS={len(mach_ipc_entries)}"))
+        if continuous:
+            cc.append("-DSHENNONG_BOOT_BSD_ENTRY")
+            linked_symbols.append("--defsym=xnu_boot_mach_ipc_done_resume=0xfffffff0072c7db0")
+            for at, _, target, name, _ in continuous_sites:
+                if name != "bsd_entry":
+                    linked_symbols.append(f"--defsym=xnu_{name}_{'target' if target else 'resume'}="
+                                          f"{target if target else at + 4:#x}")
+            asm.write_text(asm.read_text().replace("// SHENNONG_CONTINUOUS_SITES", "\n".join(
+                f"continuous_hook {name}, {tile}, {original if target is None else 0:#x}, {int(name == 'bsd_entry')}"
+                for _, original, target, name, tile in continuous_sites)))
         linked_symbols.extend([
             f"--defsym=xnu_boot_oslog_resume={boot_oslog_hooks[2][0] + 4:#x}",
             f"--defsym=xnu_first_mach_ipc={first_mach_ipc:#x}",
         ])
-        for at, _, _, name, _ in boot_mach_ipc_hooks[:-1]:
+        earlier_hooks = () if continuous else boot_mach_ipc_hooks[:-1]
+        for at, _, _, name, _ in earlier_hooks:
             linked_symbols.append(f"--defsym=xnu_{name}_resume={at + 4:#x}")
         asm.write_text(asm.read_text().replace("// SHENNONG_BOOT_MACH_IPC_RETURNS", "\n".join(
             f"boot_observe_return {name}, {tile}, {original:#x}"
-            for _, _, original, name, tile in boot_mach_ipc_hooks[:-1])))
+            for _, _, original, name, tile in earlier_hooks)))
     cc.append(f"-DZALLOC_GRID_TILES={grid_tiles}")
     if kalloc_stages:
         stage_lines = []
@@ -4760,8 +4942,12 @@ if zalloc_fdt is not None:
     zalloc_hooks.extend((at, f"{name}_witness", True) for at, _, name in zalloc_stage_calls)
     if boot_oslog_fdt is not None:
         zalloc_hooks.extend((at, name, False) for at, _, name in boot_oslog_hooks)
-    if args.boot_mach_ipc is not None:
-        zalloc_hooks.extend((at, name, False) for at, _, _, name, _ in boot_mach_ipc_hooks)
+    if boot_mach_ipc:
+        selected = boot_mach_ipc_hooks[-1:] if continuous else boot_mach_ipc_hooks
+        zalloc_hooks.extend((at, name, False) for at, _, _, name, _ in selected)
+    if continuous:
+        zalloc_hooks.extend((at, name, target is not None) for at, _, target, name, _ in continuous_sites)
+        struct.pack_into("<I", modified, mapped(early_clock_call), 0xd503201f)
     zalloc_hooks.extend((at, f"{name}_witness", link) for at, _, name, _, link, _ in kalloc_stages)
     for at, name, link in zalloc_hooks:
         target = next(int(line.split()[0], 16) for line in symbols.splitlines()
@@ -4950,7 +5136,15 @@ if check_mmu:
                 "ktrace_callback", "percpu_callback", "event_callback",
                 "codesigning_callback", "oslog_callback",
             ])
-        if args.boot_mach_ipc is not None:
+        if continuous:
+            diff.append((mapped(early_clock_call), 4))
+            summary["continuous_boot_grid"] = {
+                "columns": 32, "mach_ipc_return_phase_13": 785,
+                "tiles_zero_based": {name: tile for _, _, _, name, tile in continuous_sites},
+                "adt_pages": (adt_size + 4095) // 4096,
+                "legacy_clock_call_skipped": hex(early_clock_call),
+            }
+        elif boot_mach_ipc:
             summary["mach_ipc_grid"] = {
                 "startup_phase": 13,
                 "columns": 32,
@@ -5007,8 +5201,10 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'at the native bsd_init entry, before executing the BSD body'
+                         if continuous else
                          'after native Mach IPC dispatch, before PMAP_ACTIVATE_KERNEL'
-                         if args.boot_mach_ipc is not None else
+                         if boot_mach_ipc else
                          'after native kernel_bootstrap OSLOG dispatch, before later startup work'
                          if boot_oslog_fdt is not None else
                          'after native ZALLOC and vm_mem_bootstrap return to kernel_bootstrap'
