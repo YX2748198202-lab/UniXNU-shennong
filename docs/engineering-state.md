@@ -2,7 +2,9 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
-- **原生 fatal 异常帧候选已临时启动，待屏幕证据。** 2026-12-04 23:14:51（北京时间），`0d1c4b69` 的 Fastboot 下载和启动均返回 OKAY，退出 0。构建与回读为 L3/L4。该候选装入本地 WSL 源码构建的 21H461 ARM64 XNU，跳过原厂 Kext 预链接。原生 fatal 保存帧、I/O Kit 返回和 BSD 入口待确认。23:18:16 只读 ADB 确认原厂 Android 17 / B 槽恢复，`sys.boot_completed=1`。 [来源、体积与实机记录](#h3-原生-fatal-异常帧候选2026-12-04)
+- **源码内核已重建。** 21H461 ARM64 XNU 已从源码重编并重新链接（L3）。链接记录与符号表确认移除了造成真机异常的 SoftwareAES 原厂依赖。封印内核为 18,552,056 字节，SHA-256 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。本次构建尚待真机验收。 下一项是把已核验的装载约束和根 I/O 前停点迁移到新内核，再临时启动。
+
+- **真机已定位 `postModLoad` 父类链异常（H3/L7）。** 北京时间 2026-12-04 23:14，候选 `0d1c4b69` 的屏幕照片定位到 `OSMetaClass::postModLoad` 父类链读取异常。故障地址对应镜像未装载的 `IOAESAccelerator::gMetaClass + 0x10`。I/O Kit 返回、BSD 入口和根设备停点均待验收。 23:18:16 已确认恢复原厂 Android 17 / B 槽。证据对应候选提交 `e7cf9b3b5442bd4ac34d783fd6c20443158a6838` 和 PR #60，远端 `main` 已核验为 `bd7317534a8915cc1782a824e77db2a2cc6ff7e8`。源码 CoreCrypto 重建结果见上。 [寄存器和装载证据](#h3-原生-fatal-异常帧候选2026-12-04)
 
 - **同步异常与 panic 的实机证据已上 GitHub。** [PR #59](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/59) 合入交付提交 `20651d643d70f7319ba9b163e33e752363ed5c94`，远端 `main` 为 `f00c2a17e219fc5a3981346c06b1d83cd0dcfe63`，祖先关系及交付树一致。Porting Record、Ubuntu 和 macOS 的检查已通过。
 
@@ -940,5 +942,13 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 
 - **依据。** 790f393a 的照片确认异常与 panic 入口；窄色格与活跃寄存器不能可靠提供首故障。同版 Mach-O 的 panic_with_thread_kernel_state 使用原生原子交换记录首个 fatal 保存帧。已核对 0xfffffff0079e0f0c–0xfffffff0079e0f28 的 flavor 和交换指令，以及 0xfffffff0079e0f40、0xfffffff0079e101c–0xfffffff0079e1028 的 PC、LR、FAR、ESR 读取。补丁作用点仅在原生交换成功后；重试、非 ARM64 保存帧和已登记过的路径走原生处理，不写入保存帧。
 - **主机构建（L3/L4）。** 基于 f00c2a17e219fc5a3981346c06b1d83cd0dcfe63。使用 build-shennong-xnu-entry.py SOURCE_MACHO --boot-bsd-entry OS4_MERGED_FDT --unixnu-source UNIXNU_SOURCE --trace-panic-frame --run-bsd OUT，再以 mapped-panic-frame 封装。Android v0 为 5,632,000 字节，SHA-256 0d1c4b691ebcdf2249472d5d68a96426bd48d86623d215f525ea901890c460c1；Mach-O SHA-256 15c19a2bf92c796ff36363c8dd745fc0e15d4a5959bef4710bb0dd824c24e535。仓库外 boot-panic-frame-os4-build.HRdEUonM/ 保存封装参数、反汇编和回读日志。初版条件分支超出 ARM64 范围，已改为局部条件分支加远跳；不保留失败方式。两层 FV 可解，BootShim、BDS、DarwinBoot 与内层 19/21 项沿用对照，ADT 仅随机种子变化。38 项已解析保留区与装载范围不交叠，17 项未解析。回读确认原生重试与恢复目标、八个 32 位字的快照、帧缓冲逐页检查、27 处连续挂点与根设备查找及挂载停点。RAM NVRAM 保持不变、存储控制器未启用；已实测 790f393a 的 Mach-O 可逐字节复建。
-- **真机命令。** 北京时间 2026-12-04 23:14:42，`adb reboot bootloader` 退出 0。只读 Fastboot 核对 `product=shennong`、`is-userspace=no`、`unlocked=yes`、`current-slot=b`。23:14:51，`fastboot boot shennong-unixnu-uefi-h2.img` 的下载及启动均返回 OKAY，退出 0。23:18:16 通过只读 ADB 核对同一机型、原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及 `sys.boot_completed=1`。屏幕结果待确认。
-- **屏幕判读。** 全景应含第 25–34 行。第 27–34 行按顺序为 ESR、PC 高/低 32 位、LR 高/低 32 位、FAR 高/低 32 位、panic 原因字符串指针低 32 位。每行从左到右最高位在前，青=0、黄=1。混色或未绘制的整格记 UNKNOWN。本候选记录首个由原生 panic 路径成功登记的 fatal 异常，不等同于最早的可恢复异常。I/O Kit 返回、BSD 入口和两个原生根 I/O 前停止点的格号不变。下一项根据清晰原图解码并将 PC 与固定 Mach-O 指令匹配。
+- **真机命令。** 北京时间 2026-12-04 23:14:42，`adb reboot bootloader` 退出 0。只读 Fastboot 核对 `product=shennong`、`is-userspace=no`、`unlocked=yes`、`current-slot=b`。23:14:51，`fastboot boot shennong-unixnu-uefi-h2.img` 的下载及启动均返回 OKAY，退出 0。23:18:16 通过只读 ADB 核对同一机型、原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及 `sys.boot_completed=1`。
+- **原图读回（H3/L7）。** 6144 × 8192 原图与 RGB 采样结果留在仓库外。以第 27–34 行的 8 个色格带逐列定位中心，每格取 25 点交叉确认。每行 32 位，青=0、黄=1，最高位在左。八个 32 位字依次为 `96000006 fffffff0 0788983c fffffff0 07889814 fffffff0 06ae52e0 0707f201`。第 25 行第 18–22、27–32 格绿，第 23–26 格暗，第 26 行全暗。照片确认进入 I/O Kit 和 `postModLoad`。I/O Kit 返回、BSD 入口、根设备查找前与挂载前标记均未观察到。
+- **故障定位。** `ESR=0x96000006`，按固定 XNU `osfmk/arm64/proc_reg.h:1771,1816,1922–1923` 解为当前 EL 的第 2 级读转换故障。`PC=0xfffffff00788983c` 对应实测 Mach-O 的 `ldr x24, [x24, #0x10]`，即 `libkern/c++/OSMetaClass.cpp:900–903` 的父类链遍历。`LR=0xfffffff007889814` 是此前字典虚函数调用的返回点。`FAR=0xfffffff006ae52e0` 减去指令偏移 `0x10` 等于同版 Mach-O 的绝对符号 `IOAESAccelerator::gMetaClass=0xfffffff006ae52d0`。`llvm-nm -A` 在 `libSoftwareAES.a` 中确认 `NativeAES.o` 引用该符号，由 `original-bindings.o` 提供原厂固定地址。该地址不在本次 Mach-O 的任何非空 segment 内。`--skip-prelink` 留下空的 prelink segments，故本轮镜像缺少 SoftwareAES 所依赖的原厂父类对象。原因指针只采到低 32 位，保留原始值，未推定完整地址。
+- **下一次构建的验收。** 使用 `CONFIG_XNU_NATIVE_AES=n` 取消 SoftwareAES 的强制链接，`CONFIG_XNU_CRYPTO_BOOTSTRAP="source"` 走源码 CoreCrypto 初始化，保留原有检查。回读确认链接结果没有该外部父类引用，按新 Mach-O 重新定位诊断挂点，并检查原生启动与根 I/O 前停止点。正式 iPhone iOS 27 配置另行持有其目标版本与证据。
+
+### 21H461 ARM64 源码内核与 CoreCrypto 封印（2026-12-05）
+
+固定上游 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2` 与 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。隔离 WSL 工具链来自 11 月 28 日的 L3 构建，复用既有对象与 ArmCpu 本地模块。以 `unixnu build kernel -D DEVICE --out OUT --config LOCAL --local-module driver:ArmCpu=ARMCPU --skip-prelink -j 7` 重编并链接，退出 0。专用的 OS 日志补丁与原成功清单的 SHA-256 一致，保留两项 XnuPrelink 补丁。隔离挂载须包含已固定的离线公共头文件。仓库中的 `unixnu defconfig shennong_source_defconfig` 解析出的键值与实际构建配置逐项一致。
+
+导出的 native-only Mach-O 为 `75a065da1fb0ce1b4fa0f57905e0cc9451923d84e8e8ba671f222ae4bab03643`。上游对同目录的 `mach.development.bcm2837.unstripped` 执行封印，成品为 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。运行 `python3 scripts/check-shennong-source-xnu.py SEALED LINKARCHIVES`，独立核对源码 POST HMAC、源码提供者符号和链接归档。用未封印的导出副本运行相同检查会按预期失败。实机 POST、I/O Kit 返回和 BSD 入口仍待验证。
