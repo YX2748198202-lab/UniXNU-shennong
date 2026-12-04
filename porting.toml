@@ -1026,6 +1026,20 @@ revision = "179df495e67cf748508008d2850e8cc57de5d8cb"
 command = "Build --uefi-app and --board-bds from pinned inputs. Run authorized fastboot boot and read-only adb getprop after return to Android."
 result = "2026-11-29. The EFI app rendered UNIXNU UEFI and EFI APP RUNNING via GOP. The first BDS test showed three bands. Adding PcdDxe to APRIORI produced four bands, proving BDS entry and its 13 architecture protocol and storage isolation checks. Both successful tests returned to the stock Android slot B. DarwinBoot was not part of either candidate."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "f00c2a17e219fc5a3981346c06b1d83cd0dcfe63"
+command = "Build with --trace-panic-frame --run-bsd. Package mapped-panic-frame, read back the firmware and verify the native fatal-frame switch and root I/O fences."
+result = "2026-12-04 Beijing time, L3/L4. Android v0 SHA-256 0d1c4b691ebcdf2249472d5d68a96426bd48d86623d215f525ea901890c460c1. The locally compiled WSL ARM64 Mach-O uses the 21H461 baseline and skips stock KernelCache prelink. The 5,632,000-byte Android v0 expands to a 132,448,256-byte Image, including 123,994,112 bytes of tail padding. The packaged bytes confirm the native fatal-frame path and both BSD root I/O fences."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/engineering-state.md"
+revision = "f00c2a17e219fc5a3981346c06b1d83cd0dcfe63"
+command = "adb reboot bootloader; verify product, Bootloader Fastboot, unlock state and slot; fastboot boot shennong-unixnu-uefi-h2.img"
+result = "2026-12-04 23:14:51 Beijing time. Candidate 0d1c4b69 downloaded and booted per Fastboot (OKAY, exit 0). Read-only ADB confirmed stock Android 17 on slot B with sys.boot_completed=1 at 23:18:16. On-screen evidence for a new kernel checkpoint is pending."
+
 [[area]]
 id = "cpu"
 status = "host-verified"
@@ -1688,6 +1702,13 @@ reference = "docs/h1-fastboot.md"
 revision = "a7444cd5b26edbc7ffbdf35c870d905507299af0"
 command = "Run both layout audit tools and 12 unit tests using the pinned shim and stock merged FDT."
 result = "2026-11-29. The 3 MiB candidate FD fully overlaps the static slot-B ramoops region. The shim audit rejects missing runtime placement with exit 2. Twelve fixture tests passed. Real placement and ownership remain to be measured."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "f00c2a17e219fc5a3981346c06b1d83cd0dcfe63"
+command = "Build with --trace-panic-frame --run-bsd. Package mapped-panic-frame, read back the firmware and verify the native fatal-frame switch and root I/O fences."
+result = "2026-12-04 Beijing time, L3/L4. Android v0 SHA-256 0d1c4b691ebcdf2249472d5d68a96426bd48d86623d215f525ea901890c460c1. The locally compiled WSL ARM64 Mach-O uses the 21H461 baseline and skips stock KernelCache prelink. The 5,632,000-byte Android v0 expands to a 132,448,256-byte Image, including 123,994,112 bytes of tail padding. The packaged bytes confirm the native fatal-frame path and both BSD root I/O fences."
 
 [[area]]
 id = "storage"
@@ -2408,6 +2429,13 @@ revision = "02271e5edcb12504f142b7b6559566e8945ebe8d"
 command = "build-shennong-uefi-h1.py with and without --original-checkpoint; cmp; sha256sum"
 result = "2026-11-29, L4. Original 99c453a79e7356385d9a197b57bed16ca8bab9714e7ee1b6e3c98fe0d27f4c69 and repaired 5123cfb37dd72a0de07edbad2e90a9f07a3c5404a1a3fcf80ff2f8a9dfc3d858 verified in Android v0 containers."
 
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "f00c2a17e219fc5a3981346c06b1d83cd0dcfe63"
+command = "Build with --trace-panic-frame --run-bsd. Package mapped-panic-frame, read back the firmware and verify the native fatal-frame switch and root I/O fences."
+result = "2026-12-04 Beijing time, L3/L4. Android v0 SHA-256 0d1c4b691ebcdf2249472d5d68a96426bd48d86623d215f525ea901890c460c1. The locally compiled WSL ARM64 Mach-O uses the 21H461 baseline and skips stock KernelCache prelink. The 5,632,000-byte Android v0 expands to a 132,448,256-byte Image, including 123,994,112 bytes of tail padding. The packaged bytes confirm the native fatal-frame path and both BSD root I/O fences."
+
 [[area]]
 id = "diagnostics"
 status = "device-verified"
@@ -2932,6 +2960,13 @@ reference = "docs/h1-fastboot.md"
 revision = "0a404cfae80108af69556f98bb934b05c88499d1"
 command = "Compare original and repaired hardware photos and recheck Android through ADB"
 result = "2026-11-29. Original candidate displayed two bands and the repaired candidate displayed three. The target returned to Android 16 OS3.0.310.0.WNBCNXM on slot B."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "f00c2a17e219fc5a3981346c06b1d83cd0dcfe63"
+command = "Build with --trace-panic-frame --run-bsd. Package mapped-panic-frame, read back the firmware and verify the native fatal-frame switch and root I/O fences."
+result = "2026-12-04 Beijing time, L3/L4. Android v0 SHA-256 0d1c4b691ebcdf2249472d5d68a96426bd48d86623d215f525ea901890c460c1. The locally compiled WSL ARM64 Mach-O uses the 21H461 baseline and skips stock KernelCache prelink. The 5,632,000-byte Android v0 expands to a 132,448,256-byte Image, including 123,994,112 bytes of tail padding. The packaged bytes confirm the native fatal-frame path and both BSD root I/O fences."
 
 [[area]]
 id = "ios27-iphone-userland"

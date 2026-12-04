@@ -125,28 +125,37 @@ trace.add_argument("--trace-postmodload-values", action="store_true",
                    help="record the native class count and latest scan indices")
 trace.add_argument("--trace-boot-failure", action="store_true",
                    help="capture a native synchronous exception or panic without drawing inside the class scan")
+trace.add_argument("--trace-panic-frame", action="store_true",
+                   help="render the first native 64-bit fatal exception frame in full-size blocks")
 parser.add_argument("--run-bsd", action="store_true",
                     help="run native BSD initialization up to the root-device lookup")
 parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
+trace_failure = args.trace_boot_failure or args.trace_panic_frame
 trace_postmodload = (args.trace_postmodload or args.trace_postmodload_scan
                      or args.trace_postmodload_iterations or args.trace_postmodload_values
-                     or args.trace_boot_failure)
+                     or trace_failure)
 scan_iteration_first_tile = 832
 scan_iteration_stride = 8
 scan_individual_iterations = 8
 scan_value_first_tile = 832
 startup_fdt = args.startup_init or args.processor_init
 continuous = args.boot_bsd_entry is not None
-if args.run_bsd and not (continuous and (args.trace_postmodload_values or args.trace_boot_failure)):
+if args.run_bsd and not (continuous and (args.trace_postmodload_values or trace_failure)):
     parser.error("--run-bsd requires --boot-bsd-entry and a compatible trace option")
-if args.trace_boot_failure and not args.run_bsd:
-    parser.error("--trace-boot-failure requires --run-bsd")
+if trace_failure and not args.run_bsd:
+    parser.error("failure capture requires --run-bsd")
 failure_sites = (
     (0xfffffff0074155b0, 0xd5385201, "boot_sync_exception"),
     (0xfffffff0079d4cfc, 0xd10083ff, "boot_panic"),
 )
+# Pinned Mach-O: the first successful panic-state exchange falls through
+# this CBNZ. The failed exchange retries and the already-recorded path
+# enters the native diagnostic without crossing this instruction.
+panic_frame_site = (0xfffffff0079e0f28, 0x35ffffaa, "boot_panic_frame")
+panic_frame_rows = ("esr", "pc_high", "pc_low", "lr_high", "lr_low",
+                    "far_high", "far_low", "reason_low")
 failure_tiles = {
     "exception_seen": 824,
     "panic_seen": 825,
@@ -1122,7 +1131,7 @@ if arm_init_console is not None:
                         (0xfffffff0079a5ba4, 0x97fd03e5, 0xfffffff0078e6b38, "configure_iokit_enter", 821),
                         (0xfffffff0079a5ba8, 0xa9467bfd, None, "configure_iokit_return", 822),
                     )
-                    if args.trace_postmodload_values or args.trace_boot_failure:
+                    if args.trace_postmodload_values or trace_failure:
                         # OSMetaClass.cpp:879–918 and the pinned Mach-O: w9 is
                         # the nonzero count after CBZ, x25 the current index
                         # until the native back-edge ADD.
@@ -1137,13 +1146,14 @@ if arm_init_console is not None:
                             *(site for site in postmodload_sites if 813 <= site[4] <= 822
                               and site[3] not in {"kext_release_done", "stalled_lock_release"}),
                         )
-                    if args.trace_boot_failure:
+                    if trace_failure:
                         # Preserve scan completion evidence without executing a drawing
                         # routine for each metaclass or its native index increment.
                         postmodload_sites = tuple(site for site in postmodload_sites
                                                   if site[4] < scan_value_first_tile
                                                   and site[3] not in {"scan_unlock_enter", "root_nub_init_ok"})
-                        for at, original, _ in failure_sites:
+                        sites = failure_sites if args.trace_boot_failure else (panic_frame_site,)
+                        for at, original, _ in sites:
                             assert le_u32(binary, mapped(at)) == original
                     if args.run_bsd:
                         # bsd/kern/bsd_init.c and the pinned Mach-O: resume
@@ -3694,6 +3704,81 @@ continuous_draw_scan_value:
 #endif
 #endif
 
+#ifdef SHENNONG_TRACE_PANIC_FRAME
+    .pushsection .shennong_postmodload_trace, "ax"
+boot_panic_frame:
+    // Preserve the CBNZ at the native exchange, including the retry target.
+    cbz w10, panic_frame_acquired
+    b xnu_panic_frame_retry
+panic_frame_acquired:
+    // The native function passes x20 = arm_saved_state_t *, w21 = flavor.
+    // Offsets match its native loads through 0xfffffff0079e1028.
+    // Compare the flavor without changing the incoming NZCV.
+    stp x8, x9, [sp, #-16]!
+    sub w8, w21, #0x15
+    cbz w8, panic_frame_supported
+    ldp x8, x9, [sp], #16
+    b xnu_panic_frame_resume
+panic_frame_supported:
+    ldp x8, x9, [sp], #16
+    stp x8, x9, [sp, #-144]!
+    stp x10, x11, [sp, #16]
+    stp x12, x13, [sp, #32]
+    stp x14, x15, [sp, #48]
+    stp x25, x26, [sp, #64]
+    stp x27, x30, [sp, #80]
+    mrs x8, daif
+    msr daifset, #3
+    mrs x9, par_el1
+    stp x8, x9, [sp, #96]
+    mrs x8, nzcv
+    str x8, [sp, #-16]!
+
+    ldr w8, [x20, #0x120]
+    ldr x9, [x20, #0x108]
+    lsr x10, x9, #32
+    ldr x11, [x20, #0xf8]
+    lsr x12, x11, #32
+    ldr x13, [x20, #0x118]
+    lsr x14, x13, #32
+    stp w8, w10, [sp, #128]
+    stp w9, w12, [sp, #136]
+    stp w11, w14, [sp, #144]
+    stp w13, w19, [sp, #152]
+
+    add x27, sp, #128
+    mov w26, #SHENNONG_PANIC_FRAME_FIRST
+panic_frame_row:
+    ldr w25, [x27], #4
+panic_frame_bit:
+    mov w14, w26
+    mov w8, #0xff00ffff
+    mov w9, #0xffffff00
+    tst w25, #0x80000000
+    csel w15, w9, w8, ne
+    bl zalloc_grid_draw
+    lsl w25, w25, #1
+    add w26, w26, #1
+    tst w26, #31
+    b.ne panic_frame_bit
+    cmp w26, #SHENNONG_PANIC_FRAME_END
+    b.lo panic_frame_row
+
+    ldr x8, [sp], #16
+    msr nzcv, x8
+    ldp x8, x9, [sp, #96]
+    msr par_el1, x9
+    msr daif, x8
+    ldp x27, x30, [sp, #80]
+    ldp x25, x26, [sp, #64]
+    ldp x14, x15, [sp, #48]
+    ldp x12, x13, [sp, #32]
+    ldp x10, x11, [sp, #16]
+    ldp x8, x9, [sp], #144
+    b xnu_panic_frame_resume
+    .popsection
+#endif
+
 zalloc_callback_index:
     // x23 is the live sorted startup cursor, before the native increment.
     adrp x8, xnu_first_zalloc
@@ -5096,6 +5181,12 @@ if zalloc_fdt is not None:
                 cc.extend(f"-DSHENNONG_{name.upper()}={tile}" for name, tile in failure_tiles.items())
                 linked_symbols.extend(f"--defsym=xnu_{name}_resume={at + 4:#x}"
                                       for at, _, name in failure_sites)
+            if args.trace_panic_frame:
+                grid_tiles = 832 + 32 * len(panic_frame_rows)
+                cc.extend(("-DSHENNONG_TRACE_PANIC_FRAME", "-DSHENNONG_PANIC_FRAME_FIRST=832",
+                           f"-DSHENNONG_PANIC_FRAME_END={grid_tiles}"))
+                linked_symbols.extend(("--defsym=xnu_panic_frame_retry=0xfffffff0079e0f1c",
+                                       "--defsym=xnu_panic_frame_resume=0xfffffff0079e0f2c"))
             linked_symbols.append("--defsym=xnu_boot_mach_ipc_done_resume=0xfffffff0072c7db0")
             for at, _, target, name, _ in continuous_sites + postmodload_sites:
                 if name not in stop_sites and target != "x8":
@@ -5268,6 +5359,9 @@ if zalloc_fdt is not None:
         hooks = [(at, name, target is not None) for at, _, target, name, _ in postmodload_sites]
         if args.trace_boot_failure:
             hooks.extend((at, name, False) for at, _, name in failure_sites)
+        if args.trace_panic_frame:
+            at, _, name = panic_frame_site
+            hooks.append((at, name, False))
         hook_regions.append((hooks, postmodload_trace_start, len(postmodload_trace)))
     for hooks, start, size in hook_regions:
         for at, name, link in hooks:
@@ -5497,6 +5591,13 @@ if check_mmu:
                     "tiles_zero_based": failure_tiles,
                     "encoding": "32 bit MSB first, high 16 above low 16, cyan 0 and yellow 1",
                     "scope": "native synchronous exception and panic entries; native handlers resume",
+                }
+            if args.trace_panic_frame:
+                summary["continuous_boot_grid"]["panic_frame"] = {
+                    "first_row_one_based": 27,
+                    "rows": panic_frame_rows,
+                    "encoding": "32 full-size tiles per row, MSB first, cyan 0 and yellow 1",
+                    "scope": "first native recorded fatal ARM64 exception, native panic resumes",
                 }
             if trace_postmodload:
                 diff.append((postmodload_offset, len(postmodload_trace)))

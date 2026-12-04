@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
+- **原生 fatal 异常帧候选已临时启动，待屏幕证据。** 2026-12-04 23:14:51（北京时间），`0d1c4b69` 的 Fastboot 下载和启动均返回 OKAY，退出 0。构建与回读为 L3/L4。该候选装入本地 WSL 源码构建的 21H461 ARM64 XNU，跳过原厂 Kext 预链接。原生 fatal 保存帧、I/O Kit 返回和 BSD 入口待确认。23:18:16 只读 ADB 确认原厂 Android 17 / B 槽恢复，`sys.boot_completed=1`。 [来源、体积与实机记录](engineering-state.md#h3-原生-fatal-异常帧候选2026-12-04)
+
+- **同步异常与 panic 的实机证据已上 GitHub。** [PR #59](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/59) 合入交付提交 `20651d643d70f7319ba9b163e33e752363ed5c94`，远端 `main` 为 `f00c2a17e219fc5a3981346c06b1d83cd0dcfe63`，祖先关系及交付树一致。Porting Record、Ubuntu 和 macOS 的检查已通过。
+
 - **连续 XNU 捕获同步异常和 panic（H3/L7 检查点）。** 2026-12-04 17:24:05，北京时间，候选 `790f393a8019dc92662a9771992d532b2065e0082b07414579aa74ee1f9ba70b` 临时启动退出 0。原图第 26 行第 25、26 格均为亮绿，第 27 行第 2–5 格有数值图案。I/O Kit 返回、BSD 入口及根 I/O 前停点均未观察到。近照最符合 `panic_with_thread_kernel_state` 调用 `panic` 的返回地址，串色和异常状态可能被覆盖，首故障 PC 仍为 UNKNOWN。17:36:35 只读 ADB 确认 Android 17 / B 槽已恢复。下一候选优先从原生异常保存帧捕获首故障，保留连续启动和根 I/O 停点。 [构建与判读](engineering-state.md#h3-连续内核异常取证候选2026-12-04)
 
 - **连续内核实测记录已同步。** [PR #58](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/58) 合入交付提交 `0eebb50ac872ec279edac5e7cbfa88c6440c6881`。已核验 GitHub `main` 为 `5bad3a8d7c2ce617e60a949577ec19ac8e697320`，包含该提交且树一致。Porting Record、Ubuntu 和 macOS 的检查均有通过结果。
