@@ -1,8 +1,8 @@
 # UniXNU-shennong 工程状态
 
-## 当前接力点（2026-12-04，北京时间）
+## 当前接力点（2026-12-05，北京时间）
 
-- 2026-12-05 00:40:43（北京时间），小米 14 Pro 临时启动了从源码重编的板级内核。Android v0 为 `8332c28f`，内嵌 Mach-O 为 `6f81c044`。实机照片显示 DarwinBoot 交接色带，BSD 入口文字待验证。
+- 北京时间 2026-12-05 00:53:42，源码板级 XNU 候选 `5726e3d4` 在 shennong 的 Fastboot 下载、启动均为 OKAY。操作者报告画面与上次相同，未见 BSD 入口文字；已确认原厂 Android 恢复、B 槽启动完成。旧内核的控制台包含 BCM2837 固定 panic 区映射，已停止复测。启用设备树 panic 区配置后重新编译、封印并封装为 `781989ae`，主机回读通过，真机结果待验证。
 
 - **源码内核已重建。** 21H461 ARM64 XNU 已从源码重编并重新链接（L3）。链接记录与符号表确认移除了造成真机异常的 SoftwareAES 原厂依赖。封印内核为 18,552,056 字节，SHA-256 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。这份基础内核用于派生板级候选。 板级候选的实测见上。
 
@@ -962,3 +962,15 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 以 `build-shennong-uefi-h1.py --board-bds --h2-inputs DARWINBOOT SEALED ADT --h2-native-entry source-kernel-21h461` 封装。Android v0 长 5,705,728 字节，SHA-256 `8332c28f0827cc9f3902adbc58b45bb2fe2b94a7da268079d9f5e3f28b095a58`。回读两层 FV，内核和 ADT 与输入字节相同，其余 19 个内层文件及 BootShim 与 `0d1c4b69` 相同。镜像范围避开 38 项已解析保留区，另有 17 项未解析。
 
 12 月 5 日 00:40:43，已核对 shennong、OS4.0.2.0.XNBCNXM、槽 B，执行授权的 `adb reboot bootloader` 和 `fastboot boot`，传输与启动返回 OKAY，退出 0。照片 SHA-256 `16853e232780614a6c693df4e5c2d3ff23e05e1a07ca86ca16af0e5d44bb1b31`。黄色来自 DarwinBoot 缓存维护后、向内核分支前的绘制。画面可见绿底黄带，BSD 文字未观察到。当前板级候选的最深可见位置为 DarwinBoot。进一步执行的范围未知。首要源码差异为原先的架构计数器时基适配和视频控制台启用条件，分别见 XNU `pexpert/arm/pe_identify_machine.c` 和 `osfmk/console/video_console.c:1228–1248`。
+
+2026-12-05 已核验 PR #62 的 `089d089cfab4b6709cd4574229b2382583d5ba5c` 已纳入 GitHub main `1118c79b0207fea37536433231d2c146a5cfc7f5`。设备恢复后 ADB 读取 `OS4.0.2.0.XNBCNXM`、`_b`、`sys.boot_completed=1`。
+
+下一候选在相同隔离设备副本的设备层 series 中，紧随上版板级补丁追加 `source-clock-console-21H461.patch`，选择 `source-kernel-clock-console` 封装。原加载器 `BootVideo.h:31` 提供图形模式，XNU `video_console.c:1235` 要求控制台已初始化并已启用才显示文字。新代码在 `PE_create_console` 前选择文字模式，并使用本启动核实际 CNTFRQ 作为时基。18,551,896 字节的封印内核 SHA-256 `1687e2f9f5cf3c769a11eba0b182ef8efaf1d0433d97c262b5e91f43a4972d47`。Android v0 SHA-256 `5726e3d48022d262f92bea8eca33331c6e5cf93eba76ec9918c9ed54f28e29a2`，5,709,824 字节。内核及 ADT 回读一致，BSD 入口文字输出和 WFE 停点反汇编通过。
+
+### 关闭非本机 panic 日志地址（2026-12-05，北京时间）
+
+- **实机（基线 1118c79b）。** 00:53:42，核对单台 shennong 后执行已授权的 `adb reboot bootloader`、`fastboot boot`；`5726e3d4` 下载和启动各返回 OKAY，退出 0。操作者称与上版相同，无本次照片或 BSD 文字证据。后续只读 ADB 确认 OS4.0.2.0.XNBCNXM、槽 B、启动完成。不把上一版的照片计为本次证据；最深内核位置仍未知。
+- **代码问题，与实机故障归因分开。** 已封印 Mach-O `1687e2f9` 的 `_PE_create_console` 在视频初始化前映射固定区域，读取并可能清零。地址与长度来自构建树的 `pexpert/pexpert/arm64/BCM2837.h:68–69`，不是 shennong 的硬件数据。历史插桩内核绕开了它，源码重编版没有继承那个改动。未确认本次真机是否执行了该访问。两个旧源码内核封装模式均已拒用。
+- **单变量修复（L3/L4）。** 在前述板级源码 series 与时钟/文字补丁不变时开启 `CONFIG_XNU_DT_PANIC_REGION=y`，由固定上游 `scripts/build-xnu-4k-baseline.sh:551–556` 传给 pe_init.o；用同一 WSL 构建命令重新链接。POST 验证通过：18,551,896 字节的封印内核 `02c9e6479f98a675bdb91ba903932e39a70c86e2fa342870dff89f55ec7e94de`。以 `--h2-native-entry source-kernel-dt-panic` 封装，Android v0 为 5,705,728 字节，SHA-256 `781989ae50100e70d1c8be57d551fca5c38cac689627f8530dea82ac86e37c65`。
+- **回读。** `llvm-objdump -d --disassemble-symbols=_PE_create_console` 与 Mach-O 字符串交叉核对，首个调用查找 `pram`，查找失败的分支越过映射与清零、进入视频路径；当前封装 ADT 不含该节点。旧二进制作为反例未通过同一检查。原始 BSD 入口打印及 WFE 停点保持。由成品解出两层 FV，和实测候选比对只有内核改变，ADT、其余 19 个内层文件与 BootShim 不变。38 个已解析 FDT 保留项无交叠，17 个仍未解析。
+- **下一步。** 仅在本候选获单次授权后 RAM 临时启动，验收屏幕文字 `SHENNONG XNU BSD ENTRY`。没有文字则区分内核入口保护和控制台启用前路径，不再重复旧镜像。本项不证明 BSD 或根卷已启动。

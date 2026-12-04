@@ -3,6 +3,8 @@
 CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
 CONFIG_XNU_ARM_DT_PLATFORM=y
+# Never use the BCM2837 fixed panic-log PA on shennong.
+CONFIG_XNU_DT_PANIC_REGION=y
 CONFIG_XNU_ARMCPU=y
 # Source-only 21H461 hardware bring-up. NativeAES requires the donor IOKit superclass.
 CONFIG_XNU_NATIVE_AES=n

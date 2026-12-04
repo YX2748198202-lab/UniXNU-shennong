@@ -8,6 +8,22 @@ import unittest
 AUDIT = Path(__file__).resolve().parents[1] / 'scripts' / 'audit-fd-overlap.py'
 
 
+class SourceBootProfileTests(unittest.TestCase):
+    def test_retired_kernels_rejected_before_io(self):
+        packager = AUDIT.with_name('build-shennong-uefi-h1.py')
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / 'candidate'
+            for profile in ('source-kernel-21h461', 'source-kernel-clock-console'):
+                with self.subTest(profile=profile):
+                    result = subprocess.run(
+                        [sys.executable, str(packager), '--overlay', 'absent', '--edk', 'absent',
+                         '--dtb', 'absent', '--reference-v0', 'absent', '--out', str(out),
+                         '--h2-native-entry', profile], text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn('fixed BCM2837 panic-log mapping', result.stderr)
+                    self.assertFalse(out.exists())
+
+
 @unittest.skipUnless(shutil.which('dtc') and shutil.which('fdtget'), 'requires dtc and fdtget')
 class FirmwareAuditTests(unittest.TestCase):
     def run_audit(self, base, size, node='hole@1000 { reg = <0 0x1000 0 0x1000>; };'):
