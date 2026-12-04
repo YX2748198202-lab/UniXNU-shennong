@@ -1,0 +1,120 @@
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -224,7 +224,7 @@
+ 	.align	3
+ 	.globl EXT(_start)
+ LEXT(_start)
+-	b	EXT(start_first_cpu)
++	b	L_shennong_start
+ 
+ 
+ /*
+@@ -890,6 +890,90 @@
+ 	/* Return to arm_init() */
+ 	ret
+ 
++
++// ARM64 21H461 on shennong, with the pinned mapped DarwinBoot Entry.S.
++// x0: boot_args PA, x1: entry PA, x2: allocated base, x3: allocated size.
++// Bound ordinary XNU VM to the contiguous allocated head (not the sparse window).
++.text
++.p2align 6
++L_shennong_start:
++    mrs x8, CurrentEL
++    cmp x8, #4
++    b.ne L_shennong_stop
++    adr x9, EXT(_start)
++    cmp x1, x9
++    b.ne L_shennong_stop
++    // Image extent: H1 load measurement and mapped FD/heap layout.
++    mov x8, #0xa8080000
++    cmp x2, x8
++    b.lo L_shennong_stop
++    orr x8, x2, x3
++    tst x8, #0xfff
++    b.ne L_shennong_stop
++    adds x10, x2, x3
++    b.cs L_shennong_stop
++    movz x8, #0xafed, lsl #16
++    // 0xafed0000 is the first byte outside the verified board Image.
++    cmp x10, x8
++    b.hi L_shennong_stop
++    cmp x0, x2
++    b.lo L_shennong_stop
++    adds x11, x0, #0x480
++    b.cs L_shennong_stop
++    cmp x11, x10
++    b.hi L_shennong_stop
++    cmp x1, x2
++    b.lo L_shennong_stop
++    cmp x1, x10
++    b.hs L_shennong_stop
++    // The loader already flushed its allocation. Perform no memory write
++    // under its translation. Change SCTLR only from an identity-mapped line.
++    mrs x8, sctlr_el1
++    tbz x8, #0, L_shennong_stop
++    adr x9, L_shennong_transition
++    at s1e1r, x9
++    isb
++    mrs x11, par_el1
++    tbnz x11, #0, L_shennong_stop
++    ubfx x11, x11, #12, #40
++    cmp x11, x9, lsr #12
++    b.ne L_shennong_stop
++    bic x8, x8, #1
++    bic x8, x8, #4
++    bic x8, x8, #0x1000
++    dsb sy
++.p2align 6
++L_shennong_transition:
++    msr sctlr_el1, x8
++    isb
++    tlbi vmalle1
++    dsb sy
++    isb
++    ldr w8, [x0]
++    mov w9, #2
++    movk w9, #2, lsl #16
++    cmp w8, w9
++    b.ne L_shennong_stop
++    ldr x9, [x0, #0x10]
++    cmp x9, x2
++    b.ne L_shennong_stop
++    ldr x9, [x0, #0x20]
++    adds x11, x0, #0x480
++    cmp x9, x11
++    b.lo L_shennong_stop
++    tst x9, #0xfff
++    b.ne L_shennong_stop
++    mov x11, #0x2000000
++    sub x11, x10, x11
++    cmp x9, x11
++    b.hi L_shennong_stop
++    str x3, [x0, #0x18]
++    str x3, [x0, #0x478]
++    b EXT(start_first_cpu)
++L_shennong_stop:
++    wfe
++    b L_shennong_stop
++
+ //#include	"globals_asm.h"
+ 
+ /* vim: set ts=4: */
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -567,6 +567,15 @@
+ void
+ bsd_init(void)
+ {
++	/* RAM-only test. This is the first code in bsd_init, ahead of root I/O. */
++	const char *msg = "\r\nSHENNONG XNU BSD ENTRY\r\n";
++	while (*msg) {
++		vcputc(*msg++);
++	}
++	for (;;) {
++		__asm__ volatile("wfe" ::: "memory");
++	}
++
+ 	boot_progress_stage("bsd_init enter");
+ 	struct uthread *ut;
+ 	vnode_t init_rootvnode = NULLVP;

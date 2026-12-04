@@ -2,7 +2,9 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
-- **源码内核已重建。** 21H461 ARM64 XNU 已从源码重编并重新链接（L3）。链接记录与符号表确认移除了造成真机异常的 SoftwareAES 原厂依赖。封印内核为 18,552,056 字节，SHA-256 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。本次构建尚待真机验收。 下一项是把已核验的装载约束和根 I/O 前停点迁移到新内核，再临时启动。
+- 2026-12-05 00:40:43（北京时间），小米 14 Pro 临时启动了从源码重编的板级内核。Android v0 为 `8332c28f`，内嵌 Mach-O 为 `6f81c044`。实机照片显示 DarwinBoot 交接色带，BSD 入口文字待验证。
+
+- **源码内核已重建。** 21H461 ARM64 XNU 已从源码重编并重新链接（L3）。链接记录与符号表确认移除了造成真机异常的 SoftwareAES 原厂依赖。封印内核为 18,552,056 字节，SHA-256 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。这份基础内核用于派生板级候选。 板级候选的实测见上。
 
 - **真机已定位 `postModLoad` 父类链异常（H3/L7）。** 北京时间 2026-12-04 23:14，候选 `0d1c4b69` 的屏幕照片定位到 `OSMetaClass::postModLoad` 父类链读取异常。故障地址对应镜像未装载的 `IOAESAccelerator::gMetaClass + 0x10`。I/O Kit 返回、BSD 入口和根设备停点均待验收。 23:18:16 已确认恢复原厂 Android 17 / B 槽。证据对应候选提交 `e7cf9b3b5442bd4ac34d783fd6c20443158a6838` 和 PR #60，远端 `main` 已核验为 `bd7317534a8915cc1782a824e77db2a2cc6ff7e8`。源码 CoreCrypto 重建结果见上。 [寄存器和装载证据](#h3-原生-fatal-异常帧候选2026-12-04)
 
@@ -952,3 +954,11 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 固定上游 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2` 与 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。隔离 WSL 工具链来自 11 月 28 日的 L3 构建，复用既有对象与 ArmCpu 本地模块。以 `unixnu build kernel -D DEVICE --out OUT --config LOCAL --local-module driver:ArmCpu=ARMCPU --skip-prelink -j 7` 重编并链接，退出 0。专用的 OS 日志补丁与原成功清单的 SHA-256 一致，保留两项 XnuPrelink 补丁。隔离挂载须包含已固定的离线公共头文件。仓库中的 `unixnu defconfig shennong_source_defconfig` 解析出的键值与实际构建配置逐项一致。
 
 导出的 native-only Mach-O 为 `75a065da1fb0ce1b4fa0f57905e0cc9451923d84e8e8ba671f222ae4bab03643`。上游对同目录的 `mach.development.bcm2837.unstripped` 执行封印，成品为 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。运行 `python3 scripts/check-shennong-source-xnu.py SEALED LINKARCHIVES`，独立核对源码 POST HMAC、源码提供者符号和链接归档。用未封印的导出副本运行相同检查会按预期失败。实机 POST、I/O Kit 返回和 BSD 入口仍待验证。
+
+### 板级源码内核首次 RAM 启动（2026-12-05）
+
+源码 CoreCrypto 节点经 PR #61 合入，已核验远端 main 为 `c4a4b40b648a8f5b83cc4cfe8be74b47ebcdea49`。板级变体的复现步骤是在隔离设备副本中选择 `shennong_source_defconfig`，在设备层 `patches/xnu/series` 末尾追加 `source-boot-21H461.patch`，再按上一节命令编译。补丁将 DarwinBoot 的 EL1 交接和实际分配边界写入 XNU 源码，并在 `bsd_init` 函数入口通过 `vcputc` 输出后停在 WFE。上游 POST 封印成品为 18,551,896 字节，SHA-256 `6f81c0440bc8c5a20bc555135338f93428aaf10d8808602fef011d1ee0efcadb`。反汇编回读确认 LC_UNIXTHREAD 入口经新适配分支到 `_start_first_cpu`，BSD 入口打印 26 字节后自循环。
+
+以 `build-shennong-uefi-h1.py --board-bds --h2-inputs DARWINBOOT SEALED ADT --h2-native-entry source-kernel-21h461` 封装。Android v0 长 5,705,728 字节，SHA-256 `8332c28f0827cc9f3902adbc58b45bb2fe2b94a7da268079d9f5e3f28b095a58`。回读两层 FV，内核和 ADT 与输入字节相同，其余 19 个内层文件及 BootShim 与 `0d1c4b69` 相同。镜像范围避开 38 项已解析保留区，另有 17 项未解析。
+
+12 月 5 日 00:40:43，已核对 shennong、OS4.0.2.0.XNBCNXM、槽 B，执行授权的 `adb reboot bootloader` 和 `fastboot boot`，传输与启动返回 OKAY，退出 0。照片 SHA-256 `16853e232780614a6c693df4e5c2d3ff23e05e1a07ca86ca16af0e5d44bb1b31`。黄色来自 DarwinBoot 缓存维护后、向内核分支前的绘制。画面可见绿底黄带，BSD 文字未观察到。当前板级候选的最深可见位置为 DarwinBoot。进一步执行的范围未知。首要源码差异为原先的架构计数器时基适配和视频控制台启用条件，分别见 XNU `pexpert/arm/pe_identify_machine.c` 和 `osfmk/console/video_console.c:1228–1248`。
