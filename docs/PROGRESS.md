@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
+- **连续内核在真机执行到元类扫描（H3/L7 检查点）。** 2026-12-04 北京时间 16:36:53，候选 `6b81ea7d` 临时启动退出 0。原图第 27 行前三格均有数据，确认已读取非零类数，至少一次到达数组读取前和递增前。图像色串扰使精确计数及索引仍为 UNKNOWN。第 26 行全暗，第 25 行第 23、26 格暗。扫描退出、首次解锁、类注册、I/O Kit 返回及 BSD 入口均未观察到。16:42 只读 ADB 确认原厂 Android 17 / B 槽启动完成。官方 Bring-up 仍在第 5 阶段 Kernel Entry。下一项检查固定内核的类指针、字典查找和父类链边界。 [构建与真机证据](engineering-state.md#h3-连续内核-bsd-候选2026-12-04)
+
+- **逐次扫描真机证据已同步。** [PR #57](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/57) 将交付提交 `26445db2cdfa3213f60994beb25a401fe89827a7` 合入 `main`。`git ls-remote` 复核远端为 `b3e4e886edd572764b1c7c48df1f1793d6747ec1`，交付提交为其祖先且两棵树一致。Porting Record、Ubuntu 和 macOS CI 各有成功结果。
+
 - **真机确认元类重名扫描到达索引 8 或更高（H3/L7 检查点）。** 镜像 `1825b2378ec68836d65e8c09ba8ee853ddc3092ef93012dc020527e33d20b2f9`，北京时间 02:26:33 临时启动退出 0。照片确认进入索引 8 及以上的共用格，且至少一次到达索引递增前。最高索引和最后停止点为 UNKNOWN。扫描退出、首次解锁、类注册、I/O Kit 返回、BSD 入口和原厂 Android 恢复待确认。 [构建与实测](engineering-state.md#h3-postmodload-逐次扫描候选2026-12-04)
 
 - **父类链实机证据已同步。** [PR #56](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/56) 已将交付提交 `a2c1c24e2d3fdf155e8d374539ae072b5b1ed48c` 合入默认分支 `main`。`git ls-remote` 复核远端为 `8dac6986e715dfb113d50ae3ef0ee653a6f6a5b3`，且该交付提交是其祖先、两棵交付树一致。
