@@ -121,16 +121,24 @@ trace.add_argument("--trace-postmodload-scan", action="store_true",
                    help="trace the native postModLoad duplicate scan and lock transitions")
 trace.add_argument("--trace-postmodload-iterations", action="store_true",
                    help="trace individual class-scan iterations and native registration")
+trace.add_argument("--trace-postmodload-values", action="store_true",
+                   help="record the native class count and latest scan indices")
+parser.add_argument("--run-bsd", action="store_true",
+                    help="run native BSD initialization up to the root-device lookup")
 parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 trace_postmodload = (args.trace_postmodload or args.trace_postmodload_scan
-                     or args.trace_postmodload_iterations)
+                     or args.trace_postmodload_iterations or args.trace_postmodload_values)
 scan_iteration_first_tile = 832
 scan_iteration_stride = 8
 scan_individual_iterations = 8
+scan_value_first_tile = 832
 startup_fdt = args.startup_init or args.processor_init
 continuous = args.boot_bsd_entry is not None
+if args.run_bsd and not (continuous and args.trace_postmodload_values):
+    parser.error("--run-bsd requires --boot-bsd-entry and --trace-postmodload-values")
+stop_sites = {"bsd_before_root", "bsd_before_mount"} if args.run_bsd else {"bsd_entry"}
 if continuous != (args.unixnu_source is not None):
     parser.error("--boot-bsd-entry requires --unixnu-source and vice versa")
 if (args.trace_iokit or args.trace_libkern or trace_postmodload) and not continuous:
@@ -1097,6 +1105,33 @@ if arm_init_console is not None:
                         (0xfffffff0079a5ba4, 0x97fd03e5, 0xfffffff0078e6b38, "configure_iokit_enter", 821),
                         (0xfffffff0079a5ba8, 0xa9467bfd, None, "configure_iokit_return", 822),
                     )
+                    if args.trace_postmodload_values:
+                        # OSMetaClass.cpp:879–918 and the pinned Mach-O: w9 is
+                        # the nonzero count after CBZ, x25 the current index
+                        # until the native back-edge ADD.
+                        postmodload_sites = (
+                            (0xfffffff0078897cc, 0xd2800019, None, "scan_count", scan_value_first_tile),
+                            (0xfffffff0078897f8, 0xf9400d08, None, "scan_latest_entry", scan_value_first_tile + 1),
+                            (0xfffffff0078897e4, 0x91000739, None, "scan_latest_advance", scan_value_first_tile + 2),
+                            (0xfffffff0078899e8, 0xf94086c8, None, "scan_duplicate_class", 806),
+                            (0xfffffff007889928, 0xf9413f40, None, "scan_complete", 807),
+                            (0xfffffff00788992c, 0x97e83503, 0xfffffff007296d38, "scan_unlock_enter", 811),
+                            (0xfffffff007889930, 0xf94086c8, None, "scan_unlock_return", 812),
+                            *(site for site in postmodload_sites if 813 <= site[4] <= 822
+                              and site[3] not in {"kext_release_done", "stalled_lock_release"}),
+                        )
+                    if args.run_bsd:
+                        # bsd/kern/bsd_init.c and the pinned Mach-O: resume
+                        # bsd_init's prologue and observe vfsinit returning.
+                        # Fence root lookup and mount at their native call sites.
+                        postmodload_sites = (
+                            *(site for site in postmodload_sites
+                              if site[3] not in {"configure_iokit_enter", "configure_iokit_return",
+                                                 "postmodload_epilogue"}),
+                            (0xfffffff0076e8618, 0xb9002bff, None, "bsd_vfsinit_return", 821),
+                            (0xfffffff0076e8898, 0x940a5b99, 0xfffffff00797f6fc, "bsd_before_root", 822),
+                            (0xfffffff0076e88dc, 0x97f6c4a8, 0xfffffff007499b7c, "bsd_before_mount", 823),
+                        )
                     # File-backed alignment between the final panic call in
                     # mask_user_saved_state_cpsr and the low reset vector.
                     postmodload_trace_start = 0xfffffff007417e28
@@ -3531,7 +3566,7 @@ boot_adt_check_pages:
     ldp x14, x30, [sp], #16
     .if \stop
     msr daifset, #3
-    b halt  // Before executing the BSD body or root I/O.
+    b halt  // Stop at the boundary selected by the build profile.
     .elseif \indirect
     br x8
     .elseif \displaced == 0
@@ -3571,6 +3606,20 @@ continuous_draw_scan_iteration:
     .popsection
 #endif
     mov w15, #zalloc_return_color
+#ifdef SHENNONG_POSTMODLOAD_VALUES
+    cmp w14, #SHENNONG_SCAN_VALUE_BASE
+    b.hs continuous_draw_scan_value
+continuous_draw_value_ready:
+    .pushsection .shennong_postmodload_trace, "ax"
+continuous_draw_scan_value:
+    mov w15, w25
+    b.ne 1f
+    ldr w15, [sp, #8]  // Saved native w9, the count.
+1:
+    orr x15, x15, #(1 << 32)
+    b continuous_draw_value_ready
+    .popsection
+#endif
     bl zalloc_grid_draw
     ldr x11, [sp, #80]
     ldp x9, x10, [sp, #64]
@@ -3694,6 +3743,9 @@ zalloc_grid_check_page:
     cmp x12, x11
     b.ls zalloc_grid_check_page
 
+#ifdef SHENNONG_POSTMODLOAD_VALUES
+    tbnz x15, #32, zalloc_grid_bits
+#endif
     mov w11, #8
 zalloc_grid_row:
     mov x12, x8
@@ -3705,9 +3757,40 @@ zalloc_grid_pixel:
     add x8, x8, x13
     subs w11, w11, #1
     b.ne zalloc_grid_row
+zalloc_grid_flush:
     dsb sy
 grid_done:
     ret
+
+#ifdef SHENNONG_POSTMODLOAD_VALUES
+    .pushsection .shennong_postmodload_trace, "ax"
+zalloc_grid_bits:
+    // Use the already validated 32x8 rectangle. The upper and lower halves
+    // display the high and low 16 bits, respectively, two pixels per bit.
+    mov w11, #8
+1:
+    mov w10, w15
+    cmp w11, #4
+    b.hi 2f
+    lsl w10, w10, #16
+2:
+    mov x12, x8
+    add x9, x8, #128
+3:
+    adds w10, w10, w10
+    csetm w14, cs
+    and w14, w14, #0x00ff0000
+    eor w14, w14, #0x0000ff00  // Green zero, yellow one.
+    orr w14, w14, #0xff000000
+    stp w14, w14, [x12], #8
+    cmp x12, x9
+    b.lo 3b
+    add x8, x8, x13
+    subs w11, w11, #1
+    b.ne 1b
+    b zalloc_grid_flush
+    .popsection
+#endif
 
 zalloc_trace_failed:
     // Report failure on the previously checked magenta strip if still mapped.
@@ -4940,9 +5023,12 @@ if zalloc_fdt is not None:
                            f"-DSHENNONG_SCAN_TILE_BASE={scan_iteration_first_tile}",
                            f"-DSHENNONG_SCAN_INDIVIDUAL={scan_individual_iterations}",
                            f"-DSHENNONG_SCAN_STRIDE_SHIFT={scan_iteration_stride.bit_length() - 1}"))
+            if args.trace_postmodload_values:
+                cc.extend(("-DSHENNONG_POSTMODLOAD_VALUES",
+                           f"-DSHENNONG_SCAN_VALUE_BASE={scan_value_first_tile}"))
             linked_symbols.append("--defsym=xnu_boot_mach_ipc_done_resume=0xfffffff0072c7db0")
             for at, _, target, name, _ in continuous_sites + postmodload_sites:
-                if name != "bsd_entry" and target != "x8":
+                if name not in stop_sites and target != "x8":
                     linked_symbols.append(f"--defsym=xnu_{name}_{'target' if target else 'resume'}="
                                           f"{target if target else at + 4:#x}")
             for sites, section in ((continuous_sites, ".shennong_zalloc_trace"),
@@ -4951,7 +5037,7 @@ if zalloc_fdt is not None:
                     continue
                 hooks = [
                     f"continuous_hook {name}, {tile}, {original if target is None else 0:#x}, "
-                    f"{int(name == 'bsd_entry')}, {int(target == 'x8')}"
+                    f"{int(name in stop_sites)}, {int(target == 'x8')}"
                     for _, original, target, name, tile in sites
                 ]
                 marker = "// SHENNONG_CONTINUOUS_SITES"
@@ -5321,6 +5407,19 @@ if check_mmu:
                     "individual_indices": scan_individual_iterations,
                     "later_indices_share_last_group": True,
                 }
+            if args.trace_postmodload_values:
+                grid = summary["continuous_boot_grid"]
+                tiles = grid["tiles_zero_based"]
+                grid["class_scan_values"] = {
+                    "tiles_zero_based": {
+                        name: tiles.pop(name) for _, _, _, name, tile in postmodload_sites
+                        if tile >= scan_value_first_tile
+                    },
+                    "encoding": "32 bit MSB first, high 16 above low 16, green 0 and yellow 1",
+                    "scan_count": "initial native count, displayed only if nonzero",
+                    "scan_latest_entry": "last displayed index before the class pointer load",
+                    "scan_latest_advance": "last displayed index before increment",
+                }
             if trace_postmodload:
                 diff.append((postmodload_offset, len(postmodload_trace)))
         elif boot_mach_ipc:
@@ -5380,6 +5479,8 @@ if check_mmu:
     summary.update(mmu_hooks={hex(at): hex(target) for at, target in mmu_hooks.items()},
                    halt=('after the native arm_init prologue and virtual boot_args access, before arm_set_kernel_tbi'
                          if args.arm_init else
+                         'after native BSD initialization reaches root lookup, before root I/O'
+                         if args.run_bsd else
                          'at the native bsd_init entry, before executing the BSD body'
                          if continuous else
                          'after native Mach IPC dispatch, before PMAP_ACTIVATE_KERNEL'

@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
+- **连续内核在真机执行到元类扫描（H3/L7 检查点）。** 2026-12-04 北京时间 16:36:53，候选 `6b81ea7d` 临时启动退出 0。原图第 27 行前三格均有数据，确认已读取非零类数，至少一次到达数组读取前和递增前。图像色串扰使精确计数及索引仍为 UNKNOWN。第 26 行全暗，第 25 行第 23、26 格暗。扫描退出、首次解锁、类注册、I/O Kit 返回及 BSD 入口均未观察到。16:42 只读 ADB 确认原厂 Android 17 / B 槽启动完成。官方 Bring-up 仍在第 5 阶段 Kernel Entry。下一项检查固定内核的类指针、字典查找和父类链边界。 [构建与真机证据](#h3-连续内核-bsd-候选2026-12-04)
+
+- **逐次扫描真机证据已同步。** [PR #57](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/57) 将交付提交 `26445db2cdfa3213f60994beb25a401fe89827a7` 合入 `main`。`git ls-remote` 复核远端为 `b3e4e886edd572764b1c7c48df1f1793d6747ec1`，交付提交为其祖先且两棵树一致。Porting Record、Ubuntu 和 macOS CI 各有成功结果。
+
 - **真机确认元类重名扫描到达索引 8 或更高（H3/L7 检查点）。** 镜像 `1825b2378ec68836d65e8c09ba8ee853ddc3092ef93012dc020527e33d20b2f9`，北京时间 02:26:33 临时启动退出 0。照片确认进入索引 8 及以上的共用格，且至少一次到达索引递增前。最高索引和最后停止点为 UNKNOWN。扫描退出、首次解锁、类注册、I/O Kit 返回、BSD 入口和原厂 Android 恢复待确认。 [构建与实测](#h3-postmodload-逐次扫描候选2026-12-04)
 
 - **父类链实机证据已同步。** [PR #56](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/56) 已将交付提交 `a2c1c24e2d3fdf155e8d374539ae072b5b1ed48c` 合入默认分支 `main`。`git ls-remote` 复核远端为 `8dac6986e715dfb113d50ae3ef0ee653a6f6a5b3`，且该交付提交是其祖先、两棵交付树一致。
@@ -893,3 +897,18 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 
   索引 0–6 均显示递增前标记。索引 7 仅显示前两格，但第 29 行证明扫描随后进入索引 8 或更高，且至少一次到达递增前。第 29 行的五格可能由不同迭代绘制。最高索引及最后一次迭代的停止点为 UNKNOWN。
 - **待验证。** 扫描退出、首次解锁、类注册、I/O Kit 返回与 BSD 入口均未见标记。本次启动后的只读查询未枚举到就绪的 ADB 设备，原厂恢复待确认。下一轮主机工作评估用同一候选显示原生索引与元素总数，并保留 I/O Kit 返回及 BSD 入口标记。
+
+## H3 postModLoad 数值候选（2026-12-04）
+
+- **构建（L3/L4）。** 设备基线 `b3e4e886edd572764b1c7c48df1f1793d6747ec1`，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `libkern/c++/OSMetaClass.cpp:879–918` 和原始 Mach-O 反汇编。对同一原版 Mach-O 和 Android 17 合并 FDT 使用 `--boot-bsd-entry OS4_MERGED_FDT --unixnu-source UNIXNU_SOURCE --trace-postmodload-values`，以 `mapped-boot-postmodload-values` 封装。Mach-O SHA-256 `25c2e96987d69c3624dc10feb48005887ced45c65b8dd60590722b34db856aa5`。Android v0 为 5,632,000 字节，SHA-256 `dd220d399eb8deaeb5d3080a18ab17c99ea44f58277c8abce2634007dc603916`。仓库外 `boot-postmodload-values-os4-build.Ku0feUxW/` 保存构建参数、回读脚本和日志。
+- **成品回读。** 相比实测 `1825b237`，两层 FV 可解码，BootShim、FirmwareBds、DarwinBoot 与内层 19/21 项字节一致。其余为 Mach-O 和 ADT，后者仅随机种子变化，沿用 RAM NVRAM 且无存储控制器节点。32 个分支挂点、原生指令重放和 1,220 / 448 字节插桩区均通过回读。数据绘制复用原有帧缓冲逐页写权限和物理地址检查。装载范围不变，38 个已解析保留区无交叠，17 项未解析。首次验证脚本误要求三条翻译失败分支的指令字保持不变，随后核对了重定位后的实际目标。镜像未改动。
+- **取证。** 第 27 行第 1–3 格依次是初始非零计数（原生 `w9`）、最近显示的数组读取前索引和最近显示的递增前索引（原生 `x25`）。每格上半部为高 16 位、下半部为低 16 位，从左到右最高位在前，绿为 0、黄为 1，暗格代表未观察到。每半部有四条重复像素行，可用于发现绘制不完整。若颜色无法解码或重复行不一致，数值记 UNKNOWN。数值表示最后一次成功绘制时所见的寄存器值。第 26 行第 8、12、13 格保留扫描退出、首次解锁调用与返回，第 25 行第 23、26 格保留 I/O Kit 返回和 BSD 入口。候选在 BSD 函数体前停止。
+- **测试范围。** 此哈希仅有主机回读。后续含相同数值格、可执行 BSD 函数体的候选见下。
+
+## H3 连续内核 BSD 候选（2026-12-04）
+
+- **构建（L3/L4）。** 设备基线 `b3e4e886edd572764b1c7c48df1f1793d6747ec1`，固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f`。对同一源码构建 ARM64 Mach-O 使用 `--boot-bsd-entry OS4_MERGED_FDT --unixnu-source UNIXNU_SOURCE --trace-postmodload-values --run-bsd`，以 `mapped-boot-bsd-init` 封装。Mach-O SHA-256 `da16ac78660054a285322390597ffb59f1cbe66f5cfa9f7ee22f41ec89dd98fb`。Android v0 为 5,632,000 字节，SHA-256 `6b81ea7d2d4bbfcce797640b0e85d7f30984e135f885ebd17e941a19e99dcdef`。仓库外 `boot-bsd-init-os4-build.1Nfgd6Ua/` 留存参数、回读脚本、产物和证据。
+- **成品回读。** 两层 FV 及 32 个晚期挂点通过。BootShim、FirmwareBds、DarwinBoot 与内层 19/21 项和对照字节相同。ADT 仅随机种子变化，沿用 RAM NVRAM，存储控制器未启用。装载范围不变，38 个已解析保留区无交叠，17 项未解析。重放原生 `bsd_init` 序言并允许函数体继续，保留 `vfsinit` 返回标记，在 `IOFindBSDRoot` 及 `vfs_mountroot` 调用点设停点。数值对照 Mach-O 可按原哈希重建，主机配置与 27 项单测通过。
+- **真机（H3/L7 检查点）。** 北京时间 16:36:53，授权的 `fastboot boot` 下载及启动均 OKAY，退出 0。试前 `shennong / 23116PN5BC`，Android 17 `OS4.0.2.0.XNBCNXM`，B 槽。Bootloader Fastboot 确认 `unlocked=yes`，B 槽可启动且标为成功。主机前置检查首次误解析带槽后缀的变量名，未发送启动命令。修正后在同一 Bootloader 会话中发送一次。16:42 只读 ADB 验证同版本、B 槽、`sys.boot_completed=1`。
+- **屏幕证据。** 归档 6144 × 8192 原图，SHA-256 `83d360fed69d14a319af37cfc179ee179fc896d358b8a6fa45ce02558a22d0b4`。每列按前 24 行中心与末段行距定位后取 9 × 9 像素 RGB 中位数。第 25 行第 1–11、18–22、27–32 格亮绿（绿通道 240–255），第 23、26 格暗（15、20）。第 26 行全部暗（13–22）。第 27 行第 1–3 格有数值图案。按该镜像 `native/entry.json` 与 `verification.log`，确认原生计数非零、进入类指针读取前，并至少一次到达递增前。三个格子的低位有色串扰，精确值记 UNKNOWN。扫描退出、首次解锁、类注册、I/O Kit 返回、BSD 入口和 `vfsinit` 返回都未观察到。暗格本身无法区分执行未到达与绘制失败。
+- **下一项。** 依据固定 XNU 的 `libkern/c++/OSMetaClass.cpp:879–918` 和同版 Mach-O，定位扫描中数组读取、字典查找、父类链的故障候选。在同一连续内核中保留 BSD 与存储停点，UFS、根卷及 iOS 27 用户态待实机验收。
