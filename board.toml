@@ -27,6 +27,15 @@ unixnu = "../../sources/UniXNU"
 [package.defconfig]
 "ipados-17.7.11-21H461" = "shennong_defconfig"
 
+[os_overrides."ipados-17.7.11-21H461".kernel]
+# The iPadOS 17 layer uses a board copy of the logging patch without the sheng PMGR hook.
+patch_series = [
+    "arch:patches/xnu/series",
+    "soc:patches/xnu/series",
+    "device:patches/xnu/ipados-17.7.11-21H461/series",
+    "device:patches/xnu/series",
+]
+
 [os_overrides."ios-27.0.1-24A446-iphone16pro".kernel]
 # The iPhone candidate has no qualified OS-specific kernel configuration flags.
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8650.config"]

@@ -2,7 +2,9 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
-- **原生 fatal 异常帧候选已临时启动，待屏幕证据。** 2026-12-04 23:14:51（北京时间），`0d1c4b69` 的 Fastboot 下载和启动均返回 OKAY，退出 0。构建与回读为 L3/L4。该候选装入本地 WSL 源码构建的 21H461 ARM64 XNU，跳过原厂 Kext 预链接。原生 fatal 保存帧、I/O Kit 返回和 BSD 入口待确认。23:18:16 只读 ADB 确认原厂 Android 17 / B 槽恢复，`sys.boot_completed=1`。 [来源、体积与实机记录](engineering-state.md#h3-原生-fatal-异常帧候选2026-12-04)
+- **源码内核已重建。** 21H461 ARM64 XNU 已从源码重编并重新链接（L3）。链接记录与符号表确认移除了造成真机异常的 SoftwareAES 原厂依赖。封印内核为 18,552,056 字节，SHA-256 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。本次构建尚待真机验收。 下一项是把已核验的装载约束和根 I/O 前停点迁移到新内核，再临时启动。
+
+- **真机已定位 `postModLoad` 父类链异常（H3/L7）。** 北京时间 2026-12-04 23:14，候选 `0d1c4b69` 的屏幕照片定位到 `OSMetaClass::postModLoad` 父类链读取异常。故障地址对应镜像未装载的 `IOAESAccelerator::gMetaClass + 0x10`。I/O Kit 返回、BSD 入口和根设备停点均待验收。 23:18:16 已确认恢复原厂 Android 17 / B 槽。证据对应候选提交 `e7cf9b3b5442bd4ac34d783fd6c20443158a6838` 和 PR #60，远端 `main` 已核验为 `bd7317534a8915cc1782a824e77db2a2cc6ff7e8`。源码 CoreCrypto 重建结果见上。 [寄存器和装载证据](engineering-state.md#h3-原生-fatal-异常帧候选2026-12-04)
 
 - **同步异常与 panic 的实机证据已上 GitHub。** [PR #59](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/59) 合入交付提交 `20651d643d70f7319ba9b163e33e752363ed5c94`，远端 `main` 为 `f00c2a17e219fc5a3981346c06b1d83cd0dcfe63`，祖先关系及交付树一致。Porting Record、Ubuntu 和 macOS 的检查已通过。
 

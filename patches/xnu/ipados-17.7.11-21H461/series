@@ -1,0 +1,5 @@
+# iPadOS 17.7.11 layer from UniXNU e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2.
+# The local logging patch omits a hunk for the absent sheng-only PMGR hook.
+zzz-boot-progress.patch
+component:XnuPrelink/patches/xnu-10063.141.1-security-init.patch
+component:XnuPrelink/patches/xnu-10063.141.1-sparse-index.patch
