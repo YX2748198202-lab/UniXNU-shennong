@@ -37,7 +37,11 @@ H3_BOOT_BSD_INIT_PROFILE = "mapped-boot-bsd-init"
 H3_BOOT_FAILURE_PROFILE = "mapped-boot-failure"
 H3_PANIC_FRAME_PROFILE = "mapped-panic-frame"
 H3_SOURCE_BOARD_PROFILE = "source-kernel-21h461"
+H3_SOURCE_CLOCK_PROFILE = "source-kernel-clock-console"
+H3_SOURCE_DT_PANIC_PROFILE = "source-kernel-dt-panic"
 H3_CONTINUOUS_PROFILES = (
+    H3_SOURCE_DT_PANIC_PROFILE,
+    H3_SOURCE_CLOCK_PROFILE,
     H3_SOURCE_BOARD_PROFILE,
     H3_BOOT_BSD_ENTRY_PROFILE, H3_BOOT_IOKIT_PROFILE,
     H3_BOOT_LIBKERN_PROFILE, H3_BOOT_POSTMODLOAD_PROFILE, H3_BOOT_POSTMODLOAD_SCAN_PROFILE,
@@ -168,6 +172,8 @@ H3_VM_BOOTSTRAP_ADT_SHAPE_SHA256 = "fb7730667c9929995f03ba6f1a8c8cc983c453ac95ed
 H3_VM_PROTECTION_ADT_SHAPE_SHA256 = "bc04462a66a8b2f2e042d7a644160a97a4dc1c482f1fb248721cec44f94a0964"
 H3_VM_RETURN_ADT_SHAPE_SHA256 = "f476e5f3f78c92667b453eb07b397ff727a03a7aa2fb6fe96e045e353d48a48f"
 H3_VM_KERNEL_SHA256 = {
+    H3_SOURCE_DT_PANIC_PROFILE: "02c9e6479f98a675bdb91ba903932e39a70c86e2fa342870dff89f55ec7e94de",
+    H3_SOURCE_CLOCK_PROFILE: "1687e2f9f5cf3c769a11eba0b182ef8efaf1d0433d97c262b5e91f43a4972d47",
     H3_SOURCE_BOARD_PROFILE: "6f81c0440bc8c5a20bc555135338f93428aaf10d8808602fef011d1ee0efcadb",
     H3_PANIC_FRAME_PROFILE: "15c19a2bf92c796ff36363c8dd745fc0e15d4a5959bef4710bb0dd824c24e535",
     H3_BOOT_FAILURE_PROFILE: "90966019c68aee57108b8f29c4b1d45b8170abc2e5d885515b87c8df0bcc97d0",
@@ -547,6 +553,8 @@ def main():
     parser.add_argument("--report-live-memory", action="store_true",
                         help="inspect ABL's live FDT from UEFI BDS and halt before XNU")
     args = parser.parse_args()
+    if args.h2_native_entry in (H3_SOURCE_BOARD_PROFILE, H3_SOURCE_CLOCK_PROFILE):
+        parser.error("retired shennong source kernel: fixed BCM2837 panic-log mapping; use source-kernel-dt-panic")
 
     if args.report_live_memory and args.h2_native_entry != "mapped-arm-init-timebase":
         parser.error("--report-live-memory requires --h2-native-entry mapped-arm-init-timebase")

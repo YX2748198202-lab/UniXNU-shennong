@@ -1,0 +1,31 @@
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -445,7 +445,15 @@
+ 		 * can be used..
+ 		 */
+ 		SecureDTInit(PE_state.deviceTreeHead, PE_state.deviceTreeSize);
+-		pe_identify_machine(boot_args_ptr);
++		/* The single shennong boot CPU exposes its counter frequency at EL1.
++		 * The minimal RAM ADT supplies no bus or CPU rate. */
++		uint64_t counter_hz;
++		__asm__ volatile ("mrs %0, CNTFRQ_EL0" : "=r"(counter_hz));
++		if (counter_hz == 0 || counter_hz > UINT32_MAX) {
++			panic("shennong: invalid architectural counter frequency");
++		}
++		gPEClockFrequencyInfo.timebase_frequency_hz = (uint32_t)counter_hz;
++		gPEClockFrequencyInfo.dec_clock_rate_hz = (uint32_t)counter_hz;
+ 	} else {
+ 		pe_arm_init_interrupts(args);
+ 		pe_arm_init_debug(args);
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -588,6 +588,9 @@
+ 		(void)switch_to_serial_console(); /* Switch into serial mode from video console */
+ 		disableConsoleOutput = FALSE;     /* Allow printfs to happen */
+ 	}
++	/* DarwinBoot supplies the mapped GOP geometry. Select the BSD text console
++	 * so the normal startup screen acquisition enables vcputc. */
++	PE_state.video.v_display = 0;
+ 	PE_create_console();
+ 
+ 	/* setup console output */
