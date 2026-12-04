@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
+- **连续 XNU 捕获同步异常和 panic（H3/L7 检查点）。** 2026-12-04 17:24:05，北京时间，候选 `790f393a8019dc92662a9771992d532b2065e0082b07414579aa74ee1f9ba70b` 临时启动退出 0。原图第 26 行第 25、26 格均为亮绿，第 27 行第 2–5 格有数值图案。I/O Kit 返回、BSD 入口及根 I/O 前停点均未观察到。近照最符合 `panic_with_thread_kernel_state` 调用 `panic` 的返回地址，串色和异常状态可能被覆盖，首故障 PC 仍为 UNKNOWN。17:36:35 只读 ADB 确认 Android 17 / B 槽已恢复。下一候选优先从原生异常保存帧捕获首故障，保留连续启动和根 I/O 停点。 [构建与判读](#h3-连续内核异常取证候选2026-12-04)
+
+- **连续内核实测记录已同步。** [PR #58](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/58) 合入交付提交 `0eebb50ac872ec279edac5e7cbfa88c6440c6881`。已核验 GitHub `main` 为 `5bad3a8d7c2ce617e60a949577ec19ac8e697320`，包含该提交且树一致。Porting Record、Ubuntu 和 macOS 的检查均有通过结果。
+
 - **连续内核在真机执行到元类扫描（H3/L7 检查点）。** 2026-12-04 北京时间 16:36:53，候选 `6b81ea7d` 临时启动退出 0。原图第 27 行前三格均有数据，确认已读取非零类数，至少一次到达数组读取前和递增前。图像色串扰使精确计数及索引仍为 UNKNOWN。第 26 行全暗，第 25 行第 23、26 格暗。扫描退出、首次解锁、类注册、I/O Kit 返回及 BSD 入口均未观察到。16:42 只读 ADB 确认原厂 Android 17 / B 槽启动完成。官方 Bring-up 仍在第 5 阶段 Kernel Entry。下一项检查固定内核的类指针、字典查找和父类链边界。 [构建与真机证据](#h3-连续内核-bsd-候选2026-12-04)
 
 - **逐次扫描真机证据已同步。** [PR #57](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/57) 将交付提交 `26445db2cdfa3213f60994beb25a401fe89827a7` 合入 `main`。`git ls-remote` 复核远端为 `b3e4e886edd572764b1c7c48df1f1793d6747ec1`，交付提交为其祖先且两棵树一致。Porting Record、Ubuntu 和 macOS CI 各有成功结果。
@@ -912,3 +916,14 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **真机（H3/L7 检查点）。** 北京时间 16:36:53，授权的 `fastboot boot` 下载及启动均 OKAY，退出 0。试前 `shennong / 23116PN5BC`，Android 17 `OS4.0.2.0.XNBCNXM`，B 槽。Bootloader Fastboot 确认 `unlocked=yes`，B 槽可启动且标为成功。主机前置检查首次误解析带槽后缀的变量名，未发送启动命令。修正后在同一 Bootloader 会话中发送一次。16:42 只读 ADB 验证同版本、B 槽、`sys.boot_completed=1`。
 - **屏幕证据。** 归档 6144 × 8192 原图，SHA-256 `83d360fed69d14a319af37cfc179ee179fc896d358b8a6fa45ce02558a22d0b4`。每列按前 24 行中心与末段行距定位后取 9 × 9 像素 RGB 中位数。第 25 行第 1–11、18–22、27–32 格亮绿（绿通道 240–255），第 23、26 格暗（15、20）。第 26 行全部暗（13–22）。第 27 行第 1–3 格有数值图案。按该镜像 `native/entry.json` 与 `verification.log`，确认原生计数非零、进入类指针读取前，并至少一次到达递增前。三个格子的低位有色串扰，精确值记 UNKNOWN。扫描退出、首次解锁、类注册、I/O Kit 返回、BSD 入口和 `vfsinit` 返回都未观察到。暗格本身无法区分执行未到达与绘制失败。
 - **下一项。** 依据固定 XNU 的 `libkern/c++/OSMetaClass.cpp:879–918` 和同版 Mach-O，定位扫描中数组读取、字典查找、父类链的故障候选。在同一连续内核中保留 BSD 与存储停点，UFS、根卷及 iOS 27 用户态待实机验收。
+
+## H3 连续内核异常取证候选（2026-12-04）
+
+- **依据。** `6b81ea7d` 的第 27 行证明元类扫描推进过，暗格无法区分异常、无进展循环与帧缓冲丢失。固定 XNU `d8b80295118ef25ac3a784134bcf95cd8e88109f` 的 `libkern/c++/OSMetaClass.cpp:878–918` 及同版 Mach-O 把扫描范围缩到类指针读取、字典查找、父类遍历和解锁前。主机没有证据支持跳过类或替换查找逻辑。
+- **构建和回读（L3/L4）。** 基于 `5bad3a8d7c2ce617e60a949577ec19ac8e697320`，以 `--boot-bsd-entry OS4_MERGED_FDT --unixnu-source UNIXNU_SOURCE --trace-boot-failure --run-bsd` 构建并以 `mapped-boot-failure` 封装。Android v0 为 5,627,904 字节，SHA-256 `790f393a8019dc92662a9771992d532b2065e0082b07414579aa74ee1f9ba70b`。Mach-O SHA-256 `90966019c68aee57108b8f29c4b1d45b8170abc2e5d885515b87c8df0bcc97d0`。仓库外 `boot-failure-os4-build.2idryq5F/` 保存命令和回读结果。回读确认两层 FV 可解，BootShim、FirmwareBds、DarwinBoot 与内层 19/21 项沿用对照。ADT 仅随机种子变化，沿用 RAM NVRAM，存储控制器未启用。装载范围与 38 个已解析保留区无交叠，17 项未解析。旧版 Mach-O 通过字节级重建比对。
+- **改动范围。** 恢复五处原生指令，其中三处取消计数与逐次循环绘制。固定 Mach-O 的 `_fleh_synchronous` 与 `_panic` 首条指令由短挂点重放，随后回到原生处理路径。保留原生 BSD 序言、`vfsinit` 返回标记与两处根 I/O 停点。首次插桩超出 472 字节预留区，移除冗余标记及无效寄存器复制后，实际为 452 字节。所有新格都由现有路径初始化为黑色。
+- **判读。** 第 26 行第 25、26 格分别为同步异常入口与 panic 入口。第 27 行第 2–5 格依次为 `ESR_EL1`、`ELR_EL1` 低 32 位、`FAR_EL1` 低 32 位和 panic 入口 LR 低 32 位。数值格上半部为高 16 位，从左到右最高位在前，青为 0、黄为 1。对应入口可以多次执行，画面只提供成功绘出的值。暗格不排除故障。旧第 25 行第 23、26 格仍为 I/O Kit 返回与 BSD 入口。第 26 行第 22–24 格仍为 `vfsinit` 返回、根设备查找前及挂载前。
+- **真机（H3/L7 检查点）。** 北京时间 2026-12-04 17:24:05，一次获批的 `adb reboot bootloader` 和 `fastboot boot`。Bootloader Fastboot 确认 `product=shennong`、`is-userspace=no`、`unlocked=yes`、`current-slot=b`、`slot-unbootable:b=no`。校验后的 5496 KiB 镜像下载和启动分别为 OKAY，退出 0。17:36:35 只读 ADB 确认恢复 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。
+- **两张原图。** 全景 SHA-256 `29157b213e62aacf19335de0d9c61ff1a3fb3e161f27f18ab315bf9ecda75666`，近照 SHA-256 `41c4c2af495b025cbd5b45fe95eee43869efe7fe9f20ef2cd7fd9c509f019b36`，均为 6144 × 8192，存于仓库外构建目录。用前 24 行定位，按 9 × 9 像素 RGB 中位数检查中心。第 26 行第 25、26 格的绿通道分别为 253、254，确认同步异常和 panic 入口均执行。第 25 行第 23、26 格与第 26 行第 22–24 格的绿通道为 8–26，I/O Kit 返回、BSD 入口、`vfsinit` 返回及根 I/O 停点均未观察到。
+- **数值判读。** 第 27 行第 2 格在两张照片的上下半部均解为全青，屏显值为 `0x00000000`，首故障 ESR 仍为 UNKNOWN。第 3–5 格有色串扰，精确值为 UNKNOWN。近照第 5 格按原版 Mach-O 直接调用点做加权位匹配，首选为 `0x079e108c`。同版 `llvm-objdump` 在 `0xfffffff0079e1088` 显示 `panic_with_thread_kernel_state` 调用 `_panic`，该匹配记为线索。现有挂点在绘制后读活跃异常寄存器，并允许后续异常覆盖，因此无法用屏显断定第一次异常类型或 PC。
+- **下一项。** 从 XNU 初始保存帧读取一次性的首故障 ESR、PC、LR 与 FAR，用较大字号输出。保留 I/O Kit 到 BSD 的连续路径和根 I/O 停点，依据原生故障指令修复。

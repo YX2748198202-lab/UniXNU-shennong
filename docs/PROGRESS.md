@@ -2,6 +2,10 @@
 
 ## 当前接力点（2026-12-04，北京时间）
 
+- **连续 XNU 捕获同步异常和 panic（H3/L7 检查点）。** 2026-12-04 17:24:05，北京时间，候选 `790f393a8019dc92662a9771992d532b2065e0082b07414579aa74ee1f9ba70b` 临时启动退出 0。原图第 26 行第 25、26 格均为亮绿，第 27 行第 2–5 格有数值图案。I/O Kit 返回、BSD 入口及根 I/O 前停点均未观察到。近照最符合 `panic_with_thread_kernel_state` 调用 `panic` 的返回地址，串色和异常状态可能被覆盖，首故障 PC 仍为 UNKNOWN。17:36:35 只读 ADB 确认 Android 17 / B 槽已恢复。下一候选优先从原生异常保存帧捕获首故障，保留连续启动和根 I/O 停点。 [构建与判读](engineering-state.md#h3-连续内核异常取证候选2026-12-04)
+
+- **连续内核实测记录已同步。** [PR #58](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/58) 合入交付提交 `0eebb50ac872ec279edac5e7cbfa88c6440c6881`。已核验 GitHub `main` 为 `5bad3a8d7c2ce617e60a949577ec19ac8e697320`，包含该提交且树一致。Porting Record、Ubuntu 和 macOS 的检查均有通过结果。
+
 - **连续内核在真机执行到元类扫描（H3/L7 检查点）。** 2026-12-04 北京时间 16:36:53，候选 `6b81ea7d` 临时启动退出 0。原图第 27 行前三格均有数据，确认已读取非零类数，至少一次到达数组读取前和递增前。图像色串扰使精确计数及索引仍为 UNKNOWN。第 26 行全暗，第 25 行第 23、26 格暗。扫描退出、首次解锁、类注册、I/O Kit 返回及 BSD 入口均未观察到。16:42 只读 ADB 确认原厂 Android 17 / B 槽启动完成。官方 Bring-up 仍在第 5 阶段 Kernel Entry。下一项检查固定内核的类指针、字典查找和父类链边界。 [构建与真机证据](engineering-state.md#h3-连续内核-bsd-候选2026-12-04)
 
 - **逐次扫描真机证据已同步。** [PR #57](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/57) 将交付提交 `26445db2cdfa3213f60994beb25a401fe89827a7` 合入 `main`。`git ls-remote` 复核远端为 `b3e4e886edd572764b1c7c48df1f1793d6747ec1`，交付提交为其祖先且两棵树一致。Porting Record、Ubuntu 和 macOS CI 各有成功结果。

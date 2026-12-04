@@ -123,21 +123,38 @@ trace.add_argument("--trace-postmodload-iterations", action="store_true",
                    help="trace individual class-scan iterations and native registration")
 trace.add_argument("--trace-postmodload-values", action="store_true",
                    help="record the native class count and latest scan indices")
+trace.add_argument("--trace-boot-failure", action="store_true",
+                   help="capture a native synchronous exception or panic without drawing inside the class scan")
 parser.add_argument("--run-bsd", action="store_true",
                     help="run native BSD initialization up to the root-device lookup")
 parser.add_argument("--unixnu-source", type=Path, help="pinned UniXNU source for --boot-bsd-entry")
 parser.add_argument("output", type=Path, help="new output directory")
 args = parser.parse_args()
 trace_postmodload = (args.trace_postmodload or args.trace_postmodload_scan
-                     or args.trace_postmodload_iterations or args.trace_postmodload_values)
+                     or args.trace_postmodload_iterations or args.trace_postmodload_values
+                     or args.trace_boot_failure)
 scan_iteration_first_tile = 832
 scan_iteration_stride = 8
 scan_individual_iterations = 8
 scan_value_first_tile = 832
 startup_fdt = args.startup_init or args.processor_init
 continuous = args.boot_bsd_entry is not None
-if args.run_bsd and not (continuous and args.trace_postmodload_values):
-    parser.error("--run-bsd requires --boot-bsd-entry and --trace-postmodload-values")
+if args.run_bsd and not (continuous and (args.trace_postmodload_values or args.trace_boot_failure)):
+    parser.error("--run-bsd requires --boot-bsd-entry and a compatible trace option")
+if args.trace_boot_failure and not args.run_bsd:
+    parser.error("--trace-boot-failure requires --run-bsd")
+failure_sites = (
+    (0xfffffff0074155b0, 0xd5385201, "boot_sync_exception"),
+    (0xfffffff0079d4cfc, 0xd10083ff, "boot_panic"),
+)
+failure_tiles = {
+    "exception_seen": 824,
+    "panic_seen": 825,
+    "exception_esr": 833,
+    "exception_elr_low": 834,
+    "exception_far_low": 835,
+    "panic_return_address_low": 836,
+}
 stop_sites = {"bsd_before_root", "bsd_before_mount"} if args.run_bsd else {"bsd_entry"}
 if continuous != (args.unixnu_source is not None):
     parser.error("--boot-bsd-entry requires --unixnu-source and vice versa")
@@ -1105,7 +1122,7 @@ if arm_init_console is not None:
                         (0xfffffff0079a5ba4, 0x97fd03e5, 0xfffffff0078e6b38, "configure_iokit_enter", 821),
                         (0xfffffff0079a5ba8, 0xa9467bfd, None, "configure_iokit_return", 822),
                     )
-                    if args.trace_postmodload_values:
+                    if args.trace_postmodload_values or args.trace_boot_failure:
                         # OSMetaClass.cpp:879–918 and the pinned Mach-O: w9 is
                         # the nonzero count after CBZ, x25 the current index
                         # until the native back-edge ADD.
@@ -1120,6 +1137,14 @@ if arm_init_console is not None:
                             *(site for site in postmodload_sites if 813 <= site[4] <= 822
                               and site[3] not in {"kext_release_done", "stalled_lock_release"}),
                         )
+                    if args.trace_boot_failure:
+                        # Preserve scan completion evidence without executing a drawing
+                        # routine for each metaclass or its native index increment.
+                        postmodload_sites = tuple(site for site in postmodload_sites
+                                                  if site[4] < scan_value_first_tile
+                                                  and site[3] not in {"scan_unlock_enter", "root_nub_init_ok"})
+                        for at, original, _ in failure_sites:
+                            assert le_u32(binary, mapped(at)) == original
                     if args.run_bsd:
                         # bsd/kern/bsd_init.c and the pinned Mach-O: resume
                         # bsd_init's prologue and observe vfsinit returning.
@@ -3611,6 +3636,38 @@ continuous_draw_scan_iteration:
     b.hs continuous_draw_scan_value
 continuous_draw_value_ready:
     .pushsection .shennong_postmodload_trace, "ax"
+#ifdef SHENNONG_TRACE_BOOT_FAILURE
+    .macro boot_failure_draw tile
+    mov w14, #\tile
+    bl continuous_draw
+    .endm
+
+boot_sync_exception:
+    stp x14, x25, [sp, #-32]!
+    str x30, [sp, #16]
+    boot_failure_draw SHENNONG_EXCEPTION_SEEN
+    mrs x25, esr_el1
+    boot_failure_draw SHENNONG_EXCEPTION_ESR
+    mrs x25, elr_el1
+    boot_failure_draw SHENNONG_EXCEPTION_ELR_LOW
+    mrs x25, far_el1
+    boot_failure_draw SHENNONG_EXCEPTION_FAR_LOW
+    ldr x30, [sp, #16]
+    ldp x14, x25, [sp], #32
+    mrs x1, esr_el1
+    b xnu_boot_sync_exception_resume
+
+boot_panic:
+    stp x14, x25, [sp, #-32]!
+    str x30, [sp, #16]
+    boot_failure_draw SHENNONG_PANIC_SEEN
+    ldr x25, [sp, #16]
+    boot_failure_draw SHENNONG_PANIC_RETURN_ADDRESS_LOW
+    ldr x30, [sp, #16]
+    ldp x14, x25, [sp], #32
+    sub sp, sp, #0x20
+    b xnu_boot_panic_resume
+#endif
 continuous_draw_scan_value:
     mov w15, w25
     b.ne 1f
@@ -3779,8 +3836,15 @@ zalloc_grid_bits:
 3:
     adds w10, w10, w10
     csetm w14, cs
+#ifdef SHENNONG_TRACE_BOOT_FAILURE
+    // Add a blue-to-red transition to improve camera separation.
+    and w14, w14, #0x00ff00ff
+    eor w14, w14, #0x000000ff
+    orr w14, w14, #0x0000ff00  // Cyan zero, yellow one.
+#else
     and w14, w14, #0x00ff0000
     eor w14, w14, #0x0000ff00  // Green zero, yellow one.
+#endif
     orr w14, w14, #0xff000000
     stp w14, w14, [x12], #8
     cmp x12, x9
@@ -5023,9 +5087,15 @@ if zalloc_fdt is not None:
                            f"-DSHENNONG_SCAN_TILE_BASE={scan_iteration_first_tile}",
                            f"-DSHENNONG_SCAN_INDIVIDUAL={scan_individual_iterations}",
                            f"-DSHENNONG_SCAN_STRIDE_SHIFT={scan_iteration_stride.bit_length() - 1}"))
-            if args.trace_postmodload_values:
+            if args.trace_postmodload_values or args.trace_boot_failure:
                 cc.extend(("-DSHENNONG_POSTMODLOAD_VALUES",
                            f"-DSHENNONG_SCAN_VALUE_BASE={scan_value_first_tile}"))
+            if args.trace_boot_failure:
+                grid_tiles = max(grid_tiles, max(failure_tiles.values()) + 1)
+                cc.append("-DSHENNONG_TRACE_BOOT_FAILURE")
+                cc.extend(f"-DSHENNONG_{name.upper()}={tile}" for name, tile in failure_tiles.items())
+                linked_symbols.extend(f"--defsym=xnu_{name}_resume={at + 4:#x}"
+                                      for at, _, name in failure_sites)
             linked_symbols.append("--defsym=xnu_boot_mach_ipc_done_resume=0xfffffff0072c7db0")
             for at, _, target, name, _ in continuous_sites + postmodload_sites:
                 if name not in stop_sites and target != "x8":
@@ -5196,6 +5266,8 @@ if zalloc_fdt is not None:
             postmodload_offset + len(postmodload_trace) - 1)
         modified[postmodload_offset:postmodload_offset + len(postmodload_trace)] = postmodload_trace
         hooks = [(at, name, target is not None) for at, _, target, name, _ in postmodload_sites]
+        if args.trace_boot_failure:
+            hooks.extend((at, name, False) for at, _, name in failure_sites)
         hook_regions.append((hooks, postmodload_trace_start, len(postmodload_trace)))
     for hooks, start, size in hook_regions:
         for at, name, link in hooks:
@@ -5419,6 +5491,12 @@ if check_mmu:
                     "scan_count": "initial native count, displayed only if nonzero",
                     "scan_latest_entry": "last displayed index before the class pointer load",
                     "scan_latest_advance": "last displayed index before increment",
+                }
+            if args.trace_boot_failure:
+                summary["continuous_boot_grid"]["boot_failure"] = {
+                    "tiles_zero_based": failure_tiles,
+                    "encoding": "32 bit MSB first, high 16 above low 16, cyan 0 and yellow 1",
+                    "scope": "native synchronous exception and panic entries; native handlers resume",
                 }
             if trace_postmodload:
                 diff.append((postmodload_offset, len(postmodload_trace)))
