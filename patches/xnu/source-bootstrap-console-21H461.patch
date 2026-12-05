@@ -1,0 +1,92 @@
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -475,8 +475,15 @@
+ 	adrp	x0, EXT(LowExceptionVectorBase)@page
+ 	add		x0, x0, EXT(LowExceptionVectorBase)@pageoff
+ 	MSR_VBAR_EL1_X0
+ 
++    // Alongside the white entry band: orange after the low VBAR write.
++    cbz x28, L_shennong_after_vbar
++    add x4, x28, #0x0
++    mov w5, #0xffff8000
++    adr x7, L_shennong_after_vbar
++    b L_shennong_paint_tile
++L_shennong_after_vbar:
+ 
+ 	// Get the kernel memory parameters from the boot args
+ 	ldr		x22, [x20, BA_VIRT_BASE]			// Get the kernel virt base
+ 	ldr		x23, [x20, BA_PHYS_BASE]			// Get the kernel phys base
+@@ -624,8 +631,16 @@
+ 	b Lbootstrap_tables_exhausted
+ Lbootstrap_tables_ready:
+ 	/* Ensure TTEs are visible */
+ 	dsb		ish
++
++    // Cyan occupies a separate part of the same checked span.
++    cbz x28, L_shennong_after_tables
++    add x4, x28, #0x2000
++    mov w5, #0xff00ffff
++    adr x7, L_shennong_after_tables
++    b L_shennong_paint_tile
++L_shennong_after_tables:
+ 
+ 
+ 	b		common_start
+ 
+@@ -759,8 +774,19 @@
+ 
+ #if HAS_APPLE_PAC
+ 	PAC_INIT_KEY_STATE tmp=x0, tmp2=x1
+ #endif /* HAS_APPLE_PAC */
++
++    // Green marks the cold path after setting the translation registers
++    // and the high vector address. The framebuffer has no bootstrap
++    // mapping after SCTLR.M is set.
++    cbnz x21, L_shennong_before_kernel_mmu
++    cbz x28, L_shennong_before_kernel_mmu
++    add x4, x28, #0x4000
++    mov w5, #0xff00ff00
++    adr x7, L_shennong_before_kernel_mmu
++    b L_shennong_paint_tile
++L_shennong_before_kernel_mmu:
+ 
+ 	// Enable caches, MMU, ROP and JOP
+ 	MOV64   x0, SCTLR_EL1_DEFAULT
+ 	MSR_SCTLR_EL1_X0
+@@ -1005,9 +1031,20 @@
+     mov w5, #-1 // white: boot_args accepted and native bootstrap next
+     adr x7, L_shennong_args_marked
+     b L_shennong_paint
+ L_shennong_args_marked:
++    mov x28, x4 // Zero unless all 16 GOP pages passed the handoff check.
+     b EXT(start_first_cpu)
++
++    // Paint one 8 KiB tile; the rest of the verified 64 KiB stays white.
++L_shennong_paint_tile:
++    add x13, x4, #2, lsl #12
++L_shennong_tile_loop:
++    stp w5, w5, [x4], #8
++    cmp x4, x13
++    b.lo L_shennong_tile_loop
++    dsb sy
++    br x7
+ 
+     // x4 is the previously verified 1:1 address. Preserve the handoff
+     // arguments, guard registers and LR on each use.
+ L_shennong_paint:
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -590,8 +590,13 @@
+ 	}
+ 	/* DarwinBoot supplies the mapped GOP geometry. Select the BSD text console
+ 	 * so the normal startup screen acquisition enables vcputc. */
+ 	PE_state.video.v_display = 0;
++	/* DarwinBoot BootVideo.h supplies a physical GOP address. After VM
++	 * initialization, initialize_screen requires bit 0 to map it. */
++	if (PE_state.video.v_baseAddr != 0) {
++		PE_state.video.v_baseAddr |= 1;
++	}
+ 	PE_create_console();
+ 
+ 	/* setup console output */
+ 	PE_init_printf(FALSE);

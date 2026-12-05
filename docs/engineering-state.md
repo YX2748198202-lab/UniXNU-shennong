@@ -2,7 +2,11 @@
 
 ## 当前接力点（2026-12-06，北京时间）
 
-- 北京时间 2026-12-06 01:24:42，源码 XNU 候选 `781989ae` 在 shennong 的 Fastboot 下载和启动均返回 OKAY。实机只有绿底黄带，BSD 入口未观察到。01:27:21 已核验恢复原厂 Android，B 槽启动完成。当前仍为 H3/L7。下一候选 `298e6cee` 在同一源码内核入口加入三个连续标记，真机验证待进行。
+- **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `2e1896f5` 的真机照片确认关闭加载器 MMU 后通过 `boot_args` 检查、设置低异常向量、建成启动页表，并到达写入内核 `SCTLR_EL1` 前。MMU 开启后的取指、高虚址 `arm_init` 和 BSD 入口尚未确认。 02:22:57 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及 `sys.boot_completed=1`。 [构建、反汇编与真机证据](#源码-xnu-全宽色带候选2026-12-06北京时间)
+
+- **正式构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`。正式内核和正常 Payload 仍待验收。 下一项核对刚启用 MMU 时的取指、返回目标和高虚址栈。历史候选的更深检查点各自独立。
+
+- **发布基线。** 本轮起始设备仓库 `main` 为 `09df8318966f20739fd1e1edc56aef6bc35984aa`。官网目录此前实测引用 `acea8aa2dd5d2d591128a572cfdc87802532728b`，存储进度属于旧供体历史。当前官网刷新待复核。
 
 - **源码内核已重建。** 21H461 ARM64 XNU 已从源码重编并重新链接（L3）。链接记录与符号表确认移除了造成真机异常的 SoftwareAES 原厂依赖。封印内核为 18,552,056 字节，SHA-256 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。这份基础内核用于派生板级候选。 板级候选的实测见上。
 
@@ -984,3 +988,29 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **实机结果（H3/L7，基线 `fa715568ad9e1b2f7ac19bcd625fdd49c857ddf2`）。** 01:35:56 授权的 `adb reboot bootloader` 退出 0。只读核对 Fastboot product 为 `shennong`、`is-userspace=no`、`unlocked=yes`、槽 B。01:36:05 对 `298e6cee` 执行 `fastboot boot shennong-unixnu-uefi-h2.img`，下载和启动均返回 OKAY，退出 0，总耗时 0.232 秒。操作者报告“黄带里有白色”。成品的白色绘制位于关闭加载器 MMU 和 `boot_args` 检查之后，回跳后的下一条分支指向 `start_first_cpu`。记录来源为操作者目视反馈。该函数内的执行进度、BSD 文字及首故障指令仍未核验。01:40:27 只读 ADB 确认 `shennong / 23116PN5BC`、Android 17 `OS4.0.2.0.XNBCNXM`、B 槽、`sys.boot_completed=1`。
 - **下一步。** 在同一源码内核路径上核对启动核的初始页表、MMU 开启与高虚址 `arm_init` 入口。BSD 入口仍待验收。
 - **交付核验。** PR #64 的提交 `0a54583daa6a0d936d762346c932906777c8c573` 已纳入远端 `main` 的 `fa715568ad9e1b2f7ac19bcd625fdd49c857ddf2`。交付文件逐字节一致，Porting Record 与 Ubuntu、macOS 主机检查通过。
+
+- **交付核验** [PR #65](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/65) 已将 `90a5b43559615b5def61e28be3bef45d92bc6f81` 合入远端 `main` `09df8318966f20739fd1e1edc56aef6bc35984aa`。Porting Record、Ubuntu 与 macOS 主机检查通过。
+
+### 源码 XNU 启动页表与 GOP 交接候选（2026-12-06，北京时间）
+
+- **代码依据。** DarwinBoot 的 `DarwinBootPkg/Driver/BootVideo.h:30` 将 GOP 物理基址交给 XNU。固定 XNU 的 `osfmk/console/video_console.c:2840–2881` 在 VM 已初始化时要求地址低位为 1 才创建 I/O 映射，映射前清除标志位。本次在 `PE_create_console` 前给非零 GOP 基址设置此标志。此前实机画面无法确定是否已执行到控制台初始化，首故障位置仍未知。
+- **构建与回读（L3/L4，基线 `09df8318966f20739fd1e1edc56aef6bc35984aa`）。** 在隔离设备副本的 21H461 源码构建中，按上一节已有顺序载入三个设备补丁，再在 series 尾部追加 `source-bootstrap-console-21H461.patch`。沿用 WSL 构建命令和 Android 17 的固定 FDT、ADT、DarwinBoot 输入。用 `scripts/check-shennong-source-xnu.py SEALED LINKARCHIVES` 核验最终链接与 POST HMAC，再选 `--h2-native-entry source-kernel-bootstrap-console` 封装。封印 Mach-O 为 18,551,896 字节，SHA-256 `4a630a5cf87906b5e2056d7654671d67132d9327f6a32a881cbfbeff5d58d867`。Android v0 为 5,709,824 字节，SHA-256 `e5a45729e3dfd74eba3b261fa5c18fe37fa977940e86b593763782c2a6d134ee`。两层 FV 回读确认内核字节匹配，与 `298e6cee` 比对其余 20 个 FFS 条目、BootShim 和 Image 范围不变。38 个已解析 FDT 保留项无交叠，17 项未解析。28 项主机测试通过。构建器 `--skip-prelink` 的 native-only 导出件独立校验时报 POST HMAC 不匹配。已改用链接目录中通过校验的 `mach.development.bcm2837.unstripped` 封装。
+- **实机判读。** 仅在交接时逐页核验后的 64 KiB GOP 范围内写入三个 8 KiB 小色带。白色与上版含义一致。其上方依次为橙、青、绿，分别表示低异常向量设置后、原生启动页表建好后、写入启用内核 MMU 的 SCTLR 前。色带在 MMU 开启前写入。之后继续走原生启动。若到达 BSD 入口，目标文字为 `SHENNONG XNU BSD ENTRY`，随后执行 WFE 停点。
+
+- **实机传输。** 01:59:10，授权的 `adb reboot bootloader` 退出 0。01:59:18 只读核对 `product=shennong`、`is-userspace=no`、`unlocked=yes` 和 B 槽。随后 `fastboot boot shennong-unixnu-uefi-h2.img` 的下载和启动均返回 OKAY，退出 0，总耗时 0.273 秒。操作者确认白带可见，其余细色带无法判读。白带对应加载器 MMU 关闭后的 `boot_args` 检查通过。低 VBAR、页表完成、内核 MMU 与 BSD 入口仍待确认。后续 ADB `get-state` 退出 1，原厂恢复未核验。8 KiB 在 5760 字节步幅下约 1.42 行，下一次改为每个标记占连续十个完整扫描行。
+
+### 源码 XNU 全宽色带候选（2026-12-06，北京时间）
+
+- **范围（L3/L4）。** 在 `e5a45729` 的四个隔离设备补丁后追加 `source-bootstrap-wide-21H461.patch`。保持 21H461 ARM64 源码内核、原生启动路径及 `bsd_init` 入口的 `SHENNONG XNU BSD ENTRY` 文字与 WFE 停点。只读 FV、RAM 变量和禁用存储的 ADT 继承自上版。新增写入限于保留的 GOP 帧缓冲。
+- **构建与回读。** 设备基线 `09df8318966f20739fd1e1edc56aef6bc35984aa`。使用同一隔离 WSL 构建、`shennong_source_defconfig`、`--skip-prelink` 和链接后 POST HMAC 核验。以 `--h2-native-entry source-kernel-bootstrap-wide` 封装。封印内核 18,551,896 字节，SHA-256 `596289c377e5b521caa038d05f0af658fba8abba64a18eb343cee4ca2d9642d4`。Android v0 5,705,728 字节，SHA-256 `2e1896f5e7ae0c3a40e08f31933015c9c7e9f782d50493321d7f7159c18565e9`。解码确认 BootShim 和另 20 个内层文件一致，Image 范围仍为 `[0xa8080000, 0xafed0000)`。与 38 个可解析的 FDT 保留项无交叠，17 项尚未解析。
+- **显示边界。** 已测 5760 字节步幅取自本文件帧缓冲交接记录，黄色范围取自固定 DarwinBoot 成品反汇编 0x10d8–0x10f8。新增补丁把四条各十行高的标记放在 `[288000, 570240)`，相隔三行。成品反汇编确认在加载器 MMU 仍开启时逐页检查全部 70 个 4 KiB 页的 EL1 可写同址翻译。任一页失败会跳过整组显示。写入在内核 MMU 开启前完成。
+- **读图。** 从上往下记录白、橙、青、绿是否可见。白色表示关闭加载器 MMU 后通过 `boot_args` 检查。橙色表示低 VBAR 已设置。青色表示启动页表已建成。绿色表示到达内核 MMU 启用指令前。BSD 入口以实际可见文字为证。
+- **实机传输。** 北京时间 02:19:30，只读 ADB 核验 `shennong / 23116PN5BC`、原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽和 `sys.boot_completed=1`，确认上一轮已恢复。02:19:33 授权的 `adb reboot bootloader` 退出 0。02:19:41 在身份一致的 Bootloader Fastboot 复核 `product=shennong`、`is-userspace=no`、`unlocked=yes` 和 B 槽后，对 `2e1896f5` 执行 `fastboot boot shennong-unixnu-uefi-h2.img`。发送与启动均返回 OKAY，退出 0，总耗时 0.273 秒。
+
+- **实机屏幕。** 原始 3072×4096 JPEG 在避开挖孔的多个位置均可见白、橙、青和黄色细线之间的绿带，带宽、间距和顺序与本版反汇编吻合。`bootstrap-wide-common.dis` 的绿色绘制返回先于 `0xfffffff00742a3a8` 的 `msr SCTLR_EL1, x0`。照片可见区域没有 `SHENNONG XNU BSD ENTRY`。没有直接证据确定首故障指令或证明 `start_first_cpu` 完成。
+- **恢复。** 02:22:57 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及 `sys.boot_completed=1`。
+
+### 21H461 独立预链接实验（2026-12-06，北京时间）
+
+- 在隔离 WSL 输出树复用固定 feeds 和源码构建的 `.unstripped.noctf`，运行 `unixnu build prelink --kernelcache "$DONOR" -D "$DEVICE" --out "$PRELINK_OUT"`，退出 0。输入为 iPad7,1 的 21H461 Profile 固定原始 KernelCache，SHA-256 `f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7`。
+- `kernel.macho` 为 51,396,608 字节，SHA-256 `fc443cd1a9fe1df4944a88d886e31b104d3e9dfa6310693b4c89a2604bda463b`。报告记录 slide `-0x1000000`、30 个含代码组件、1 个无代码组件及 69,294 个绑定。固定上游 `kits/XnuPrelink/native_prelink.py:246` 和 `kits/XnuPrelink/emit_prelink.py:305` 记录资格标志，报告为 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`。产物留在受控主机输出树，未封装进真机候选。
