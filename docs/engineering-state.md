@@ -1,8 +1,8 @@
 # UniXNU-shennong 工程状态
 
-## 当前接力点（2026-12-05，北京时间）
+## 当前接力点（2026-12-06，北京时间）
 
-- 北京时间 2026-12-05 00:53:42，源码板级 XNU 候选 `5726e3d4` 在 shennong 的 Fastboot 下载、启动均为 OKAY。操作者报告画面与上次相同，未见 BSD 入口文字；已确认原厂 Android 恢复、B 槽启动完成。旧内核的控制台包含 BCM2837 固定 panic 区映射，已停止复测。启用设备树 panic 区配置后重新编译、封印并封装为 `781989ae`，主机回读通过，真机结果待验证。
+- 北京时间 2026-12-06 01:24:42，源码 XNU 候选 `781989ae` 在 shennong 的 Fastboot 下载和启动均返回 OKAY。实机只有绿底黄带，BSD 入口未观察到。01:27:21 已核验恢复原厂 Android，B 槽启动完成。当前仍为 H3/L7。下一候选 `298e6cee` 在同一源码内核入口加入三个连续标记，真机验证待进行。
 
 - **源码内核已重建。** 21H461 ARM64 XNU 已从源码重编并重新链接（L3）。链接记录与符号表确认移除了造成真机异常的 SoftwareAES 原厂依赖。封印内核为 18,552,056 字节，SHA-256 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。这份基础内核用于派生板级候选。 板级候选的实测见上。
 
@@ -973,4 +973,12 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **代码问题，与实机故障归因分开。** 已封印 Mach-O `1687e2f9` 的 `_PE_create_console` 在视频初始化前映射固定区域，读取并可能清零。地址与长度来自构建树的 `pexpert/pexpert/arm64/BCM2837.h:68–69`，不是 shennong 的硬件数据。历史插桩内核绕开了它，源码重编版没有继承那个改动。未确认本次真机是否执行了该访问。两个旧源码内核封装模式均已拒用。
 - **单变量修复（L3/L4）。** 在前述板级源码 series 与时钟/文字补丁不变时开启 `CONFIG_XNU_DT_PANIC_REGION=y`，由固定上游 `scripts/build-xnu-4k-baseline.sh:551–556` 传给 pe_init.o；用同一 WSL 构建命令重新链接。POST 验证通过：18,551,896 字节的封印内核 `02c9e6479f98a675bdb91ba903932e39a70c86e2fa342870dff89f55ec7e94de`。以 `--h2-native-entry source-kernel-dt-panic` 封装，Android v0 为 5,705,728 字节，SHA-256 `781989ae50100e70d1c8be57d551fca5c38cac689627f8530dea82ac86e37c65`。
 - **回读。** `llvm-objdump -d --disassemble-symbols=_PE_create_console` 与 Mach-O 字符串交叉核对，首个调用查找 `pram`，查找失败的分支越过映射与清零、进入视频路径；当前封装 ADT 不含该节点。旧二进制作为反例未通过同一检查。原始 BSD 入口打印及 WFE 停点保持。由成品解出两层 FV，和实测候选比对只有内核改变，ADT、其余 19 个内层文件与 BootShim 不变。38 个已解析 FDT 保留项无交叠，17 个仍未解析。
-- **下一步。** 仅在本候选获单次授权后 RAM 临时启动，验收屏幕文字 `SHENNONG XNU BSD ENTRY`。没有文字则区分内核入口保护和控制台启用前路径，不再重复旧镜像。本项不证明 BSD 或根卷已启动。
+- **验收信号。** 屏幕文字 `SHENNONG XNU BSD ENTRY`。实机结果见下一节。
+- **交付核验。** PR #63 的 9dfbd20d4362d5ebaa9573df0002100b7f611ee3 已纳入远端 main 29514af5027ee72f054bb20cad6931fbcb579c6f；核对祖先关系与交付文件无差异。Porting Record、Ubuntu/macOS 主机配置 CI 通过。板级内核本身由 WSL 固定工具链构建。
+
+### 源码 XNU 入口定位（2026-12-06，北京时间）
+
+- **实机结果（基线 `29514af5027ee72f054bb20cad6931fbcb579c6f`）。** 01:24:33 授权的 `adb reboot bootloader` 退出 0。01:24:42 对 `781989ae` 执行 `fastboot boot`，下载和启动均返回 OKAY，退出 0，总耗时 0.234 秒。操作者只看到绿底黄带，最深可见位置是 DarwinBoot 跳入内核前。BSD 入口和静默停机的具体位置未知。01:27:21 只读 ADB 确认 shennong、OS4.0.2.0.XNBCNXM、槽 B、`sys.boot_completed=1`。
+- **新候选（L3/L4）。** 在 `shennong_source_defconfig` 和已有板级与时钟控制台补丁后追加 `source-entry-markers-21H461.patch`，按前述命令重编，检查链接归档与 POST 封印，再以 `--h2-native-entry source-kernel-entry-markers` 封装。18,551,896 字节 Mach-O SHA-256 为 `10692f65c817407badb9d050f68f78ca03fe52c31ffe074deae6fc650974e928`。Android v0 为 5,713,920 字节，SHA-256 为 `298e6cee8989513e9966c8606ea45febee7f2830777b1b29901c2367c9b56ca6`。两层 FV 回读与 `781989ae` 比对只有内核改变，ADT、DarwinBoot、其余固件模块和 BootShim 匹配。38 个已解析 FDT 保留项无交叠，17 项仍未解析。
+- **标记约定。** 固定 DarwinBoot 成品的 `Entry.S` 对 GOP 基址和跨度验证后才传递 x12。其黄色写入为帧缓冲偏移 288000 至 576000（右端不含），数据来自 `DarwinBoot.efi` 的 0x1050–0x1068 与 0x10d8–0x10f8 反汇编。内核在其中取偏移 0x50000–0x60000（右端不含）的 64 KiB，逐页核对可写同址翻译。**青色**表示进入源码内核，**品红**表示通过交接范围与同址检查、即将切换 SCTLR，**白色**表示切换完成且 boot_args 通过，下一条分支进入 `start_first_cpu`。GOP 预检失败也会使色带保持黄色。BSD 入口继续使用 `SHENNONG XNU BSD ENTRY` 和 WFE 停点。
+- **下一步。** 经授权临时启动 `298e6cee`，采集整屏，按最后可见的标记确定下一处需核对的入口条件。当前仍待 BSD 验收。

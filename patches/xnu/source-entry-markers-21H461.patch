@@ -1,0 +1,84 @@
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -900,6 +900,33 @@
+     mrs x8, CurrentEL
+     cmp x8, #4
+     b.ne L_shennong_stop
++    // The mapped DarwinBoot hands x12 over only for the measured GOP
++    // base and span. Mark a 64 KiB slice within its yellow band.
++    mov x4, xzr
++    mov x5, #0xfc400000
++    cmp x12, x5
++    b.ne L_shennong_entry_marked
++    mrs x5, sctlr_el1
++    tbz x5, #0, L_shennong_entry_marked
++    add x6, x12, #0x50, lsl #12
++    add x13, x6, #0x10, lsl #12
++L_shennong_check_splash_page:
++    at s1e1w, x6
++    isb
++    mrs x14, par_el1
++    tbnz x14, #0, L_shennong_entry_marked
++    ubfx x14, x14, #12, #40
++    cmp x14, x6, lsr #12
++    b.ne L_shennong_entry_marked
++    add x6, x6, #1, lsl #12
++    cmp x6, x13
++    b.lo L_shennong_check_splash_page
++    add x4, x12, #0x50, lsl #12
++    movz w5, #0xffff
++    movk w5, #0xff00, lsl #16 // cyan: native entry
++    adr x7, L_shennong_entry_marked
++    b L_shennong_paint
++L_shennong_entry_marked:
+     adr x9, EXT(_start)
+     cmp x1, x9
+     b.ne L_shennong_stop
+@@ -926,8 +953,7 @@
+     b.lo L_shennong_stop
+     cmp x1, x10
+     b.hs L_shennong_stop
+-    // The loader already flushed its allocation. Perform no memory write
+-    // under its translation. Change SCTLR only from an identity-mapped line.
++    // Change SCTLR only from an identity-mapped instruction line.
+     mrs x8, sctlr_el1
+     tbz x8, #0, L_shennong_stop
+     adr x9, L_shennong_transition
+@@ -938,6 +964,12 @@
+     ubfx x11, x11, #12, #40
+     cmp x11, x9, lsr #12
+     b.ne L_shennong_stop
++    cbz x4, L_shennong_mmu_marked
++    movz w5, #0x00ff
++    movk w5, #0xffff, lsl #16 // magenta: before SCTLR write
++    adr x7, L_shennong_mmu_marked
++    b L_shennong_paint
++L_shennong_mmu_marked:
+     bic x8, x8, #1
+     bic x8, x8, #4
+     bic x8, x8, #0x1000
+@@ -969,7 +1001,24 @@
+     b.hi L_shennong_stop
+     str x3, [x0, #0x18]
+     str x3, [x0, #0x478]
++    cbz x4, L_shennong_args_marked
++    mov w5, #-1 // white: boot_args accepted and native bootstrap next
++    adr x7, L_shennong_args_marked
++    b L_shennong_paint
++L_shennong_args_marked:
+     b EXT(start_first_cpu)
++
++    // x4 is the previously verified 1:1 address. Preserve the handoff
++    // arguments, guard registers and LR on each use.
++L_shennong_paint:
++    mov x6, x4
++    add x13, x4, #0x10, lsl #12
++L_shennong_paint_pixel_pair:
++    stp w5, w5, [x6], #8
++    cmp x6, x13
++    b.lo L_shennong_paint_pixel_pair
++    dsb sy
++    br x7
+ L_shennong_stop:
+     wfe
+     b L_shennong_stop
