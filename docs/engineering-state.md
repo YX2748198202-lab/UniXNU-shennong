@@ -2,11 +2,11 @@
 
 ## 当前接力点（2026-12-06，北京时间）
 
-- **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `2e1896f5` 的真机照片确认关闭加载器 MMU 后通过 `boot_args` 检查、设置低异常向量、建成启动页表，并到达写入内核 `SCTLR_EL1` 前。MMU 开启后的取指、高虚址 `arm_init` 和 BSD 入口尚未确认。 02:22:57 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及 `sys.boot_completed=1`。 [构建、反汇编与真机证据](#源码-xnu-全宽色带候选2026-12-06北京时间)
+- **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `6079727c`。真机照片中白、橙、青之后的第四条为蓝色。按同版内核反汇编，确认内核 MMU 已开启，并进入高虚址 `arm_init` 完成原生 C 函数序言。未观察到 BSD 入口文字；`arm_init` 后续初始化和首故障位置仍待确认。03:07:17 只读 ADB 重新枚举到原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽；当时 `sys.boot_completed` 为空，完整启动未核验。 [构建、反汇编与真机证据](#源码-xnu-开启-mmu-并进入-arm_init2026-12-06北京时间)
 
-- **正式构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`。正式内核和正常 Payload 仍待验收。 下一项核对刚启用 MMU 时的取指、返回目标和高虚址栈。历史候选的更深检查点各自独立。
+- **正式构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`。正式内核和正常 Payload 仍待验收。 在主机侧追踪蓝带后的 TBI 设置、Mach-O 重定位、`boot_args` 复制和首次 Platform Expert 初始化；保留连续启动与 BSD 入口停点。 历史候选的更深检查点各自独立。
 
-- **发布基线。** 本轮起始设备仓库 `main` 为 `09df8318966f20739fd1e1edc56aef6bc35984aa`。官网目录此前实测引用 `acea8aa2dd5d2d591128a572cfdc87802532728b`，存储进度属于旧供体历史。当前官网刷新待复核。
+- **已同步 GitHub。** PR #66 将真机证据提交 `6662b424a0d08f814a94900cfb5731e3f09a2e6e` 及配置覆盖修正 `65d083e83c29a69d9d65c09a740065e56a2e829a` 纳入 `main` 的 `946c94d17938577fe1359e8dff8cd997195854e7`。`git ls-remote`、祖先关系及文件树一致性均已核验。官网仍引用 `acea8aa2dd5d2d591128a572cfdc87802532728b`（旧供体存储记录）；手动触发上游 `sync-devices.yml` 返回 HTTP 403 `Must have admin rights to Repository`，官网同步待完成。
 
 - **源码内核已重建。** 21H461 ARM64 XNU 已从源码重编并重新链接（L3）。链接记录与符号表确认移除了造成真机异常的 SoftwareAES 原厂依赖。封印内核为 18,552,056 字节，SHA-256 `a24a890d679c4c428b1401ee6de08dd77f27c8009a1cc076ddf4d7a8301da113`。这份基础内核用于派生板级候选。 板级候选的实测见上。
 
@@ -1009,6 +1009,13 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 
 - **实机屏幕。** 原始 3072×4096 JPEG 在避开挖孔的多个位置均可见白、橙、青和黄色细线之间的绿带，带宽、间距和顺序与本版反汇编吻合。`bootstrap-wide-common.dis` 的绿色绘制返回先于 `0xfffffff00742a3a8` 的 `msr SCTLR_EL1, x0`。照片可见区域没有 `SHENNONG XNU BSD ENTRY`。没有直接证据确定首故障指令或证明 `start_first_cpu` 完成。
 - **恢复。** 02:22:57 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及 `sys.boot_completed=1`。
+
+### 源码 XNU 开启 MMU 并进入 arm_init（2026-12-06，北京时间）
+
+- **构建（L3/L4，基线 `946c94d17938577fe1359e8dff8cd997195854e7`）。** 延续隔离 WSL `shennong_source_defconfig` 源码路径，把 `patches/xnu/source-bootstrap-post-mmu-21H461.patch` 追加到设备 patch series。使用 `unixnu build kernel --skip-prelink -j 7` 重链 21H461 ARM64 XNU，用 `scripts/check-shennong-source-xnu.py` 核对链接归档和 POST HMAC。封印 Mach-O 18,551,896 字节，SHA-256 `bea08a537e775fb91c51f61c43ff38d0187f6b167c80bb6f7ae0d58594a30ca4`。选择 `scripts/build-shennong-uefi-h1.py --h2-native-entry source-kernel-bootstrap-post-mmu`；Android v0 启动镜像 5,718,016 字节，SHA-256 `6079727ca11a58308fc0fe482aca86fa18f132e7518e12313f2f4ffb69181996`。双层 FV 回读相对 `2e1896f5` 仅 21 项中的 Mach-O 改变，BootShim、ADT、DarwinBoot 均未变；Image `[0xa8080000, 0xafed0000)` 与 38 个已解析 FDT 保留项无重叠，另有 17 项未解析。脚本与编译日志留在仓库外。
+- **诊断范围。** 在不覆盖原生页表项的前提下，为第四条的 15 个 4 KiB GOP 页添加不可执行同址映射。保留原生启动与 `bsd_init` 入口的文字和 WFE 停点；继承只读 FV、RAM 变量和禁用存储的 ADT。反汇编 `post-mmu.dis` 显示品红绘制前执行 `MSR SCTLR_EL1`、`ISB`，并检查新表的 EL1 可写同址翻译；随后只有高虚址 `_arm_init`（入口 `0xfffffff007a19fdc`）在其原生栈序言、栈保护值读取和存栈之后才把同一条带重绘为蓝色。
+- **真机（H3/L7 检查点）。** 03:04:35 上机前 ADB 核对 `shennong / 23116PN5BC`、Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及启动完成。03:04:37 授权的 `adb reboot bootloader` 退出 0；只读确认 Bootloader Fastboot 的 `product=shennong`、`is-userspace=no`、`unlocked=yes`、`current-slot=b`。03:04:45 执行 `fastboot boot shennong-unixnu-uefi-h2.img`，下载及启动均 OKAY、退出 0（0.268 秒）；无分区刷写。原图可见白、橙、青后第四条为蓝色，不是品红；照片 SHA-256 `811f74cfed99206eff2fc78a4b06a212138470a2db86dae4f179eb2319639f82`（原图不入库）。可见范围无 `SHENNONG XNU BSD ENTRY`，不能从缺少文字判断首故障指令或证明其未执行。03:07:17 只读 ADB 重新枚举到原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽；当时 `sys.boot_completed` 为空，完整启动未核验。
+- **下一步。** 在主机侧追踪蓝带后的 TBI 设置、Mach-O 重定位、`boot_args` 复制和首次 Platform Expert 初始化；保留连续启动与 BSD 入口停点。 此镜像并非已合格预链接内核或正常 Payload，BSD、UFS、根卷和 iOS 用户态均未验收。
 
 ### 21H461 独立预链接实验（2026-12-06，北京时间）
 

@@ -1,0 +1,145 @@
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -483,6 +483,15 @@
+ #define SHENNONG_GOP_FIRST (SHENNONG_GOP_STRIDE * 50)
+ #define SHENNONG_GOP_END (SHENNONG_GOP_STRIDE * 99)
+ #define SHENNONG_GOP_BAND (SHENNONG_GOP_STRIDE * 10)
++// Stock splash_region and the validated DarwinBoot GOP handoff.
++#define SHENNONG_GOP_PA 0xfc400000
++#define SHENNONG_GOP_WITNESS (SHENNONG_GOP_STRIDE * 89)
++#define SHENNONG_GOP_FIRST_PAGE (SHENNONG_GOP_WITNESS / 4096)
++#define SHENNONG_GOP_LIMIT_PAGE ((SHENNONG_GOP_WITNESS + SHENNONG_GOP_BAND + 4095) / 4096)
++
++.if SHENNONG_GOP_LIMIT_PAGE > 512 || (SHENNONG_GOP_PA & (ARM_TT_L2_SIZE - 1)) != 0
++.error "Shennong witness must fit in one L3 table"
++.endif
+ 
+ .if SHENNONG_GOP_FIRST < 288000 || SHENNONG_GOP_END > 576000
+ .error "Shennong markers exceed the loader splash"
+@@ -643,6 +652,37 @@
+ 	// the early debugger rather than corrupting memory or forging a map.
+ 	b Lbootstrap_tables_exhausted
+ Lbootstrap_tables_ready:
++    // Map only the fourth band. Never replace a native bootstrap entry.
++    mov x27, xzr
++    cbz x28, L_shennong_gop_tables_done
++    mov x4, #SHENNONG_GOP_PA
++    and x5, x4, #ARM_TT_L1_INDEX_MASK
++    lsr x5, x5, #ARM_TT_L1_SHIFT
++    ldr x5, [x25, x5, lsl #TTE_SHIFT]
++    cbnz x5, L_shennong_gop_tables_done
++    add x6, x2, #(2 * ARM_PGBYTES)
++    add x5, x25, #(BOOTSTRAP_TABLE_BYTES >> 12), lsl #12
++    cmp x6, x5
++    b.hs L_shennong_gop_tables_done
++    add x5, x2, #ARM_PGBYTES
++    create_l1_table_entry x4, x25, x5, x8, x9, x10
++    and x8, x4, #ARM_TT_L2_INDEX_MASK
++    lsr x8, x8, #ARM_TT_L2_SHIFT
++    orr x9, x6, #ARM_TTE_BOOT_TABLE
++    str x9, [x5, x8, lsl #TTE_SHIFT]
++    add x6, x6, #(SHENNONG_GOP_FIRST_PAGE << TTE_SHIFT)
++    add x4, x4, #SHENNONG_GOP_FIRST_PAGE, lsl #12
++    MOV64 x5, (ARM_PTE_TYPE_VALID | ARM_PTE_AF | ARM_PTE_SH(SH_OUTER_MEMORY) | ARM_PTE_ATTRINDX(CACHE_ATTRINDX_WRITECOMB) | ARM_PTE_PNX | ARM_PTE_NX)
++    mov x8, #(SHENNONG_GOP_LIMIT_PAGE - SHENNONG_GOP_FIRST_PAGE)
++L_shennong_gop_pte:
++    orr x9, x4, x5
++    str x9, [x6], #(1 << TTE_SHIFT)
++    add x4, x4, #1, lsl #12
++    subs x8, x8, #1
++    b.ne L_shennong_gop_pte
++    MOV32 w27, (SHENNONG_GOP_WITNESS - SHENNONG_GOP_FIRST)
++    add x27, x28, x27
++L_shennong_gop_tables_done:
+ 	/* Ensure TTEs are visible */
+ 	dsb		ish
+ 
+@@ -791,8 +831,7 @@
+ #endif /* HAS_APPLE_PAC */
+ 
+     // Green marks the cold path after setting the translation registers
+-    // and the high vector address. The framebuffer has no bootstrap
+-    // mapping after SCTLR.M is set.
++    // and the high vector address, before enabling the kernel MMU.
+     cbnz x21, L_shennong_before_kernel_mmu
+     cbz x28, L_shennong_before_kernel_mmu
+     MOV32 w4, (SHENNONG_GOP_STRIDE * 39)
+@@ -807,6 +846,34 @@
+ 	MSR_SCTLR_EL1_X0
+ 	isb		sy
+ 
++    // Fetch still uses the identity mapping. Confirm the new GOP
++    // translation via the hardware walker before touching the band.
++    cbnz x21, L_shennong_after_kernel_mmu
++    cbz x27, L_shennong_after_kernel_mmu
++    mrs x8, sctlr_el1
++    tbz x8, #0, L_shennong_gop_unavailable
++    and x6, x27, #0xfffffffffffff000
++    mov x13, #SHENNONG_GOP_BAND
++    add x13, x27, x13
++L_shennong_new_gop_page:
++    at s1e1w, x6
++    isb
++    mrs x8, par_el1
++    tbnz x8, #0, L_shennong_gop_unavailable
++    ubfx x8, x8, #12, #40
++    cmp x8, x6, lsr #12
++    b.ne L_shennong_gop_unavailable
++    add x6, x6, #1, lsl #12
++    cmp x6, x13
++    b.lo L_shennong_new_gop_page
++    mov x4, x27
++    mov w5, #0xffff00ff
++    adr x7, L_shennong_after_kernel_mmu
++    b L_shennong_paint
++L_shennong_gop_unavailable:
++    mov x27, xzr
++L_shennong_after_kernel_mmu:
++
+ #if !VMAPPLE
+ 	MOV64   x1, SCTLR_EL1_DEFAULT
+ 	cmp		x0, x1
+@@ -872,6 +939,7 @@
+ #endif
+ 
+ 	// Return to arm_init()
++	mov x1, x27 // Second argument for this board's cold entry.
+ 	ret
+ 
+ Ltrampoline:
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -186,7 +186,7 @@
+ /*
+  * Forward definition
+  */
+-void arm_init(boot_args * args);
++void arm_init(boot_args *args, uintptr_t shennong_gop);
+ 
+ #if __arm64__
+ unsigned int page_shift_user32; /* for page_size as seen by a 32-bit task */
+@@ -345,7 +345,7 @@
+ __startup_func
+ void
+ arm_init(
+-	boot_args       *args)
++	boot_args       *args, uintptr_t shennong_gop)
+ {
+ 	unsigned int    maxmem;
+ 	uint32_t        memsize;
+@@ -353,6 +353,15 @@
+ 	thread_t        thread;
+ 	DTEntry chosen = NULL;
+ 	unsigned int dt_entry_size = 0;
++
++	/* Recolor the same band after the native high-VA C prologue. */
++	if (shennong_gop != 0) {
++		volatile uint32_t *pixels = (volatile uint32_t *)shennong_gop;
++		for (unsigned n = 0; n < 5760 * 10 / sizeof(*pixels); ++n) {
++			pixels[n] = 0xff0060ff;
++		}
++		__asm__ volatile("dsb sy" ::: "memory");
++	}
+ 
+ 	arm_setup_pre_sign();
+ 

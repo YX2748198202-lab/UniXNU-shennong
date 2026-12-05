@@ -10,7 +10,7 @@
 | 2 UniXNU | H2/H3 由 `FirmwareBds.c` 触发诊断交接。固定上游 Boot Manager 已从只读 RAM FAT 读配置，在真机显示菜单与唯一诊断条目。菜单输入、普通启动项及正常 Payload 待验收。 |
 | 3 Payload | 主机回读诊断 FV 中的 ARM64 Mach-O 与精简 ADT。正常 `unixnu.toml`、`xnu` 菜单项、ADT sidecar 与适用信任缓存待验收。 |
 | 4 DarwinBoot | H2/L6 验证 `ExitBootServices` 后交接真实 ARM64 XNU。正常 Payload、信任缓存及拒绝后返回菜单待核验。 |
-| 5 Kernel Entry | H3/L7 检查点。2026-12-06，`2e1896f5` 的真机照片确认关闭加载器 MMU 后通过 `boot_args` 检查、设置低异常向量、建成启动页表，并到达写入内核 `SCTLR_EL1` 前。MMU 开启后的取指、高虚址 `arm_init` 和 BSD 入口尚未确认。 历史 21H461 诊断候选分别验证了早期 VM、控制台、Mach IPC 和 I/O Kit 元类路径。SMP、GIC 投递和完整初始化待验收。 [本次实测](engineering-state.md#源码-xnu-全宽色带候选2026-12-06北京时间) |
+| 5 Kernel Entry | H3/L7 检查点。2026-12-06，源码候选 `6079727c` 的蓝条确认内核 MMU 开启、高虚址取指和 `arm_init` 原生 C 序言。BSD 入口未观察到。历史 21H461 诊断候选分别验证了早期 VM、控制台、Mach IPC 和 I/O Kit 元类路径；不代表本候选已达到这些检查点。SMP、GIC 投递和完整初始化待验收。[本次实测](engineering-state.md#源码-xnu-开启-mmu-并进入-arm_init2026-12-06北京时间) |
 | 6 Storage & Root Volume | UFS、OS/SystemOS、根卷与由此启动 `launchd` 待验收。现有 Android userdata 作为设备数据区管理。 |
 | 7 Userland | iPhone iOS 27 `launchd`、Data 卷与可见用户态待验收。 |
 
