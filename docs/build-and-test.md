@@ -45,7 +45,16 @@ bash scripts/build-handoff.sh "$MU_BASECORE" "$OUTPUT_DIR/handoff"
 
 `build package`（0）产出六个通用 AArch64 EFI。`build-handoff.sh`（0）用 `unixnu.lock` 固定的 Mu Basecore `cfb93724a06ff86ff5ba971413368a7809ee42a5` 和三个 gitlink 模块构建独立应用，核对 PE machine、subsystem、导入表。WSL 上使用 Clang/LLD/LLVM、EDK II BaseTools（用 `make` 和主机 C/C++ 编译器构建）；不是 XNU 交叉工具链。
 
-`build kernel` 在五个组件的 archive-input 预检通过后因 `/opt/unixnu-linux/llvm/bin/clang` 缺失返回 1。`scripts/linux/setup-toolchain.py --check` 为 0 仅说明检查到的主机依赖，并不表示交叉工具链已安装；当前上游还要求 `/usr/bin/xcrun`。不伪造工具链接口或绕过此检查。
+普通 WSL 根环境缺少 `/opt/unixnu-linux/llvm/bin/clang`、`/usr/bin/xcrun` 和 `/usr/bin/plutil`。隔离构建环境挂入已安装的 UniXNU Linux 工具链和兼容工具。该环境已完成 21H461 设备源码 XNU 的归档、链接与 POST HMAC 验证。macOS 路径使用 Xcode 和 iPhoneOS SDK。
+
+| 产物 | 2026-12-06 实际状态 |
+| --- | --- |
+| 通用 EFI 与独立诊断应用 | 已构建并检查 PE/COFF 结构。 |
+| 21H461 ARM64 源码诊断内核 | 隔离 WSL 以 `shennong_source_defconfig`、`unixnu build kernel --skip-prelink` 构建。封装使用通过 POST HMAC 核验的 `.unstripped` 内核。 |
+| 21H461 正式预链接内核 | 固定上游的 `unixnu build prelink --kernelcache "$DONOR"` 已产出实验 Mach-O，报告的装载、ABI、运行和指令重定位资格均未满足。 |
+| 正常 Payload 与启动镜像 | 当前实机使用嵌入只读诊断 FV 的 Android v0，正常 Payload 和正式启动镜像待验证。 |
+
+候选的尺寸、哈希、命令、版本及设备证据见 [工程状态](engineering-state.md)。设备仓库的 `package.yml` 执行 Porting Record 与 `scripts/package.sh --no-deps --check`，`porting-record.yml` 校验记录。上游 macOS Runner 的构建范围由其运行参数与日志确定。
 
 DarwinBoot `5243c68ec332a227fe3680cd5da6d5a0e127035c` 上游原样测试在 Linux x86_64 预载 Clang UBSan runtime 后为 3/6，另三个失败于测试桩的已对齐类型指针接收故意未对齐的内存。Mu Basecore 的 `ReadUnaligned*`/`WriteUnaligned*` 实际接口接收 `VOID *`/`CONST VOID *` 并使用 packed 成员。`scripts/test-darwinboot-host.sh` 在固定版本的独立归档拷贝中改正三处测试文件中的桩签名，不改产品源码，不关闭 UBSan；此变体在本机 6/6 通过（Linux x86_64、Clang 21.1.8）。既不是上游原样 6/6，也不是实机结果。
 
