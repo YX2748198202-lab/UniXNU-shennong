@@ -2,11 +2,11 @@
 
 ## 当前接力点（2026-12-06，北京时间）
 
-- **当前实机边界（H3/L7）。** `2e1896f5` 的真机照片确认关闭加载器 MMU 后通过 `boot_args` 检查、设置低异常向量、建成启动页表，并到达写入内核 `SCTLR_EL1` 前。MMU 开启后的取指、高虚址 `arm_init` 和 BSD 入口尚未确认。 02:19:41 Fastboot 下载与启动均返回 OKAY，退出 0。02:22:57 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及 `sys.boot_completed=1`。 [候选和判读](engineering-state.md#源码-xnu-全宽色带候选2026-12-06北京时间)
+- **当前实机边界（H3/L7）。** `6079727c` 于 03:04:45 临时启动，Fastboot 下载和启动均返回 OKAY，退出 0。真机照片中白、橙、青之后的第四条为蓝色。按同版内核反汇编，确认内核 MMU 已开启，并进入高虚址 `arm_init` 完成原生 C 函数序言。未观察到 BSD 入口文字；`arm_init` 后续初始化和首故障位置仍待确认。03:07:17 只读 ADB 重新枚举到原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽；当时 `sys.boot_completed` 为空，完整启动未核验。 [候选和判读](engineering-state.md#源码-xnu-开启-mmu-并进入-arm_init2026-12-06北京时间)
 
-- **正式构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`。正式内核和正常 Payload 仍待验收。 下一项检查 `SCTLR_EL1` 之后的同址取指、返回目标和高虚址栈映射。
+- **正式构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`。正式内核和正常 Payload 仍待验收。 该预链接产物未上机。
 
-- **交付基线。** 候选以 `09df8318966f20739fd1e1edc56aef6bc35984aa` 和本轮设备补丁构建。远端 `main` 仍在该基线时已核验。交付核验见工程状态。
+- **下一步。** 在主机侧追踪蓝带后的 TBI 设置、Mach-O 重定位、`boot_args` 复制和首次 Platform Expert 初始化；保留连续启动与 BSD 入口停点。 候选以 `946c94d17938577fe1359e8dff8cd997195854e7` 和本轮设备补丁构建；GitHub 核验见工程状态。
 
 - **源码 XNU 入口通过 `boot_args` 检查（H3/L7）。** 北京时间 2026-12-06 01:36:05，候选 `298e6cee` 的 Fastboot 下载和启动均返回 OKAY，退出 0。操作者看到黄带里有白色。成品在关闭加载器 MMU 并通过 `boot_args` 检查后绘制白色，下一条分支进入 `start_first_cpu`。尚未观察到该函数内的执行进度或 BSD 入口。01:40:27 只读 ADB 确认原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽与启动完成。下一步检查启动核初始页表及高虚址 `arm_init`。 [构建与实机记录](engineering-state.md#源码-xnu-入口定位2026-12-06北京时间)
 
