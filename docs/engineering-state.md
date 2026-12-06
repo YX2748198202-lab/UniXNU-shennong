@@ -2,11 +2,15 @@
 
 ## 当前接力点（2026-12-06，北京时间）
 
-- **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `59b38f7c` 的照片与同版反汇编证明连续源码 XNU 已完成 `boot_args` 复制、启动核数据初始化及首次 `PE_init_platform(FALSE)` 返回；后续进度和 BSD 入口未验证。17:48:42 只读 ADB 确认原厂 Android 17、B 槽、启动完成。 [构建、反汇编与真机证据](#源码-xnu-首次-platform-expert-返回2026-12-06北京时间)
+- **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](#源码-xnu-页表与控制台交接候选2026-12-06北京时间)
+
+- **下一步。** 沿同一连续源码内核核对 `PE_init_printf(FALSE)`、视频文字启用和 `kPEAcquireScreen`。用已验证的映射区分文字通道未启用与执行停点，并保留 I/O Kit 返回、BSD 入口和根 I/O 前停点。正式预链接独立验证。
 
 - **正式构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`；未上机。正式内核和正常 Payload 仍待验收，不把此前不同诊断候选的检查点并入当前路径。
 
-- **本轮 GitHub 交付。** [PR #67](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/67) 保留交付提交 `b13496fe16d8d98706a88f35c75630f3049ae281` 并合入 `main`。以 `git ls-remote` 核对远端为 `2c4285edb99b3c9807ed9e90433de98cdabaf355`，包含交付提交且树一致。28 项本地主机回归及 CI Porting Record、Ubuntu、macOS 配置检查通过；CI 不代表完整内核构建。2026-12-06 复核官网仍引用 `acea8aa2dd5d2d591128a572cfdc87802532728b`，与 GitHub 主分支分开记录。
+- **本轮 GitHub 交付。** [PR #68](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/68) 合入交付提交 `01bfdef62dd0ebb38854e7bbc291bec8c1bc82a7`。已核验远端 `main` 为 `f2cb71c397d5c4f9bf490b9d0458a84b1d962b27`，包含交付提交且文件树一致。14 个 Porting Record 领域、28 项主机回归和 Ubuntu/macOS CI 通过。CI 是配置验证，不包含完整内核构建。
+
+- **此前 GitHub 交付。** [PR #67](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/67) 保留交付提交 `b13496fe16d8d98706a88f35c75630f3049ae281` 并合入 `main`。以 `git ls-remote` 核对远端为 `2c4285edb99b3c9807ed9e90433de98cdabaf355`，包含交付提交且树一致。28 项本地主机回归及 CI Porting Record、Ubuntu、macOS 配置检查通过；CI 不代表完整内核构建。2026-12-06 复核官网仍引用 `acea8aa2dd5d2d591128a572cfdc87802532728b`，与 GitHub 主分支分开记录。
 
 - **上轮 GitHub 交付。** PR #66 将真机证据提交 `6662b424a0d08f814a94900cfb5731e3f09a2e6e` 及配置覆盖修正 `65d083e83c29a69d9d65c09a740065e56a2e829a` 纳入 `main` 的 `946c94d17938577fe1359e8dff8cd997195854e7`。`git ls-remote`、祖先关系及文件树一致性均已核验。官网仍引用 `acea8aa2dd5d2d591128a572cfdc87802532728b`（旧供体存储记录）；手动触发上游 `sync-devices.yml` 返回 HTTP 403 `Must have admin rights to Repository`，官网同步待完成。
 
@@ -1026,7 +1030,18 @@ USB 探针只验证原厂 UEFI 能否执行外部 EFI。确认无需修改非易
 - **构建（L3/L4，设备基线 `2c4285edb99b3c9807ed9e90433de98cdabaf355`）。** 延续隔离 WSL `shennong_source_defconfig`，在既有 MMU 补丁后追加 `patches/xnu/source-bootstrap-early-c-21H461.patch`，以 `unixnu build kernel --skip-prelink -j 7` 重链 21H461 ARM64 源码内核（不是预链接内核）。封印后的 Mach-O 为 18,551,936 字节，SHA-256 `f96ac7a7e98ada015957e9fb7110ef5c70ab6c3cf271def7876199ab6b436269`，独立回读核对 POST HMAC。以 `scripts/build-shennong-uefi-h1.py --h2-native-entry source-kernel-bootstrap-early-c` 封装 Android v0，5,705,728 字节，SHA-256 `59b38f7c211133f0b077934b8e94d30fdaba6c36b71437ef2d49ee0177c6ac5e`。双层 FV 回读相对 `6079727c` 只改变 Mach-O，BootShim、DarwinBoot、ADT 及其余 FV 文件未变。Image `[0xa8080000, 0xafed0000)` 与 38 项已解析 FDT 保留项无交叠，另有 17 项未解析。
 - **成品核验。** `early-c.dis`、`vectors.dis` 核验 15 页 GOP 写入边界、16 个向量槽、ESR/ELR/FAR 采集，以及带 ISB 的临时 VBAR 安装和恢复；保留原生 BSD 文字及根 I/O 前 WFE。首版仅产生 VBAR 读指令，未上机；拆分内联汇编后才通过回读。反汇编在 `0xfffffff007a1b188` 调用首个 `PE_init_platform(FALSE)`；随后按需恢复 VBAR，再从 `0xfffffff007a1b1a4` 开始绘制最右段。取证、工具日志和成品保存在仓库外。
 - **真机（H3/L7 检查点）。** 17:44:46 只读 ADB 核对 `shennong / 23116PN5BC`、Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及启动完成，补齐上一轮原厂恢复。17:44:48 授权重启到 Bootloader Fastboot，核对产品、非 userspace、已解锁、B 槽；17:44:56 对 `59b38f7c` 执行 `fastboot boot shennong-unixnu-uefi-h2.img`，下载与启动 OKAY、退出 0、总耗时 0.234 秒。仅 RAM 临时启动，无刷写、擦除或切槽。6144×8192 原图 SHA-256 `9d9c7c52bc181659c002d1d2e2cc54b4cf0dfc911064e1eb04d017801e26b37e`；黄线之间的第四条在开孔之外多个位置抽样均呈绿色，和参数复制、`cpu_data_init` 及首个 `PE_init_platform(FALSE)` 返回后依次覆盖蓝带的逻辑吻合。未见红白取证条码或 BSD 文字，不能推断之后无异常或证明 BSD 未执行。17:48:42 ADB 只读确认原厂系统和 B 槽、`sys.boot_completed=1`。
-- **下一步。** 从第一次 Platform Expert 返回后的定时器、拓扑、启动核和 VM 路径寻找首故障或日志失效边界。优先核对当前成品与此前专用诊断的差异，保留连续启动及 BSD 验收，不复测已通过的早期 C 节点。
+- **同版主机核验（L0/L4）。** 成品 `early-c.dis` 中从绿色绘制到首个 `arm_vm_init` 调用（`0xfffffff007a1b47c`）没有 `boot_progress` 调用；固定 XNU `osfmk/kern/boot_progress.h:5–25` 说明未启用时这些调用为空。成品反汇编中的 Apple 专用 timer/misc 三入口均只执行 `ret`；打包 ADT 的 `/chosen` 存在且无 `xnu_platform_stall`，`/cpus/cpu@0` 为单个 `running` 节点。不能据此确认真机通过 WFE 或拓扑初始化。
+- **下一步。** `osfmk/arm64/arm_vm_init.c:2147–2164` 更换内核表并以空 TTBR0 替代启动表，同版成品在 `0xfffffff007420dc0` 和 `0xfffffff007420dd4` 调用对应入口；此前低址 GOP 观察手段不能假定跨过该边界。正常 `PE_create_console` 调用位于 `0xfffffff007a1b5e0`，晚于 VM 返回。下一候选优先保留页表交接前的可读结果，并通过正常控制台区分交接后进度与显示失效；保留连续内核和 BSD 入口停点，首故障仍为 UNKNOWN。
+
+
+### 源码 XNU 页表与控制台交接候选（2026-12-06，北京时间）
+
+- **构建（L3/L4，设备基线 f2cb71c397d5c4f9bf490b9d0458a84b1d962b27）。** 在隔离的 21H461 ARM64 源码档追加 source-bootstrap-vm-handoff-21H461.patch。执行 unixnu build kernel --skip-prelink -j 7，封印并回读 POST HMAC。Mach-O 为 18,552,152 字节，SHA-256 757c30dccdbf4a59b0c5bb04cd134fc484f8e0d4b3c4edf9f18c9876e44c3dd7。用 source-kernel-bootstrap-vm-handoff 档构建 Android v0，5,709,824 字节，SHA-256 8d39b1e6d8c681bb8c03c8bd288d86bec37a1a19375ecb61345e430abe1c09e8。双层 FV 回读确认仅 Mach-O 变化。BootShim、DarwinBoot、ADT 和其余 FV 文件匹配 59b38f7c。Image 在 [0xa8080000, 0xafed0000)，与 38 项已解析 FDT 保留项无交叠。另有 17 项未解析。
+- **图像判读。** 第四条左段品红对应原生 arm_vm_init 调用前。中段青色对应 TTBR1 setter 返回且旧 TTBR0 的 GOP 写翻译读回通过。成品的对应调用为 0xfffffff007420f54 和 0xfffffff007420f58，随后在 0xfffffff007420f6c 才调用 TTBR0 setter。右段白色在 0xfffffff007a1b778 的 PE_create_console 返回后绘制，要求新控制台映射和几何校验通过，且页级 EL1 写翻译指向同一 GOP。段缺失时仍需区分执行中断、守卫分支和显示覆盖。保留 BSD 入口文字和根 I/O 前 WFE。
+- **实机传输。** 20:48:56 ADB 只读确认 shennong / 23116PN5BC、原厂 Android 17 OS4.0.2.0.XNBCNXM、槽 B、启动完成。20:48:58 adb reboot bootloader 退出 0。Bootloader Fastboot 复核产品、非 userspace、解锁、槽 B 与设备身份。20:49:06 fastboot boot shennong-unixnu-uefi-h2.img 下载和启动均 OKAY，总耗时 0.234 秒，退出 0。操作限 RAM 临时启动。
+
+- **照片和恢复（H3/L7 检查点）。** 3072×4096 原图 SHA-256 `2f0c648a8b802254b6dc2688fc8ce6271b907f72545bceb39edbcc598871cbb6`。在避开开孔的原图区域判读，白、橙、青三条之后的第四条从左到右呈品红、青、白，对应上述三个标记。右段白的成品写入从 `0xfffffff007a1b850` 开始，证明新映射通过逐页 EL1 可写翻译并向同一 GOP 写入。照片可见区域未见 BSD 入口文字。20:52:53 ADB 只读核对 `shennong / 23116PN5BC` 启动回原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽及 `sys.boot_completed=1`。照片和原始日志保留在仓库外。
+- **下一项实机验收。** 沿同一连续源码内核核对 `PE_init_printf(FALSE)`、视频文字启用和 `kPEAcquireScreen`。用已验证的映射区分文字通道未启用与执行停点，并保留 I/O Kit 返回、BSD 入口和根 I/O 前停点。正式预链接独立验证。
 
 ### 21H461 独立预链接实验（2026-12-06，北京时间）
 

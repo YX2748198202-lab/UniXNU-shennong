@@ -1,0 +1,145 @@
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -78,6 +78,7 @@
+ #include <pexpert/pexpert.h>
+ 
+ #include <console/serial_protos.h>
++#include <console/video_console.h>
+ 
+ #if CONFIG_TELEMETRY
+ #include <kern/telemetry.h>
+@@ -354,14 +355,68 @@
+ }
+ 
+ static inline void
+-shennong_early_tile(uintptr_t gop, unsigned tile)
++shennong_early_tile(uintptr_t gop, unsigned tile, uint32_t color)
+ {
+ 	if (gop != 0) {
+ 		volatile uint32_t *pixels = (volatile uint32_t *)gop + tile * 480;
+ 		for (unsigned row = 0; row < 10; ++row)
+ 			for (unsigned col = 0; col < 480; ++col)
+-				pixels[row * 1440 + col] = 0xff00ff40;
++				pixels[row * 1440 + col] = color;
+ 		__asm__ volatile("dsb sy" ::: "memory");
++	}
++}
++
++/* The same 1440-pixel GOP band validated by the cold-entry witness. */
++#define SHENNONG_BAND_OFFSET (5760 * 89)
++#define SHENNONG_BAND_BYTES  (5760 * 10)
++
++static uintptr_t shennong_bootstrap_band;
++
++static bool
++shennong_band_writable(uintptr_t va, uintptr_t pa)
++{
++	if (!va || !pa || (va & ARM_PGMASK) != (pa & ARM_PGMASK) ||
++	    va > UINTPTR_MAX - SHENNONG_BAND_BYTES ||
++	    pa > UINTPTR_MAX - SHENNONG_BAND_BYTES) {
++		return false;
++	}
++	uintptr_t end = va + SHENNONG_BAND_BYTES;
++	uintptr_t va_page = va & ~ARM_PGMASK;
++	uintptr_t pa_page = pa & ~ARM_PGMASK;
++	for (; va_page < end; va_page += ARM_PGBYTES, pa_page += ARM_PGBYTES) {
++		uint64_t par;
++		__asm__ volatile("at s1e1w, %1\n\tisb\n\tmrs %0, par_el1"
++		    : "=r"(par) : "r"(va_page) : "memory");
++		if ((par & PAR_F) || (par & ARM_PTE_PAGE_MASK) != pa_page) {
++			return false;
++		}
++	}
++	return true;
++}
++
++void
++shennong_boot_tables_active(void)
++{
++	uintptr_t band = shennong_bootstrap_band;
++	/* TTBR1 is active. The native TTBR0 change has yet to run. */
++	if (shennong_band_writable(band, band)) {
++		shennong_early_tile(band, 1, 0xff00ffff);
++	}
++}
++
++static void
++shennong_native_console_witness(uintptr_t band)
++{
++	extern struct vc_info vinfo;
++	/* Use the new mapping only if it resolves to the same verified splash. */
++	if (band && vinfo.v_depth == 32 && vinfo.v_width == 1440 &&
++	    vinfo.v_rowbytes == 5760 && vinfo.v_height >= 99 &&
++	    vinfo.v_physaddr == band - SHENNONG_BAND_OFFSET &&
++	    vinfo.v_baseaddr && vinfo.v_baseaddr <= UINTPTR_MAX - SHENNONG_BAND_OFFSET) {
++		uintptr_t va = vinfo.v_baseaddr + SHENNONG_BAND_OFFSET;
++		if (shennong_band_writable(va, band)) {
++			shennong_early_tile(va, 2, 0xffffffff);
++		}
+ 	}
+ }
+ 
+@@ -399,7 +454,7 @@
+ 	/* If kernel integrity is supported, use a constant copy of the boot args. */
+ 	const_boot_args = *args;
+ 	BootArgs = args = &const_boot_args;
+-	shennong_early_tile(shennong_gop, 0);
++	shennong_early_tile(shennong_gop, 0, 0xff00ff40);
+ 
+ 	cpu_data_init(&BootCpuData);
+ #if defined(HAS_APPLE_PAC)
+@@ -407,13 +462,13 @@
+ 	BootCpuData.rop_key = ml_default_rop_pid();
+ 	BootCpuData.jop_key = ml_default_jop_pid();
+ #endif /* defined(HAS_APPLE_PAC) */
+-	shennong_early_tile(shennong_gop, 1);
++	shennong_early_tile(shennong_gop, 1, 0xff00ff40);
+ 
+ 	PE_init_platform(FALSE, args); /* Get platform expert set up */
+ 	if (shennong_saved_vbar != 0) {
+ 		__asm__ volatile("msr vbar_el1, %0\n\tisb" :: "r" (shennong_saved_vbar) : "memory");
+ 	}
+-	shennong_early_tile(shennong_gop, 2);
++	shennong_early_tile(shennong_gop, 2, 0xff00ff40);
+ 	boot_progress_init();
+ 
+ #if __arm64__
+@@ -576,7 +631,12 @@
+ #endif  /* __ARM_PAN_AVAILABLE__ */
+ 
+ 	boot_progress_stage("arm_vm_init enter");
++	shennong_bootstrap_band = shennong_gop;
++	if (shennong_band_writable(shennong_gop, shennong_gop)) {
++		shennong_early_tile(shennong_gop, 0, 0xffff00ff);
++	}
+ 	arm_vm_init(xmaxmem, args);
++	shennong_bootstrap_band = 0;
+ 	boot_progress_stage("arm_vm_init returned");
+ 
+ 	if (debug_boot_arg) {
+@@ -641,6 +701,7 @@
+ 		PE_state.video.v_baseAddr |= 1;
+ 	}
+ 	PE_create_console();
++	shennong_native_console_witness(shennong_gop);
+ 
+ 	/* setup console output */
+ 	PE_init_printf(FALSE);
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -92,6 +92,7 @@
+ 
+ extern void arm64_replace_bootstack(cpu_data_t*);
+ extern void PE_slide_devicetree(vm_offset_t);
++extern void shennong_boot_tables_active(void);
+ 
+ /*
+  * KASLR parameters
+@@ -2149,6 +2150,7 @@
+ 
+ 	arm_vm_physmap_init(args);
+ 	set_mmu_ttb_alternate(cpu_ttep & TTBR_BADDR_MASK);
++	shennong_boot_tables_active();
+ 
+ #if XNU_MONITOR
+ 	ml_enable_monitor();
