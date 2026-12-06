@@ -2,11 +2,13 @@
 
 ## 当前接力点（2026-12-06，北京时间）
 
-- **当前实机边界（H3/L7）。** `6079727c` 于 03:04:45 临时启动，Fastboot 下载和启动均返回 OKAY，退出 0。真机照片中白、橙、青之后的第四条为蓝色。按同版内核反汇编，确认内核 MMU 已开启，并进入高虚址 `arm_init` 完成原生 C 函数序言。未观察到 BSD 入口文字；`arm_init` 后续初始化和首故障位置仍待确认。03:07:17 只读 ADB 重新枚举到原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽；当时 `sys.boot_completed` 为空，完整启动未核验。 [候选和判读](engineering-state.md#源码-xnu-开启-mmu-并进入-arm_init2026-12-06北京时间)
+- **当前实机边界（H3/L7）。** `59b38f7c` 于 17:44:56 临时启动，Fastboot 下载和启动均 OKAY，退出 0；照片确认第四条绿色覆盖，与成品中参数复制、`cpu_data_init` 及首次 `PE_init_platform(FALSE)` 返回后三段写入吻合。未见红白异常条码或 BSD 入口文字，首故障仍为 UNKNOWN。17:48:42 只读 ADB 已确认原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，启动完成。 [构建、反汇编及实机证据](engineering-state.md#源码-xnu-首次-platform-expert-返回2026-12-06北京时间)
 
 - **正式构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`。正式内核和正常 Payload 仍待验收。 该预链接产物未上机。
 
-- **下一步。** 在主机侧追踪蓝带后的 TBI 设置、Mach-O 重定位、`boot_args` 复制和首次 Platform Expert 初始化；保留连续启动与 BSD 入口停点。 候选以 `946c94d17938577fe1359e8dff8cd997195854e7` 和本轮设备补丁构建；GitHub 核验见工程状态。
+- **下一步。** 不重跑旧镜像。用同版成品、ADT 和已验证启动链对照首次 Platform Expert 返回后的定时器、CPU 拓扑到 `arm_vm_init` 路径；优先定位首故障或日志失效边界，并保留连续启动和 BSD 入口验收点。正式预链接独立验证。
+
+- **已同步。** [PR #67](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/67) 将实机证据提交 `b13496fe16d8d98706a88f35c75630f3049ae281` 合入 `main`；核验远端 `2c4285edb99b3c9807ed9e90433de98cdabaf355` 包含该提交且树一致。官网仍是旧快照。
 
 - **源码 XNU 入口通过 `boot_args` 检查（H3/L7）。** 北京时间 2026-12-06 01:36:05，候选 `298e6cee` 的 Fastboot 下载和启动均返回 OKAY，退出 0。操作者看到黄带里有白色。成品在关闭加载器 MMU 并通过 `boot_args` 检查后绘制白色，下一条分支进入 `start_first_cpu`。尚未观察到该函数内的执行进度或 BSD 入口。01:40:27 只读 ADB 确认原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽与启动完成。下一步检查启动核初始页表及高虚址 `arm_init`。 [构建与实机记录](engineering-state.md#源码-xnu-入口定位2026-12-06北京时间)
 
