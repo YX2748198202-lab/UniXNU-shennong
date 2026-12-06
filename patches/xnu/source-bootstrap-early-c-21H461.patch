@@ -1,0 +1,141 @@
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -337,6 +337,34 @@
+ #endif /* __arm64 */
+ }
+ 
++extern char shennong_early_vectors[];
++
++static inline uintptr_t
++shennong_early_vectors_install(uintptr_t gop)
++{
++	uintptr_t old, daif;
++	__asm__ volatile("mrs %0, daif" : "=r" (daif));
++	/* Never replace a live vector table with the early, synchronous-only one. */
++	if (gop == 0 || (daif & 0x3c0) != 0x3c0) {
++		return 0;
++	}
++	__asm__ volatile("mrs %0, vbar_el1\n\tmsr vbar_el1, %1\n\tisb"
++	    : "=&r" (old) : "r" (shennong_early_vectors) : "memory");
++	return old;
++}
++
++static inline void
++shennong_early_tile(uintptr_t gop, unsigned tile)
++{
++	if (gop != 0) {
++		volatile uint32_t *pixels = (volatile uint32_t *)gop + tile * 480;
++		for (unsigned row = 0; row < 10; ++row)
++			for (unsigned col = 0; col < 480; ++col)
++				pixels[row * 1440 + col] = 0xff00ff40;
++		__asm__ volatile("dsb sy" ::: "memory");
++	}
++}
++
+ /*
+  *		Routine:		arm_init
+  *		Function:		Runs on the boot CPU, once, on entry from iBoot.
+@@ -363,6 +391,7 @@
+ 		__asm__ volatile("dsb sy" ::: "memory");
+ 	}
+ 
++	uintptr_t shennong_saved_vbar = shennong_early_vectors_install(shennong_gop);
+ 	arm_setup_pre_sign();
+ 
+ 	arm_slide_rebase_and_sign_image();
+@@ -370,6 +399,7 @@
+ 	/* If kernel integrity is supported, use a constant copy of the boot args. */
+ 	const_boot_args = *args;
+ 	BootArgs = args = &const_boot_args;
++	shennong_early_tile(shennong_gop, 0);
+ 
+ 	cpu_data_init(&BootCpuData);
+ #if defined(HAS_APPLE_PAC)
+@@ -377,8 +407,13 @@
+ 	BootCpuData.rop_key = ml_default_rop_pid();
+ 	BootCpuData.jop_key = ml_default_jop_pid();
+ #endif /* defined(HAS_APPLE_PAC) */
++	shennong_early_tile(shennong_gop, 1);
+ 
+ 	PE_init_platform(FALSE, args); /* Get platform expert set up */
++	if (shennong_saved_vbar != 0) {
++		__asm__ volatile("msr vbar_el1, %0\n\tisb" :: "r" (shennong_saved_vbar) : "memory");
++	}
++	shennong_early_tile(shennong_gop, 2);
+ 	boot_progress_init();
+ 
+ #if __arm64__
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -1138,6 +1138,71 @@
+     wfe
+     b L_shennong_stop
+ 
++// Used only from native C entry through the first PE_init_platform call.
++// The native vectors are restored before continuing on success.
++.p2align 11
++.globl EXT(shennong_early_vectors)
++LEXT(shennong_early_vectors)
++.set L_shennong_slot, 0
++.rept 16
++    .if L_shennong_slot == 0 || L_shennong_slot == 4
++        b L_shennong_early_sync
++    .else
++        b L_shennong_stop
++    .endif
++    .p2align 7
++    .set L_shennong_slot, L_shennong_slot + 1
++.endr
++
++L_shennong_early_sync:
++    // No stack, thread state or SIMD. Read the first exception before any
++    // diagnostic store, then encode ESR, ELR and FAR as three binary rows.
++    msr daifset, #0xf
++    mrs x10, esr_el1
++    mrs x11, elr_el1
++    mrs x12, far_el1
++    MOV64 x9, (SHENNONG_GOP_PA + SHENNONG_GOP_WITNESS)
++    mov x13, #3
++L_shennong_fault_field:
++    mov x14, #3
++L_shennong_fault_row:
++    mov x15, x10
++    mov x16, x9
++    mov x17, #16
++L_shennong_fault_nibble:
++    mov x18, #4
++L_shennong_fault_bit:
++    // Red is zero, white is one; ten black pixels delimit each nibble.
++    mov w0, #0xffff0000
++    tbz x15, #63, L_shennong_fault_color
++    mov w0, #-1
++L_shennong_fault_color:
++    lsl x15, x15, #1
++    mov x1, #20
++L_shennong_fault_pixel:
++    str w0, [x16], #4
++    subs x1, x1, #1
++    b.ne L_shennong_fault_pixel
++    subs x18, x18, #1
++    b.ne L_shennong_fault_bit
++    mov x1, #10
++L_shennong_fault_gap:
++    str wzr, [x16], #4
++    subs x1, x1, #1
++    b.ne L_shennong_fault_gap
++    subs x17, x17, #1
++    b.ne L_shennong_fault_nibble
++    add x9, x9, #(SHENNONG_GOP_STRIDE - 4096)
++    add x9, x9, #1, lsl #12
++    subs x14, x14, #1
++    b.ne L_shennong_fault_row
++    mov x10, x11
++    mov x11, x12
++    subs x13, x13, #1
++    b.ne L_shennong_fault_field
++    dsb sy
++    b L_shennong_stop
++
+ //#include	"globals_asm.h"
+ 
+ /* vim: set ts=4: */
