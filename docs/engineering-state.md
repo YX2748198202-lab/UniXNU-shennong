@@ -6,8 +6,9 @@
 
 - **已验证（L3 的源码子项）。** [macOS Runner 46172507237](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46172507237) 完成 `iPhone17,1/d93ap`、iOS 27.0.1 `24A446` ARM64e 源码编译、链接及入口审核。`python scripts/check-iphone-prelink.py "$UNIXNU_SOURCE" "$SOURCE_OUTPUT"` 在 22 项依赖闭包中报 147 处未解析引用，六项元类槽加入审核映射后剩 129 处，退出 1，`candidate_written=false`、`runtime_qualified=false`。正式 Payload、真机启动和 iOS 用户态均未验证。
 - **历史真机范围。** [旧移植记录 §27、§30](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/acea8aa2dd5d2d591128a572cfdc87802532728b/docs/agent-progress.md#27-2026-11-11-凌晨ios-27-内核首次编译成功fd44-上机) 与 [macOS Runner 42904596191](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/42904596191) 记录了 94,552,064 字节的旧混合内核、192 MiB Payload 和派生诊断镜像的真机尝试。并非小型独立探针，但也不是当前严格预链接路线的候选；未证明完整 iOS 启动。下节 `21H461` 结果只属于 iPadOS 源码对照。
-- **本轮主机验证。** 固定 donor 的三个 `OSSymbol *` 全局槽通过指令及存储回读。新增检查还要求原生内核的唯一符号、普通全局槽及相同字符串/工厂/存储链，才能添加绑定。`bash scripts/check-host.sh "$UNIXNU_SOURCE" "$OUTPUT" HEAD` 通过 29 项测试及 14 个记录领域，`git diff --check` 通过。不能据此将三个原生绑定标记为通过。
-- **下一步。** 用 macOS XNU 实际构建重跑严格预链接，按输出复核实际接受项和剩余引用。通过后才构建正常 Payload，核验装载、arm64e 实机先决条件和无持久写入，再进入临时真机启动。不重跑旧探针。
+- **本轮 macOS 构建（L3 源码子项）。** `cd94aceacabbe95a7e513f6b61eb2f5cdd27acfc` 的 [Runner 47809904122](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47809904122) 通过原生 ARM64e 编译、链接和入口审核。构建输入 Mach-O 为 24,372,680 字节，SHA-256 `c3eed23a719566be7bcaeb31fb1abe724c56e9d341cec6a5152525d245b71418`。入口审核读取 TG0/TG1 为 4 KiB，实机先决条件仍待确认。
+- **严格预链接。** `_gIODTPHandleKey`、`_gIOParentMatchKey`、`_gIOAllCPUInitializedKey` 在 donor 与原生 XNU 中均验证了相同初始化，修复四处引用。预链接由 129 降至 125 处未解析引用，涉及 97 个函数入口和两个数据目标。退出 1，`candidate_written=false`，`runtime_qualified=false`。主机 29 项测试和 14 个 Porting Record 领域通过。
+- **下一步。** 按失败报告复核剩余目标的函数签名、数据布局及原生实现，先处理多个模块共用的函数。链接闭合后继续核验 ABI、装载及 arm64e 实机先决条件并构建正常 Payload。当前严格预链接路线真机启动次数为零。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 

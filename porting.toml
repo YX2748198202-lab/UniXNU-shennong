@@ -3333,13 +3333,20 @@ paths = ["profiles/os/ios-27*", "donors/*", "scripts/check-iphone-prelink.py", "
 inputs = ["iPhone17,1 d93ap iOS 27.0.1 24A446 with pinned public XNU sources and matching donor metadata."]
 configuration = ["Independent arm64e profile with 4 KiB page target. The default iPadOS profile is a separate host baseline."]
 procedure = ["Resolve the named profile in isolated UniXNU, build the source kernel and inspect prelink inputs against the selected donor."]
-findings = ["Source XNU host build and standalone QEMU checkpoints are recorded. macOS Actions run 46172507237 compiled and linked the 24A446 source XNU. Strict prelink refused to write a candidate: 147 unresolved sites fell to 129 with six reviewed metaclass bindings. The 21H461 diagnostic kernel is not an iPhone candidate."]
+findings = ["Source XNU host build and standalone QEMU checkpoints are recorded. macOS Actions run 47809904122 compiled and linked the 24A446 source XNU and verified three OSSymbol initializers in the native binary. Strict prelink resolved four additional references and rejected the remaining 125 sites. The 21H461 diagnostic kernel is not an iPhone candidate."]
 completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
 limits = ["Status applies to host profile and source-kernel checks only. No packaged 24A446 iPhone kernel has been tested on shennong. No iPhone userland execution has been observed."]
-next_action = ["Validate reviewed I/O Kit OSSymbol slot initializers on the native macOS build before binding them. Resolve the residual strict-prelink failures, then qualify the normal payload and arm64e hardware prerequisites."]
+next_action = ["Verify the ABI of the remaining 97 function targets and two data targets. Resolve strict prelink, then qualify the normal payload and arm64e hardware prerequisites."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
 revision = "e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2"
 command = "Resolve the isolated iPhone profile and run the pinned ARM64e source kernel build and prelink inspection"
 result = "2026-11-28/29. L1 profile resolution and L3 source-kernel build passed. The 2026-11-29 macOS strict prelink run 46172507237 stopped at 129 unresolved references after reviewed bindings; candidate_written=false and runtime_qualified=false."
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47809904122"
+revision = "cd94aceacabbe95a7e513f6b61eb2f5cdd27acfc"
+command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset followed by check-iphone-prelink.py UNIXNU OUTPUT"
+result = "2026-12-07 Beijing time. Source XNU build and entry audit passed. Three native OSSymbol bindings resolved four sites. Strict prelink exited 1 with 125 unresolved sites across 99 targets, candidate_written=false, and runtime_qualified=false."
