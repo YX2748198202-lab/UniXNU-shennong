@@ -19,7 +19,10 @@
 - **DarwinBoot 主机检查边界。** 严格发射后先核对输出字节数、SHA-256、无未解析/无桩函数，再调用固定 DarwinBoot 生产解析器。主机夹具确认有效 ARM64e fileset 通过、篡改成员地址（即使重新算 hash）拒绝；本轮无目标成品，实际成品的解析和设备装载均未执行。
 
 - **交付核验。** PR #73 的交付头 `19c104589339d684b4919b6b3fb0f54ae0988880` 已纳入 GitHub `main` `8ee639b86ebac032c7e87acc8d42b6b5973c1a51`，API 核验合并父提交与文件树一致。首次 PR 检查因配置领域未同步证据而退出 1；修正后，PR 的 Porting Record、Ubuntu 与 macOS 配置检查均通过。
-- **下一批待验证。** 核对固定 donor 的 APFS 传输上限与 ARM 唤醒时间入口，以及各自的认证 GOT 项。候选分别对应原生 `cluster_max_io_size`、`ml_get_wake_timebase`，不改 4 KiB 原生计算，不以硬件计数器代替保存值。新增拒绝错误导入目标、认证参数或区段边界的主机检查。这不验证原生物理 I/O 或挂起恢复。
+- **下一批待验证。** [草稿 PR #74](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/74)，[macOS 47868002691](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47868002691)，远端头 `3ede3e6e88e622d3dfca098f1e9d4f7a40ab8af1`。首次主机检查通过（33 项，Porting Record 14 个领域）。首次 Runner 未分配（没有执行任何步骤），唯一一次重派已进入严格预链接。核对固定 donor 的 APFS 传输上限与 ARM 唤醒时间入口，以及各自的认证 GOT 项。候选分别对应原生 `cluster_max_io_size`、`ml_get_wake_timebase`，不改 4 KiB 原生计算，不以硬件计数器代替保存值。新增拒绝错误导入目标、认证参数或区段边界的主机检查。这不验证原生物理 I/O 或挂起恢复。
+
+- **正常 Payload 失败已复现（2026-12-08，北京时间）。** 基于设备版本 `cb9c58d` 与固定 UniXNU `e7bddb9a`，解析独立 iPhone profile，用不含机器码的测试输入调用上游 `payload.build`。板 DTS 经 `dtc` 编译后，`scripts/unixnu/devicetree.py:302–307` 拒绝生成 ADT：`ADT handoff requires one contiguous DRAM range`，退出 1，没有生成 FAT 或封装报告。这个测试不使用 24A446 内核成品。匹配所记录 OS4 OTA 的 `unpack/merged-base-00.dtb`（SHA-256 `6088a2918537d7d20f5d9f22b47c187b5f0800d4c98d2688977d74f1d2dc45f1`）经 `fdtget -t x FILE /memory reg` 返回 `0 0 0 0`。旧 OS3 ABL 屏幕报告 15 个非零段，只列四段；较早 Recovery 记录了 14 个 System RAM 区间，未保存原始 ABL FDT。不能拼连续区间，也不能拿旧 ADT 或 Recovery 内存图替代当前 ABL 所有权。固定 XNU `osfmk/arm/arm_init.c:558–582` 区分内核管理范围与整机 DRAM；需要确认两者及保留区，不能只放开生成器。
+- **FAT 字节回读。** `python3 scripts/check-iphone-payload.py PAYLOAD_IMG PAYLOAD_JSON STRICT_FILESET_SHA256` 从正常 FAT 的 `EFI/UniXNU/Payloads` 回读内核和 ADT；以严格 fileset 的 DarwinBoot 审核摘要为独立输入。Host 使用固定 `payload.write_volume` 的实 FAT 夹具通过原始二进制回读、拒绝替换内核、拒绝替换和缺失 ADT。此检查不验证 ADT 物理布局、BootShim/UEFI 行为、写入路径或真机启动。正式封装使用显式 `--kernel`，不可混入诊断改写、安装、Data 种子或 GPU 插件；镜像未生成。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 

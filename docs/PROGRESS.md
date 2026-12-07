@@ -6,7 +6,8 @@
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回，本轮不复测。
 - **同步。** [PR #73](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/73) 已合入并核验 GitHub `main` 为 `8ee639b86ebac032c7e87acc8d42b6b5973c1a51`；Ubuntu、macOS 配置和 Porting Record 已通过。
 - **下一步。** 用这轮的 92 处实际残余按调用 ABI 和平台语义成组处理；不使用空实现或跳过签名检查。严格闭合后核验同一成品的 DarwinBoot 解析、正常 Payload 和 arm64e 硬件约束，再安排真机临时启动。
-- **正在验证。** APFS 的传输上限和 ARM 平台的唤醒时间两个候选已通过固定 donor 函数体与原始认证导入检查；未计入 92，待 macOS 原生验收。
+- **正在验证。** [草稿 PR #74](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/74) / [macOS 47868002691](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47868002691)：APFS 的传输上限和 ARM 平台的唤醒时间两个候选已通过固定 donor 函数体与原始认证导入检查；未计入 92。首次未分配到 macOS Runner，重试已进入严格预链接。
+- **封装阻塞已复现。** 上游正常 Payload 阶段用当前板 DTS 会在 ADT 生成时退出 1。匹配 OS4 的静态 DTB 内存长度为零，旧 ABL 实测显示多段且未保留完整表，Recovery 登记不能替代本版 ABL 交接证据。FAT 回读已通过正反主机夹具；没有正式 Payload 或新实机测试。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
