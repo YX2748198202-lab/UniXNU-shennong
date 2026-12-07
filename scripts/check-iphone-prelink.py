@@ -301,12 +301,14 @@ def bind_native_ossymbol_globals(config, donor, donor_kernel, native, pairing, m
 def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missing):
     from fileset_emit import validate_map
     from fileset_names import external_definitions
+    from kc_image import Image
 
     inputs = validate_map(donor.data, native.data, pairing)
     if inputs['kernelcache_sha256'] != config['kernelcache_sha256']:
         raise ValueError('Reviewed functions use a different KernelCache')
 
     original_starts = sorted(set(donor_kernel.function_starts()))
+    donor_fixups = None
     native_starts = set(native.function_starts())
     definitions = external_definitions(native)
     locations = defaultdict(set)
@@ -331,6 +333,21 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
         if (end - address != entry['size']
                 or hashlib.sha256(donor_kernel.read(address, end - address)).hexdigest() != entry['sha256']):
             raise ValueError(f'{symbol}: reviewed donor function bytes differ')
+        # Optional per-consumer anchor for functions identified through an
+        # authenticated import. The upstream emitter preserves this metadata.
+        if 'import_site' in entry:
+            if donor_fixups is None:
+                donor_fixups = donor.fixups()
+            _, consumer_offset = donor.entries[entry['import_owner']]
+            consumer_slot = Image(donor.data, consumer_offset).section(entry['import_site'])
+            expected = (address, 1, entry['import_key'], entry['import_diversity'],
+                        entry['import_address_diversity'])
+            if (consumer_slot is None or (consumer_slot['segment'], consumer_slot['name'])
+                    != ('__DATA_CONST', '__auth_got')
+                    or entry['import_site'] % 8
+                    or entry['import_site'] + 8 > consumer_slot['va'] + consumer_slot['size']
+                    or donor_fixups.get(entry['import_site']) != expected):
+                raise ValueError(f'{symbol}: reviewed donor authentication import differs')
         target = definitions.get(symbol)
         target_section = native.section(target) if target is not None else None
         if (locations[symbol] != {target} or target not in native_starts or target_section is None

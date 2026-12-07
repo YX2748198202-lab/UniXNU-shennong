@@ -18,6 +18,9 @@
 - **CPU/cluster 与 VFS 复验（2026-12-08 北京时间）。** [macOS 47860072670](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47860072670)（`1a09933e8d1eeb3f6e680e84b1cedc2ad8725d37`，[PR #73](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/73)）重新编译、链接和审核 ARM64e 入口；24,372,680 字节是预链接输入，SHA-256 `4f22c4a82ba1db007be8f1b348e915d832bd5f8c439b0f057fcca3d648427f6c`。确认 `ml_get_cluster_number`、`ml_get_cpu_number_local`、`ml_get_cluster_number_local`、`vnode_getfromfd` 四个原生绑定各消除一处。22 项依赖闭包不变，96 → **92**，余 82 个函数入口和一个数据目标；`Incomplete pairing: 92 unresolved references`，退出 1，`candidate_written=false`、`runtime_qualified=false`。其中 AMFI 37、APFS 15、AppleARMPlatform 13；签名监视器依赖不因同名或默认返回值而放行。
 - **DarwinBoot 主机检查边界。** 严格发射后先核对输出字节数、SHA-256、无未解析/无桩函数，再调用固定 DarwinBoot 生产解析器。主机夹具确认有效 ARM64e fileset 通过、篡改成员地址（即使重新算 hash）拒绝；本轮无目标成品，实际成品的解析和设备装载均未执行。
 
+- **交付核验。** PR #73 的交付头 `19c104589339d684b4919b6b3fb0f54ae0988880` 已纳入 GitHub `main` `8ee639b86ebac032c7e87acc8d42b6b5973c1a51`，API 核验合并父提交与文件树一致。首次 PR 检查因配置领域未同步证据而退出 1；修正后，PR 的 Porting Record、Ubuntu 与 macOS 配置检查均通过。
+- **下一批待验证。** 核对固定 donor 的 APFS 传输上限与 ARM 唤醒时间入口，以及各自的认证 GOT 项。候选分别对应原生 `cluster_max_io_size`、`ml_get_wake_timebase`，不改 4 KiB 原生计算，不以硬件计数器代替保存值。新增拒绝错误导入目标、认证参数或区段边界的主机检查。这不验证原生物理 I/O 或挂起恢复。
+
 ## 21H461 对照记录（2026-12-06，北京时间）
 
 - **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](#源码-xnu-页表与控制台交接候选2026-12-06北京时间)

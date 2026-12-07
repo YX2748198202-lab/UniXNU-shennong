@@ -132,3 +132,31 @@ address = 0xfffffff00adb0fbc
 size = 16
 sha256 = "485ce019828b23c9423d0e7f599d2427ca81cfe2432a2a6f455d7baf0e062467"
 source = "bsd/vfs/vfs_syscalls.c:4245-4282 and config/Private.exports:1267 at ac9718fb"
+
+# APFS requests a read/write-specific (or common) mount transfer limit. Both
+# bodies cap UPL size, keep the 1 MiB floor and round to their own page size.
+[[function]]
+symbol = "_cluster_max_io_size"
+address = 0xfffffff00ad87160
+size = 120
+sha256 = "771b957e12b31f01c86f56241d7462e1800cdb50913f5b868bbc0e05c5894819"
+source = "bsd/vfs/vfs_cluster.c:401-441 and config/Private.exports:1295 at ac9718fb"
+import_owner = "com.apple.filesystems.apfs"
+import_site = 0xfffffff0083d5d08
+import_key = 0
+import_diversity = 0
+import_address_diversity = 1
+
+# The donor getter returns the same saved word used by its sleep/wake rebase
+# path. Bind to the native saved time, not the live hardware counter.
+[[function]]
+symbol = "_ml_get_wake_timebase"
+address = 0xfffffff00ad3d814
+size = 16
+sha256 = "d2270f6d035f4193bfbf3470d3d5d6ac58af5ce52256fbc168adf60dc8941e69"
+source = "osfmk/arm/cpu_common.c:901-904, osfmk/arm64/cpu.c:990-1000,1046-1051 and config/Private.arm64.exports:35 at ac9718fb"
+import_owner = "com.apple.driver.AppleARMPlatform"
+import_site = 0xfffffff007f0c1d0
+import_key = 0
+import_diversity = 0
+import_address_diversity = 1

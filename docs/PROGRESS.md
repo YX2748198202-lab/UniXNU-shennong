@@ -4,8 +4,9 @@
 
 - **目标 iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，官方 Bring-up 第 5 阶段（Kernel），目前是 L3 源码构建子项。** [macOS 47860072670](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47860072670) 完成源码编译、链接和入口审核，四个原生 CPU/cluster 和 VFS 绑定把严格预链接缺口从 96 降到 **92**（82 个函数入口和一个数据目标）。预链接仍退出 1，未生成镜像，本路线实机 0 次。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回，本轮不复测。
-- **同步。** [PR #72](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/72) 已合入并核验 GitHub `main` 为 `64e566f4523fa424189312621680a402c6e9b87f`。[PR #73](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/73) 对应 96 → 92 的验证和 DarwinBoot 主机回读。
+- **同步。** [PR #73](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/73) 已合入并核验 GitHub `main` 为 `8ee639b86ebac032c7e87acc8d42b6b5973c1a51`；Ubuntu、macOS 配置和 Porting Record 已通过。
 - **下一步。** 用这轮的 92 处实际残余按调用 ABI 和平台语义成组处理；不使用空实现或跳过签名检查。严格闭合后核验同一成品的 DarwinBoot 解析、正常 Payload 和 arm64e 硬件约束，再安排真机临时启动。
+- **正在验证。** APFS 的传输上限和 ARM 平台的唤醒时间两个候选已通过固定 donor 函数体与原始认证导入检查；未计入 92，待 macOS 原生验收。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
