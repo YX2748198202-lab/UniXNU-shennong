@@ -3333,10 +3333,10 @@ paths = ["profiles/os/ios-27*", "donors/*", "scripts/check-iphone-prelink.py", "
 inputs = ["iPhone17,1 d93ap iOS 27.0.1 24A446 with pinned public XNU sources and matching donor metadata."]
 configuration = ["Independent arm64e profile with 4 KiB page target. The default iPadOS profile is a separate host baseline."]
 procedure = ["Resolve the named profile in isolated UniXNU, build the source kernel and inspect prelink inputs against the selected donor."]
-findings = ["Source XNU host build and standalone QEMU checkpoints are recorded. macOS Actions run 47809904122 compiled and linked the 24A446 source XNU and verified three OSSymbol initializers in the native binary. Strict prelink resolved four additional references and rejected the remaining 125 sites. The 21H461 diagnostic kernel is the iPadOS control. Run 47828222539 verified the two reviewed logging functions and reduced the remaining reference count from 125 to 118.", "The next candidate binds three donor-reviewed VM, VFS and sysctl entries. The Apple hardware clock entry remains unbound pending proof of compatible native counter and suspend semantics.", "The two APFS data references point to the VFS SMR object. The donor startup and data evidence passed local verification; the native object and actual resolution are not yet verified. The same APFS call pair identifies the donor smr_leave by its read-sequence release store and preemption restore. The same batch traces CoreCrypto startup logging to kprintf and independently checks the donor CRC-32 table. Three CPU topology accessors are matched through the original consumers and pinned source without transferring donor topology data."]
+findings = ["Pinned macOS Actions verified the 24A446 ARM64e source build, linkage and entry. Reviewed bindings reduced the strict 22-member dependency closure from 147 to 118, then to 115 in run 47851262283 and 96 in run 47855898030. The latter verified the original VFS SMR object and both native startup registrations plus the reviewed SMR, logging, CRC and topology functions. The Apple hardware clock and watchdog notification data object are still unqualified. The 21H461 diagnostic kernel is the separate iPadOS control."]
 completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
 limits = ["Status applies to host profile and source-kernel checks only. No packaged 24A446 candidate from the current strict-prelink route has been tested on shennong. Historical mixed-kernel boot attempts are recorded separately. No iPhone userland execution has been observed."]
-next_action = ["Verify the ABI of the remaining 95 function targets and two data targets. Resolve strict prelink, then qualify the normal payload and arm64e hardware prerequisites."]
+next_action = ["Verify the remaining 86 function targets and one data target. Resolve strict prelink, check the exact fileset against the pinned loader, then qualify the normal payload and arm64e hardware prerequisites."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
@@ -3357,3 +3357,18 @@ reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47
 revision = "dbb6db2af6d30fc84babc08d3ccd591481d7804d"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset followed by check-iphone-prelink.py UNIXNU OUTPUT"
 result = "2026-12-07 Beijing time. Source build and entry audit passed. The reviewed printf and vprintf bindings resolved seven sites. Strict prelink exited 1 with 118 unresolved sites across 97 targets, candidate_written=false, and runtime_qualified=false."
+
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47851262283"
+revision = "941dea7472417a4cf983bb551459242346e64e25"
+command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset followed by check-iphone-prelink.py UNIXNU OUTPUT"
+result = "2026-12-07 Beijing time. Source build and entry audit passed. The VM, VFS and sysctl bindings resolved three sites. Strict prelink exited 1 with 115 unresolved sites, candidate_written=false and runtime_qualified=false."
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47855898030"
+revision = "ae28110a2585ec6d23a7a890bc7823b7f9d7bab2"
+command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset followed by check-iphone-prelink.py UNIXNU OUTPUT"
+result = "2026-12-07 Beijing time. Native 24,372,680-byte ARM64e input SHA-256 68019d1165eb6b8b82dd8aa405aa3d0c53e89897d419492504377d096dc03a04. Source build and entry audit passed. Six function bindings and the VFS SMR domain resolved 19 additional sites. Strict prelink exited 1 with 96 sites across 87 targets; candidate_written=false, runtime_qualified=false. No boot image or device test."

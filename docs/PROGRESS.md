@@ -2,11 +2,10 @@
 
 ## 当前接力点（2026-12-07，北京时间）
 
-- **目标 iPhone 16 Pro `24A446` ARM64e。** macOS Runner `47828222539` 通过源码编译、链接和入口审核。原生 `printf`、`vprintf` 映射通过严格预链接校验，修复七处引用。目前剩余 118 处，涉及 95 个函数入口和两个数据目标。预链接仍退出 1，当前路线尚无真机镜像。
-- **历史真机范围。** 旧 `24A446` 混合内核已做过真机启动尝试。近期 `21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
-- **准备复验。** 已核对页掩码、VFS 路径查找、sysctl 数据处理三项 donor ABI，待 macOS 校验原生入口与引用数。Apple 专有时钟入口仍未放行。
-- **接力。** 三项函数绑定已送 GitHub [PR #72](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/72) 与 macOS [运行 47851262283](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47851262283)，尚未核验预链接结果。同时定位了 APFS 两处引用的 VFS SMR 域；严格校验代码已在固定 donor 上通过，下一批需原生验证。
-- **下一步。** 批量核对剩余目标的接口和原生实现。编译与入口审核已有可复现证据。见[正式内核接力](engineering-state.md#iphone-24a446-正式内核接力)。
+- **目标 iPhone 16 Pro `24A446` ARM64e，官方 Bring-up 第 5 阶段（Kernel），目前是 L3 源码构建子项。** macOS 源码编译、链接和入口审核通过。严格预链接未解析引用从 118 降到 115，再到 **96**（86 个函数入口和一个数据目标）。[运行 47855898030](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47855898030) 核对了 VFS SMR 对象与启动记录、日志/CRC/SMR 入口和 CPU 拓扑查询；仍退出 1，未生成完整镜像，本路线实机 0 次。
+- **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回，本轮不复测。
+- **同步。** [PR #72](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/72) 对应这两轮已核验的改进；构建和交付 SHA 见[正式内核接力](engineering-state.md#iphone-24a446-正式内核接力)。
+- **下一步。** 以 96 处实际残余为准，先审查其调用 ABI，不跳过安全相关依赖。链接闭合后核验 DarwinBoot 装载、正常 Payload 和 arm64e 硬件约束，再安排真机临时启动。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 
