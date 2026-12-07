@@ -9,7 +9,8 @@
 - **本轮 macOS 构建（L3 源码子项）。** `cd94aceacabbe95a7e513f6b61eb2f5cdd27acfc` 的 [Runner 47809904122](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47809904122) 通过原生 ARM64e 编译、链接和入口审核。构建输入 Mach-O 为 24,372,680 字节，SHA-256 `c3eed23a719566be7bcaeb31fb1abe724c56e9d341cec6a5152525d245b71418`。入口审核读取 TG0/TG1 为 4 KiB，实机先决条件仍待确认。
 - **严格预链接。** `_gIODTPHandleKey`、`_gIOParentMatchKey`、`_gIOAllCPUInitializedKey` 在 donor 与原生 XNU 中均验证了相同初始化，修复四处引用。预链接由 129 降至 125 处未解析引用，涉及 97 个函数入口和两个数据目标。退出 1，`candidate_written=false`，`runtime_qualified=false`。主机 29 项测试和 14 个 Porting Record 领域通过。
 - **GitHub。** [PR #70](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/70) 的 Porting Record 与 Ubuntu/macOS 配置检查通过，已核对远端 `main` 的合入提交 `2a9770f5330a93eaea70a1c14eec94329c587d74` 和交付文件树。
-- **下一步。** 两个日志函数 `printf` 和 `vprintf` 的供体函数体与固定上游审核记录逐字节一致，待 macOS 确认本次构建的原生入口及剩余引用。按失败报告复核剩余目标的函数签名、数据布局及原生实现，先处理多个模块共用的函数。链接闭合后继续核验 ABI、装载及 arm64e 实机先决条件并构建正常 Payload。当前严格预链接路线真机启动次数为零。
+- **日志函数预链接。** [macOS Runner 47828222539](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47828222539) 对应提交 `dbb6db2af6d30fc84babc08d3ccd591481d7804d`。供体 `printf`、`vprintf` 的完整函数哈希与固定 XnuPrelink 的审核记录一致。源码编译、链接和入口审核通过，原生映射修复七处引用。Mach-O 为 24,372,680 字节，SHA-256 `fd42c03bcafc785de6a26f729fc713ba5f3bec7f8b4ce39775f7f5527b2919d3`。严格预链接退出 1，剩余 118 处引用（95 个函数、两个数据目标），`candidate_written=false`，`runtime_qualified=false`。主机 30 项测试通过。
+- **下一步。** 批量核对剩余目标的函数签名、数据布局和原生实现。链接闭合后核验 ABI、装载和 arm64e 实机先决条件，再用正常 Payload 临时启动。当前严格预链接路线尚未产出真机镜像。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 
