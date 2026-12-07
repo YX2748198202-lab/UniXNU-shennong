@@ -25,6 +25,47 @@ class OriginalKernelFixture:
 
 
 class IPhonePrelinkTests(unittest.TestCase):
+    def test_vfs_smr_needs_object_and_both_chained_startup_entries(self):
+        domain, callback, start = 0x2000, 0x4000, 0x8000
+        data = struct.pack('<5Q24s', 2, 2, 0, 0, 0, b'VFS')
+        hooks = (struct.pack('<II16x', 1, 0xffffffff)
+                 + struct.pack('<II16x', 7, 0xffffffff))
+
+        class Fixture:
+            def section(self, va):
+                for base, size, seg, name in (
+                    (domain, len(data), '__DATA', '__data'),
+                    (start, len(hooks), '__KLDDATA', '__init_entry_set'),
+                ):
+                    if base <= va < base + size:
+                        return {'va': base, 'size': size, 'segment': seg, 'name': name}
+
+            def read(self, va, length):
+                base, payload = (start, hooks) if va >= start else (domain, data)
+                return payload[va - base:va - base + length]
+
+        fixups = {
+            start + 8: (callback, 1, 0, 10942, 0),
+            start + 16: (domain, 0, None, None, None),
+            start + 32: (callback, 1, 0, 10942, 0),
+            start + 40: (domain, 0, None, None, None),
+        }
+        image = Fixture()
+        verify = module.verify_smr_domain
+        self.assertTrue(verify(image, fixups, domain, callback, (1, 7), 'VFS'))
+        self.assertFalse(verify(image, fixups, domain, callback, (1, 7), 'other'))
+        self.assertFalse(verify(image, fixups, domain + 8, callback, (1, 7), 'VFS'))
+        self.assertFalse(verify(image, fixups, domain, callback + 4, (1, 7), 'VFS'))
+        patched = dict(fixups)
+        del patched[start + 40]
+        self.assertFalse(verify(image, patched, domain, callback, (1, 7), 'VFS'))
+        patched = dict(fixups)
+        patched[domain + 16] = (domain, 0, None, None, None)
+        self.assertFalse(verify(image, patched, domain, callback, (1, 7), 'VFS'))
+        patched = dict(fixups)
+        patched[start + 32] = (callback, 1, 2, 10942, 0)
+        self.assertFalse(verify(image, patched, domain, callback, (1, 7), 'VFS'))
+
     def test_unresolved_rebased_targets_keep_each_consumer(self):
         report = {
             'inputs': {'entry': 'com.apple.kernel'},

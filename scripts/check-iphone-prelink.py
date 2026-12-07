@@ -346,6 +346,87 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
     return accepted, unavailable
 
 
+def verify_smr_domain(kernel, fixups, address, initializer, stages, label):
+    # ac9718fb osfmk/kern/smr.h:798-857: struct smr is 64-byte aligned,
+    # with two initial clock sequences, three zero words and a 24-byte name.
+    expected = struct.pack('<5Q24s', 2, 2, 0, 0, 0, label.encode('ascii'))
+    section = kernel.section(address)
+    if (address % len(expected) or section is None
+            or (section['segment'], section['name']) != ('__DATA', '__data')
+            or address + len(expected) > section['va'] + section['size']
+            or kernel.read(address, len(expected)) != expected
+            or any(address <= site < address + len(expected) for site in fixups)):
+        return False
+
+    # startup.h:845-870 and smr.h:840-848: the same domain must be the
+    # argument to the real initializer at both TUNABLES and ZALLOC.
+    found = defaultdict(list)
+    for site, pointer in fixups.items():
+        if pointer != (address, 0, None, None, None):
+            continue
+        section = kernel.section(site)
+        if section is None or section['name'] != '__init_entry_set':
+            continue
+        entry = site - 16
+        if entry < section['va'] or (entry - section['va']) % 24:
+            continue
+        callback = fixups.get(site - 8)
+        phase, rank = struct.unpack('<II', kernel.read(entry, 8))
+        if (callback is not None and callback[:3] == (initializer, 1, 0)
+                and rank == 0xffffffff):
+            found[phase].append(entry)
+    return len(found) == len(stages) and all(len(found[phase]) == 1 for phase in stages)
+
+
+def bind_reviewed_vfs_smr(config, donor, donor_kernel, native, pairing, missing):
+    from fileset_emit import validate_map
+
+    inputs = validate_map(donor.data, native.data, pairing)
+    if inputs['kernelcache_sha256'] != config['kernelcache_sha256']:
+        raise ValueError('Reviewed VFS SMR domain uses a different KernelCache')
+
+    address = config['address']
+    key = hex(address)
+    if key not in missing:
+        return [], {}
+    symbol = '__vfs_smr'  # The object, not the C pointer vfs_smr.
+    stages = (1, 7)  # STARTUP_SUB_TUNABLES, STARTUP_SUB_ZALLOC at the pinned source.
+    original_init = config['initializer']
+    starts = sorted(set(donor_kernel.function_starts()))
+    index = bisect_right(starts, original_init)
+    section = donor_kernel.section(original_init)
+    if (not index or starts[index - 1] != original_init or section is None
+            or (section['segment'], section['name']) != ('__TEXT_EXEC', '__text')):
+        raise ValueError('Reviewed VFS SMR initializer is not a donor function')
+    end = section['va'] + section['size']
+    if index < len(starts):
+        end = min(end, starts[index])
+    if (end - original_init != config['initializer_size']
+            or hashlib.sha256(donor_kernel.read(original_init, end - original_init)).hexdigest()
+            != config['initializer_sha256']):
+        raise ValueError('Reviewed VFS SMR donor initializer bytes differ')
+    if not verify_smr_domain(donor_kernel, donor.fixups(), address, original_init, stages, 'VFS'):
+        raise ValueError('Reviewed donor VFS SMR state or startup registrations differ')
+
+    locations = defaultdict(set)
+    for va, names in native.symbols().items():
+        for name in names:
+            locations[name].add(va)
+    domains, initializers = locations[symbol], locations['___smr_domain_init']
+    if len(domains) != 1 or len(initializers) != 1:
+        return [], {symbol: 'native SMR object or initializer is absent or ambiguous'}
+    target, = domains
+    initializer, = initializers
+    if (initializer not in set(native.function_starts())
+            or not verify_smr_domain(native, native.fixups(), target, initializer, stages, 'VFS')):
+        return [], {symbol: 'native SMR object lacks the reviewed state or startup registrations'}
+    if key in pairing['functions'] or key in pairing['data']:
+        raise ValueError(f'Refuse to overwrite an existing binding at {key}')
+    pairing['data'][key] = {'native': hex(target), 'name': symbol,
+                            'how': 'reviewed-vfs-smr-startup-domain'}
+    return [symbol], {}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -451,6 +532,7 @@ def main():
             native_image = Image(native.read_bytes())
             globals_config = tomllib.loads(config_path.with_name('ossymbol-globals.toml').read_text())
             functions_config = tomllib.loads(config_path.with_name('reviewed-functions.toml').read_text())
+            smr_config = tomllib.loads(config_path.with_name('vfs-smr.toml').read_text())
             try:
                 accepted, unavailable = bind_native_metaclass_slots(
                     config, original, donor_kernel, native_image, pairing, missing)
@@ -458,6 +540,8 @@ def main():
                     globals_config, original, donor_kernel, native_image, pairing, missing)
                 accepted_functions, unavailable_functions = bind_reviewed_functions(
                     functions_config, original, donor_kernel, native_image, pairing, missing)
+                accepted_smr, unavailable_smr = bind_reviewed_vfs_smr(
+                    smr_config, original, donor_kernel, native_image, pairing, missing)
             except (ValueError, struct.error) as error:
                 parser.error(str(error))
             print(json.dumps({'verified_metaclass_slots': accepted, 'unavailable_metaclass_slots': unavailable}),
@@ -466,7 +550,9 @@ def main():
                               'unavailable_ossymbol_globals': unavailable_globals}), flush=True)
             print(json.dumps({'verified_function_bindings': accepted_functions,
                               'unavailable_function_bindings': unavailable_functions}), flush=True)
-            if accepted or accepted_globals or accepted_functions:
+            print(json.dumps({'verified_vfs_smr': accepted_smr, 'unavailable_vfs_smr': unavailable_smr}),
+                  flush=True)
+            if accepted or accepted_globals or accepted_functions or accepted_smr:
                 reviewed_map = output_dir / 'kernel.reviewed.map.json'
                 reviewed_output = output_dir / 'kernel.reviewed.macho'
                 reviewed_map.write_text(json.dumps(pairing, indent=2) + '\n')

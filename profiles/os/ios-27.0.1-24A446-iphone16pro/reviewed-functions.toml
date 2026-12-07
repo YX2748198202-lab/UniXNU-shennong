@@ -1,6 +1,7 @@
-# Whole function bodies match the reviewed printf/vprintf records in the pinned
+# Whole function bodies match the reviewed records in the pinned
 # XnuPrelink 440589b0, fixtures/fileset-24A446-symbols.json. That fixture pins a
 # different collection digest. The addresses below were read from this donor.
+# Entries without an exact fixture match have independent caller or data-flow evidence.
 kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
 
 [[function]]
@@ -16,3 +17,84 @@ address = 0xfffffff00abe36d4
 size = 36
 sha256 = "7a7c5dafbe7f84f5eda81981230c2cb2c4a3432432ec2a1be3192f236a9eb51f"
 source = "osfmk/kern/printf.c:914-919 at ac9718fb"
+
+# The donor uses the map header page shift and returns the mask, not the
+# page size. Keep the native map layout and its own NULL-map page shift.
+[[function]]
+symbol = "_vm_map_page_mask"
+address = 0xfffffff00ac991f8
+size = 36
+sha256 = "2f6fec562b8d4b942dbabb093a78571b830b4bdf3e9034964852bb7ddac7fbe5"
+source = "osfmk/vm/vm_map.c:20769-20774 and osfmk/vm/vm_map_xnu.h:1295-1310 at ac9718fb"
+
+# The donor wrapper zeroes x4 and branches to the five-argument function
+# that validates ctx, handles a start vnode, and returns the namei result.
+[[function]]
+symbol = "_vnode_lookup"
+address = 0xfffffff00ada1af4
+size = 12
+sha256 = "29a3d38acb8a600e9719f081fad28d27a3bb22e4b4d88cbbf6894ca8e48a25eb"
+source = "bsd/vfs/vfs_subr.c:7746-7805 at ac9718fb"
+
+# The donor uses SYSCTL_OUT and then SYSCTL_IN only when the first call
+# succeeds and newptr is set. The callback slots agree with sysctl_req.
+[[function]]
+symbol = "_sysctl_handle_opaque"
+address = 0xfffffff00b0fca08
+size = 128
+sha256 = "6a60420abb167cd0490c14ac86d48fd70d4112284df11dde1489d7b4921c0078"
+source = "bsd/kern/kern_newsysctl.c:557-578,1560-1565 and bsd/sys/sysctl.h:214-225 at ac9718fb"
+
+# APFS pairs entry into this SMR read-side section with the release store
+# and preemption enable below. The native entry uses its own per-CPU layout.
+[[function]]
+symbol = "_smr_leave"
+address = 0xfffffff00ac061f4
+size = 80
+sha256 = "f930fe3cf2c48b6ca261987644cb89d3b09db174556a86f3d21864c5bd7d61b7"
+source = "osfmk/kern/smr.c:665-688 and config/Private.exports:1390 at ac9718fb"
+
+# CoreCrypto's authenticated startup logging import reaches this wrapper.
+# Its varargs, optional interrupt-masked output and OS_LOG forwarding match
+# the pinned ARM kprintf implementation.
+[[function]]
+symbol = "_kprintf"
+address = 0xfffffff00b3d1c74
+size = 400
+sha256 = "2da0f6307add7975cd660fbc3cc8f1504299ec32c4b984c8bb187f69c4aff0d0"
+source = "pexpert/arm/pe_kprintf.c:97-158 and config/Libkern.exports:733 at ac9718fb"
+
+# Independent donor table readback confirms all 256 reflected CRC-32
+# entries. The loop inverts the 32-bit seed and result and uses a size_t count.
+[[function]]
+symbol = "_crc32"
+address = 0xfffffff00ad71480
+size = 56
+sha256 = "d65de3245a3f10c0c4a5ada05a183575313e92c5be994464de50e05544fe844e"
+source = "bsd/libkern/crc32.c:25-38,92-105 and config/Libkern.exports:698 at ac9718fb"
+
+# AppleARMPlatform and AppleARMWatchdogTimer consume the logical index,
+# loaded by the donor from the current thread via TPIDR_EL1.
+[[function]]
+symbol = "_cpu_number"
+address = 0xfffffff00ad3d804
+size = 16
+sha256 = "7a19bae6d03d743d2533c0a4a80daae82d83cc1f203fead056edf43aaab50ae4"
+source = "osfmk/arm/cpu_common.c:880-884 and osfmk/arm/thread.h:160-164 at ac9718fb"
+
+# The same topology record shows the CPU array/count and its next u32 field.
+# One API maps a device-tree CPU reg to an index (or -1); the other returns
+# max_cpu_id. Consumers check the sign and allocate max_cpu_id + 1 entries.
+[[function]]
+symbol = "_ml_get_cpu_number"
+address = 0xfffffff00ad46814
+size = 92
+sha256 = "e443447b1594d6a28695577bbfe5bd7c80998c8191d41f7b53fa009fe88a0342"
+source = "osfmk/arm64/machine_routines.c:1414-1426 and osfmk/arm/cpu_topology.h:45-49,91-101 at ac9718fb"
+
+[[function]]
+symbol = "_ml_get_max_cpu_number"
+address = 0xfffffff00ad469c8
+size = 16
+sha256 = "2df1ddb4e3bade4aee388f476ec3df2ec4e4001db3285879a2cc04b9cee1bfd9"
+source = "osfmk/arm64/machine_routines.c:1471-1475 and osfmk/arm/cpu_topology.h:91-101 at ac9718fb"
