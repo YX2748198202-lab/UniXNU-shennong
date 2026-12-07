@@ -427,6 +427,35 @@ def bind_reviewed_vfs_smr(config, donor, donor_kernel, native, pairing, missing)
     return [symbol], {}
 
 
+def verify_darwinboot_candidate(upstream, path, report):
+    """Check strict emission and the production parser without qualifying runtime."""
+    if (report.get('format') != 'MH_FILESET' or report.get('mapping_complete') is not True
+            or report.get('candidate_written') is not True or report.get('allow_missing') is not False
+            or report.get('missing') != {} or report.get('stubbed') != {}
+            or report.get('stub_symbol') is not None):
+        raise ValueError('Expected a strict, complete fileset emission without stubs')
+    if not path.is_file() or path.stat().st_size != report.get('candidate_bytes'):
+        raise ValueError('Prelinked fileset is missing or has the wrong size')
+    sha256 = digest(path)
+    if sha256 != report.get('candidate_sha256'):
+        raise ValueError('Prelinked fileset SHA-256 disagrees with emitter report')
+
+    darwinboot = upstream / 'drivers/DarwinBoot'
+    revision = subprocess.check_output(
+        ['git', '-C', upstream, 'rev-parse', 'HEAD:drivers/DarwinBoot'], text=True).strip()
+    for name in ('Test/test-kernel-parser.py', 'DarwinBootPkg/Driver/DarwinBoot.c'):
+        committed = subprocess.check_output(['git', '-C', darwinboot, 'show', f'{revision}:{name}'])
+        if (darwinboot / name).read_bytes() != committed:
+            raise ValueError(f'DarwinBoot parser test input differs from pin: {name}')
+    try:
+        subprocess.run([sys.executable, '-E', darwinboot / 'Test/test-kernel-parser.py', path],
+                       check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f'Pinned DarwinBoot parser exited {error.returncode}: {error.stdout.strip()}') from error
+    return {'darwinboot_parser_accepted': True, 'darwinboot_revision': revision,
+            'sha256': sha256, 'bytes': report['candidate_bytes'], 'runtime_qualified': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -504,6 +533,7 @@ def main():
         "--slide=0", *roots,
     ]
     result = subprocess.run([*command, "--output", output])
+    emitted = output
     report_path = output.with_suffix(".json")
     if report_path.is_file():
         report = json.loads(report_path.read_text())
@@ -557,6 +587,7 @@ def main():
                 reviewed_output = output_dir / 'kernel.reviewed.macho'
                 reviewed_map.write_text(json.dumps(pairing, indent=2) + '\n')
                 result = subprocess.run([*command, '--fileset-map', reviewed_map, '--output', reviewed_output])
+                emitted = reviewed_output
                 reviewed_report_path = reviewed_output.with_suffix('.json')
                 if reviewed_report_path.is_file():
                     reviewed = json.loads(reviewed_report_path.read_text())
@@ -568,7 +599,15 @@ def main():
                     if reviewed['missing']:
                         print(json.dumps({'reviewed_remaining_targets': unresolved_targets(
                             reviewed, pairing, donor_kernel)}, sort_keys=True), flush=True)
-    return result.returncode
+    if result.returncode:
+        return result.returncode
+    try:
+        emitted_report = json.loads(emitted.with_suffix('.json').read_text())
+        print(json.dumps(verify_darwinboot_candidate(upstream, emitted, emitted_report),
+                         sort_keys=True), flush=True)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.error(f'DarwinBoot host parser verification failed: {error}')
+    return 0
 
 
 if __name__ == "__main__":

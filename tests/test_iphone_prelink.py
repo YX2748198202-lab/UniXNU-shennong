@@ -1,9 +1,12 @@
 import hashlib
 import importlib.util
 import os
+import shutil
 from pathlib import Path
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -25,6 +28,82 @@ class OriginalKernelFixture:
 
 
 class IPhonePrelinkTests(unittest.TestCase):
+    def test_darwinboot_parser_acceptance_requires_exact_strict_output(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            path = folder / 'kernel.macho'
+            path.write_bytes(b'fileset fixture')
+            report = {'format': 'MH_FILESET', 'mapping_complete': True,
+                      'candidate_written': True, 'allow_missing': False,
+                      'missing': {}, 'stubbed': {}, 'candidate_bytes': path.stat().st_size,
+                      'candidate_sha256': module.digest(path)}
+            for override in ({'candidate_written': False}, {'allow_missing': True},
+                             {'missing': {'owner': {'0x1': 1}}}, {'stubbed': {'owner': {'0x1': 1}}},
+                             {'stub_symbol': 'stub'}, {'candidate_sha256': 'wrong'}, {'candidate_bytes': 0}):
+                with self.subTest(override=override), patch.object(module.subprocess, 'run') as spawn:
+                    with self.assertRaises(ValueError):
+                        module.verify_darwinboot_candidate(folder, path, report | override)
+                    spawn.assert_not_called()
+
+            darwinboot = folder / 'drivers/DarwinBoot'
+            for rel in ('Test/test-kernel-parser.py', 'DarwinBootPkg/Driver/DarwinBoot.c'):
+                file = darwinboot / rel
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b'pinned contents')
+            with patch.object(module.subprocess, 'check_output',
+                              side_effect=['pin\n', b'pinned contents', b'pinned contents']), \
+                    patch.object(module.subprocess, 'run') as spawn:
+                verified = module.verify_darwinboot_candidate(folder, path, report)
+                spawn.assert_called_once_with([sys.executable, '-E', darwinboot / 'Test/test-kernel-parser.py',
+                                               path], check=True, stdout=subprocess.PIPE,
+                                               stderr=subprocess.STDOUT, text=True)
+                self.assertTrue(verified['darwinboot_parser_accepted'])
+                self.assertFalse(verified['runtime_qualified'])
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE') and shutil.which('clang'),
+                         'requires the pinned DarwinBoot parser and clang')
+    def test_darwinboot_parser_reads_fileset_membership(self):
+        upstream = Path(os.environ['UNIXNU_SOURCE'])
+        base, length, member = 0xfffffff007004000, 8192, 4096
+        subtype = 0x80000002
+
+        def segment(va, offset, size):
+            return struct.pack('<II16sQQQQIIII', 0x19, 72, b'__TEXT', va, size,
+                               offset, size, 5, 5, 0, 0)
+
+        def header(kind, flags, *commands):
+            size = sum(map(len, commands))
+            return struct.pack('<8I', 0xfeedfacf, 0x100000c, subtype, kind,
+                               len(commands), size, flags, 0) + b''.join(commands)
+
+        thread = bytearray(288)
+        struct.pack_into('<4I', thread, 0, 5, 288, 6, 68)
+        struct.pack_into('<Q', thread, 272, base + member + 1024)
+        entry = struct.pack('<IIQQII24s', 0x80000035, 56, base + member,
+                            member, 32, 0, b'com.apple.kernel')
+        container = header(12, 0, segment(base, 0, length), thread, entry)
+        nested = header(2, 0x80000000, segment(base + member, member, member), thread)
+        payload = bytearray(length)
+        payload[:len(container)] = container
+        payload[member:member + len(nested)] = nested
+        report = {'format': 'MH_FILESET', 'mapping_complete': True,
+                  'candidate_written': True, 'allow_missing': False,
+                  'missing': {}, 'stubbed': {}, 'candidate_bytes': length}
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / 'fixture.macho'
+            path.write_bytes(payload)
+            report['candidate_sha256'] = module.digest(path)
+            verified = module.verify_darwinboot_candidate(upstream, path, report)
+            self.assertTrue(verified['darwinboot_parser_accepted'])
+            self.assertFalse(verified['runtime_qualified'])
+
+            # A matching file hash cannot hide a shifted entry VA.
+            struct.pack_into('<Q', payload, 32 + 72 + 288 + 8, base + member + 8)
+            path.write_bytes(payload)
+            report['candidate_sha256'] = module.digest(path)
+            with self.assertRaisesRegex(ValueError, 'Pinned DarwinBoot parser exited 1'):
+                module.verify_darwinboot_candidate(upstream, path, report)
+
     def test_vfs_smr_needs_object_and_both_chained_startup_entries(self):
         domain, callback, start = 0x2000, 0x4000, 0x8000
         data = struct.pack('<5Q24s', 2, 2, 0, 0, 0, b'VFS')

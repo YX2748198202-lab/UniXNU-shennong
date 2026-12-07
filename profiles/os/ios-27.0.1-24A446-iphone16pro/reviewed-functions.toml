@@ -98,3 +98,37 @@ address = 0xfffffff00ad469c8
 size = 16
 sha256 = "2df1ddb4e3bade4aee388f476ec3df2ec4e4001db3285879a2cc04b9cee1bfd9"
 source = "osfmk/arm64/machine_routines.c:1471-1475 and osfmk/arm/cpu_topology.h:91-101 at ac9718fb"
+
+# Three distinct operations in the pinned donor: physical ID to cluster,
+# MPIDR to logical CPU, and MPIDR to cluster. All resolve through the same
+# donor topology table, but the native implementations use their own table.
+[[function]]
+symbol = "_ml_get_cluster_number"
+address = 0xfffffff00ad46870
+size = 124
+sha256 = "2aef9cd97e765fcf3da5bc8910c6ef6790704275efa19e72c41328f3bb865024"
+source = "osfmk/arm64/machine_routines.c:1414-1439, osfmk/arm/cpu_topology.h:45-49 and config/Private.arm64.exports:79 at ac9718fb"
+
+[[function]]
+symbol = "_ml_get_cpu_number_local"
+address = 0xfffffff00ad468ec
+size = 92
+sha256 = "5fba3fdb7fbc352d2a4bcb18c04e187f1ad17ed1f0c591556aba86487a588f25"
+source = "osfmk/arm64/machine_routines.c:1414-1426,1441-1454 and config/Private.arm64.exports:82 at ac9718fb"
+
+[[function]]
+symbol = "_ml_get_cluster_number_local"
+address = 0xfffffff00ad46948
+size = 128
+sha256 = "0f9271d4a50cd9f830c72ad7d4948057004c39b9c102e170091595c3cd9d5ef8"
+source = "osfmk/arm64/machine_routines.c:1429-1439,1456-1469 and config/Private.arm64.exports:83 at ac9718fb"
+
+# The donor wrapper supplies two null optional out-pointers. Its callee
+# resolves the descriptor in the context process, gets the vnode iocount,
+# drops the fileproc, and fills the third argument only on success.
+[[function]]
+symbol = "_vnode_getfromfd"
+address = 0xfffffff00adb0fbc
+size = 16
+sha256 = "485ce019828b23c9423d0e7f599d2427ca81cfe2432a2a6f455d7baf0e062467"
+source = "bsd/vfs/vfs_syscalls.c:4245-4282 and config/Private.exports:1267 at ac9718fb"

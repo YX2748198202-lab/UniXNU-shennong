@@ -14,6 +14,7 @@
 - **VM/VFS/sysctl 绑定复验。** [macOS 47851262283](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47851262283)（`941dea7472417a4cf983bb551459242346e64e25`）的原生文件通过入口审核，`vm_map_page_mask`、`vnode_lookup`、`sysctl_handle_opaque` 各闭合一处引用：118 → 115。固定 donor 的完整函数指纹、第五参数和 `sysctl_req` 的回调与 `newptr` 布局均已核对。
 - **VFS SMR、日志、CRC 和 CPU 查询复验。** [macOS 47855898030](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47855898030)（`ae28110a2585ec6d23a7a890bc7823b7f9d7bab2`）重新编译、链接并审核 24,372,680 字节的 ARM64e **预链接输入**，SHA-256 `68019d1165eb6b8b82dd8aa405aa3d0c53e89897d419492504377d096dc03a04`。确认 APFS 的两处数据导入指向带 TUNABLES/ZALLOC 注册的原生 `__vfs_smr` 对象，不是指针槽；另验证 `smr_leave`、`kprintf`、`crc32`、`cpu_number`、`ml_get_cpu_number` 和 `ml_get_max_cpu_number`。本批实际闭合 19 处：115 → **96**，余 86 个函数入口和一个数据目标，22 项依赖闭包不变。严格预链接退出 1、`candidate_written=false`、`runtime_qualified=false`；主机回归 31 项，Porting Record 14 个领域。未触碰手机。
 - **边界及下一项。** 看门狗的 `function-panic_notify` 注册所需数据对象仍 UNKNOWN；`mach_continuous_time` 的原厂实现读取 Apple 专有计数器，不以同名函数冒充相同启动和睡眠语义。新一轮从这 96 处开始。固定 DarwinBoot `5243c68e` 的 README 称不支持 MH_FILESET，但该提交的 `DarwinBoot.c:133-284` 已有根段、成员和入口校验；须对严格发射的实际成品回读，不能据此认定已能引导。
+- **后续批次（待 Runner）。** `ml_get_cluster_number`、`ml_get_cpu_number_local`、`ml_get_cluster_number_local`、`vnode_getfromfd` 通过固定 donor 入口哈希及认证导入审核。原生绑定尚未计入 96。严格发射后校验输出字节数、SHA-256、无未解析/无桩函数，再调用固定 DarwinBoot 的生产解析器。主机测试确认有效 ARM64e fileset 通过、篡改成员地址（即使重新算 hash）拒绝；未测试实际 24A446 成品。余项中 AMFI 37 处、APFS 16 处、AppleARMPlatform 14 处，应按实际接口成组处理。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 

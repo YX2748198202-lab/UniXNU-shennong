@@ -6,6 +6,7 @@
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回，本轮不复测。
 - **同步。** [PR #72](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/72) 对应这两轮已核验的改进；构建和交付 SHA 见[正式内核接力](engineering-state.md#iphone-24a446-正式内核接力)。
 - **下一步。** 以 96 处实际残余为准，先审查其调用 ABI，不跳过安全相关依赖。链接闭合后核验 DarwinBoot 装载、正常 Payload 和 arm64e 硬件约束，再安排真机临时启动。
+- **在做。** 下一批的四项 ARM 拓扑与 VFS 描述符入口已通过 donor 指纹和原始认证导入检查，原生 XNU 绑定及实际引用数待 macOS 输出。严格发射后新增 DarwinBoot 文件回读，主机正反夹具已通过。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 
