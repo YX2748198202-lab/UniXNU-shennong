@@ -2,10 +2,7 @@
 
 Xiaomi 14 Pro（23116PN5BC / shennong，SM8650）设备移植。目标供体为 iPhone 16 Pro（iPhone17,1）的 iOS 27.0.1（24A446，ARM64e）原生用户态。当前启动链以 iPadOS 17.7.11（21H461，ARM64）为对照。
 
-2026-12-06，北京时间。**Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）**。源码诊断候选 `8d39b1e6` 在 Xiaomi 14 Pro 上通过原生 VM 交接和控制台帧缓冲写入。原生文字及 BSD 入口待验证。
-UFS、根卷和 iOS 用户态仍待验证。
-
-21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`。正式内核和正常 Payload 仍待验收。
+2026-12-07，北京时间。**当前主线：构建目标 `24A446` ARM64e 内核。** macOS 已完成源码编译与链接；严格预链接在已审核修正后仍有 125 处未解析引用，未产出正式上机候选。旧 `24A446` 混合内核做过真机启动尝试；近期 `21H461` 的 H3/L7 真机进展是对照成果。两者都不代表本路线已进入 BSD、挂载根卷或启动 iOS 用户态。
 
 - [当前进度](docs/PROGRESS.md) · [官方阶段对应关系](docs/bringup.md#官方-bring-up-阶段对应关系)
 - [子系统状态与 Host/Device 证据](porting.toml)

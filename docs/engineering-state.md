@@ -1,12 +1,22 @@
 # UniXNU-shennong 工程状态
 
-## 当前接力点（2026-12-06，北京时间）
+## iPhone 24A446 正式内核接力
+
+2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
+
+- **已验证（L3 的源码子项）。** [macOS Runner 46172507237](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46172507237) 完成 `iPhone17,1/d93ap`、iOS 27.0.1 `24A446` ARM64e 源码编译、链接及入口审核。`python scripts/check-iphone-prelink.py "$UNIXNU_SOURCE" "$SOURCE_OUTPUT"` 在 22 项依赖闭包中报 147 处未解析引用，六项元类槽加入审核映射后剩 129 处，退出 1，`candidate_written=false`、`runtime_qualified=false`。正式 Payload、真机启动和 iOS 用户态均未验证。
+- **历史真机范围。** [旧移植记录 §27、§30](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/acea8aa2dd5d2d591128a572cfdc87802532728b/docs/agent-progress.md#27-2026-11-11-凌晨ios-27-内核首次编译成功fd44-上机) 与 [macOS Runner 42904596191](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/42904596191) 记录了 94,552,064 字节的旧混合内核、192 MiB Payload 和派生诊断镜像的真机尝试。并非小型独立探针，但也不是当前严格预链接路线的候选；未证明完整 iOS 启动。下节 `21H461` 结果只属于 iPadOS 源码对照。
+- **本轮 macOS 构建（L3 源码子项）。** `cd94aceacabbe95a7e513f6b61eb2f5cdd27acfc` 的 [Runner 47809904122](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47809904122) 通过原生 ARM64e 编译、链接和入口审核。构建输入 Mach-O 为 24,372,680 字节，SHA-256 `c3eed23a719566be7bcaeb31fb1abe724c56e9d341cec6a5152525d245b71418`。入口审核读取 TG0/TG1 为 4 KiB，实机先决条件仍待确认。
+- **严格预链接。** `_gIODTPHandleKey`、`_gIOParentMatchKey`、`_gIOAllCPUInitializedKey` 在 donor 与原生 XNU 中均验证了相同初始化，修复四处引用。预链接由 129 降至 125 处未解析引用，涉及 97 个函数入口和两个数据目标。退出 1，`candidate_written=false`，`runtime_qualified=false`。主机 29 项测试和 14 个 Porting Record 领域通过。
+- **下一步。** 按失败报告复核剩余目标的函数签名、数据布局及原生实现，先处理多个模块共用的函数。链接闭合后继续核验 ABI、装载及 arm64e 实机先决条件并构建正常 Payload。当前严格预链接路线真机启动次数为零。
+
+## 21H461 对照记录（2026-12-06，北京时间）
 
 - **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](#源码-xnu-页表与控制台交接候选2026-12-06北京时间)
 
 - **下一步。** 沿同一连续源码内核核对 `PE_init_printf(FALSE)`、视频文字启用和 `kPEAcquireScreen`。用已验证的映射区分文字通道未启用与执行停点，并保留 I/O Kit 返回、BSD 入口和根 I/O 前停点。正式预链接独立验证。
 
-- **正式构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`；未上机。正式内核和正常 Payload 仍待验收，不把此前不同诊断候选的检查点并入当前路径。
+- **对照构建。** 21H461 预链接已产出 51,396,608 字节的实验 Mach-O。报告标记 `loadable=false`、`abi_qualified=false`、`runtime_qualified=false`、`instruction_relocation_complete=false`；未上机。正式内核和正常 Payload 仍待验收，不把此前不同诊断候选的检查点并入当前路径。
 
 - **本轮 GitHub 交付。** [PR #68](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/68) 合入交付提交 `01bfdef62dd0ebb38854e7bbc291bec8c1bc82a7`。已核验远端 `main` 为 `f2cb71c397d5c4f9bf490b9d0458a84b1d962b27`，包含交付提交且文件树一致。14 个 Porting Record 领域、28 项主机回归和 Ubuntu/macOS CI 通过。CI 是配置验证，不包含完整内核构建。
 

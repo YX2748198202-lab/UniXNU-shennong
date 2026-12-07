@@ -186,6 +186,117 @@ def bind_native_metaclass_slots(config, donor, donor_kernel, native, pairing, mi
     return accepted, unavailable
 
 
+def common_pointer_slot(kernel, address):
+    section = kernel.section(address)
+    return (address % 8 == 0 and section is not None
+            and section['segment'] == '__DATA'
+            and section['name'] in ('__common', '__bss')
+            and address + 8 <= section['va'] + section['size'])
+
+
+def ossymbol_initializer(kernel, store, address, constructor, literal, *, lower_bound=0):
+    """Recognize a straight-line x0 literal, direct factory call, and x0 store."""
+    from kc_image import scan
+
+    if store % 4:
+        return False
+    for span in (20, 16):
+        start = store + 4 - span
+        text = kernel.section(start)
+        if (start < lower_bound or text is None or text['segment'] not in ('__TEXT_EXEC', '__TEXT')
+                or text['name'] != '__text' or store + 4 > text['va'] + text['size']):
+            continue
+        code = kernel.read(start, span)
+        *setup, _, page, save = struct.unpack('<' + 'I' * (span // 4), code)
+        if (page & 0x9f000000 != 0x90000000 or save & 0xffc0001f != 0xf9000000
+                or page & 31 == 31 or page & 31 != (save >> 5) & 31):
+            continue
+        if (span == 20 and setup[0] & 0x9f00001f == 0x90000000
+                and setup[1] & 0xffc003ff == 0x91000000):
+            literal_site = (start + 4, 'add')
+        elif span == 16 and setup[0] & 0x9f00001f == 0x10000000:
+            literal_site = (start, 'adr')
+        elif (span == 20 and setup[0] & 0x9f00001f == 0x10000000
+              and setup[1] == 0xd503201f):
+            literal_site = (start, 'adr')
+        else:
+            continue
+        calls, refs, _ = scan(code, start)
+        if (calls == [(store - 8, constructor, True)] and len(refs) == 2
+                and (refs[0][0], refs[0][2]) == literal_site
+                and kernel.cstring(refs[0][1]) == literal and refs[1] == (store, address, 'ldst')):
+            return True
+    return False
+
+
+def verify_donor_ossymbol_global(entry, constructor, kernel, fixups):
+    address = entry['address']
+    if not common_pointer_slot(kernel, address) or address in fixups:
+        raise ValueError(f"{entry['symbol']}: invalid donor OSSymbol storage")
+    if not ossymbol_initializer(kernel, entry['store'], address, constructor, entry['literal']):
+        raise ValueError(f"{entry['symbol']}: donor OSSymbol initializer differs")
+
+
+def native_ossymbol_initializer(native, entry, slot, names, function_starts):
+    # The same symbol name in BSS does not establish that it is initialized.
+    initializer = names[entry['native_initializer']]
+    factory = names['__ZN8OSSymbol17withCStringNoCopyEPKc']
+    if len(initializer) != 1 or len(factory) != 1:
+        return False
+    start, = initializer
+    constructor, = factory
+    text = native.section(start)
+    if (text is None or text['segment'] not in ('__TEXT_EXEC', '__TEXT')
+            or text['name'] != '__text' or start not in function_starts
+            or native.section(constructor) != text):
+        return False
+    end = min((address for address in function_starts if address > start),
+              default=text['va'] + text['size'])
+    end = min(end, text['va'] + text['size'])
+    return sum(ossymbol_initializer(native, store, slot, constructor, entry['literal'], lower_bound=start)
+               for store in range(start + 12, end, 4)
+               if struct.unpack('<I', native.read(store, 4))[0] & 0xffc0001f == 0xf9000000) == 1
+
+
+def bind_native_ossymbol_globals(config, donor, donor_kernel, native, pairing, missing):
+    from fileset_emit import validate_map
+
+    inputs = validate_map(donor.data, native.data, pairing)
+    if inputs['kernelcache_sha256'] != config['kernelcache_sha256']:
+        raise ValueError('Reviewed OSSymbol globals use a different KernelCache')
+    donor_fixups, native_fixups = donor.fixups(), native.fixups()
+    function_starts = set(native.function_starts())
+    names = defaultdict(set)
+    for address, symbols in native.symbols().items():
+        for symbol in symbols:
+            names[symbol].add(address)
+
+    accepted, unavailable = [], {}
+    for entry in config['global']:
+        address = hex(entry['address'])
+        if address not in missing:
+            continue
+        verify_donor_ossymbol_global(entry, config['constructor'], donor_kernel, donor_fixups)
+        symbol = entry['symbol']
+        locations = names[symbol]
+        if len(locations) != 1:
+            unavailable[symbol] = 'native symbol is absent or ambiguous'
+            continue
+        slot, = locations
+        if not common_pointer_slot(native, slot) or slot in native_fixups:
+            unavailable[symbol] = 'native symbol is not a plain zero-initialized data slot'
+            continue
+        if address in pairing['functions'] or address in pairing['data']:
+            raise ValueError(f'Refuse to overwrite an existing binding at {address}')
+        if not native_ossymbol_initializer(native, entry, slot, names, function_starts):
+            unavailable[symbol] = 'native literal/factory/store was not uniquely verified'
+            continue
+        pairing['data'][address] = {'native': hex(slot), 'name': symbol,
+                                    'how': 'reviewed-ossymbol-global'}
+        accepted.append(symbol)
+    return accepted, unavailable
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -288,14 +399,20 @@ def main():
             config_path = ROOT / 'profiles/os' / PROFILE / 'metaclass-slots.toml'
             config = tomllib.loads(config_path.read_text())
             missing = {target['donor_va'] for target in detail['unresolved_target_details']}
+            native_image = Image(native.read_bytes())
+            globals_config = tomllib.loads(config_path.with_name('ossymbol-globals.toml').read_text())
             try:
                 accepted, unavailable = bind_native_metaclass_slots(
-                    config, original, donor_kernel, Image(native.read_bytes()), pairing, missing)
+                    config, original, donor_kernel, native_image, pairing, missing)
+                accepted_globals, unavailable_globals = bind_native_ossymbol_globals(
+                    globals_config, original, donor_kernel, native_image, pairing, missing)
             except (ValueError, struct.error) as error:
                 parser.error(str(error))
             print(json.dumps({'verified_metaclass_slots': accepted, 'unavailable_metaclass_slots': unavailable}),
                   flush=True)
-            if accepted:
+            print(json.dumps({'verified_ossymbol_globals': accepted_globals,
+                              'unavailable_ossymbol_globals': unavailable_globals}), flush=True)
+            if accepted or accepted_globals:
                 reviewed_map = output_dir / 'kernel.reviewed.map.json'
                 reviewed_output = output_dir / 'kernel.reviewed.macho'
                 reviewed_map.write_text(json.dumps(pairing, indent=2) + '\n')
@@ -308,6 +425,9 @@ def main():
                         'candidate_written': reviewed['candidate_written'],
                         'runtime_qualified': reviewed['runtime_qualified'],
                     }), flush=True)
+                    if reviewed['missing']:
+                        print(json.dumps({'reviewed_remaining_targets': unresolved_targets(
+                            reviewed, pairing, donor_kernel)}, sort_keys=True), flush=True)
     return result.returncode
 
 

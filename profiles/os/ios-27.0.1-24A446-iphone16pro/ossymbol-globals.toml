@@ -1,0 +1,27 @@
+# Donor OSSymbol factory/store anchors and corresponding pinned public XNU definitions.
+kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+constructor = 0xfffffff00b28ad40
+
+[[global]]
+symbol = "_gIODTPHandleKey"
+literal = "AAPL,phandle"
+address = 0xfffffff00b792378
+store = 0xfffffff00b2bb670
+native_initializer = "__Z17IODeviceTreeAllocPv"
+source = "iokit/Kernel/IODeviceTreeSupport.cpp:93,112,160-161"
+
+[[global]]
+symbol = "_gIOParentMatchKey"
+literal = "IOParentMatch"
+address = 0xfffffff00b792640
+store = 0xfffffff00b2e4384
+native_initializer = "__ZN9IOService10initializeEv"
+source = "iokit/Kernel/IOService.cpp:135,468"
+
+[[global]]
+symbol = "_gIOAllCPUInitializedKey"
+literal = "IOAllCPUInitialized"
+address = 0xfffffff00b794680
+store = 0xfffffff00b2e4b3c
+native_initializer = "__ZN9IOService10initializeEv"
+source = "iokit/Kernel/IOService.cpp:221,607"

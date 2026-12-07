@@ -117,3 +117,80 @@ class IPhonePrelinkTests(unittest.TestCase):
         self.assertEqual(accepted, ['IOCPU'])
         self.assertFalse(unavailable)
         self.assertEqual(pairing['data'][address]['native'], '0x2000')
+
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned XnuPrelink readers')
+    def test_ossymbol_global_requires_equivalent_linked_initializers(self):
+        # x0 points at the literal at 0x1300; BL calls 0x1100;
+        # the returned x0 is stored in the pointer slot at 0x1400.
+        words = (0x90000000, 0x910c0000, 0x9400003e, 0x90000008, 0xf9020100)
+        entry = {'symbol': '_symbol', 'literal': 'key', 'address': 0x1400,
+                 'store': 0x1010, 'native_initializer': '_init'}
+        constructor = 0x1100
+
+        class Fixture:
+            def __init__(self, data):
+                self.data = data
+                self.words = words
+
+            def section(self, va):
+                for name, base, size in (('__text', 0x1000, 0x120), ('__common', 0x1400, 8)):
+                    if base <= va < base + size:
+                        return {'name': name, 'va': base, 'size': size,
+                                'segment': '__TEXT_EXEC' if name == '__text' else '__DATA'}
+
+            def read(self, va, length):
+                return struct.pack('<5I', *self.words)[va - 0x1000:va - 0x1000 + length]
+
+            def cstring(self, va):
+                return 'key' if va == 0x1300 else None
+
+            def fixups(self):
+                return {}
+
+            def symbols(self):
+                return {0x1000: ['_init'], 0x1100: ['__ZN8OSSymbol17withCStringNoCopyEPKc'],
+                        0x1400: ['_symbol']}
+
+            def function_starts(self):
+                return [0x1000, 0x1014, 0x1100]
+
+        donor, native = Fixture(b'donor'), Fixture(b'native')
+        sha = lambda image: hashlib.sha256(image.data).hexdigest()
+        config = {'constructor': constructor, 'global': [entry], 'kernelcache_sha256': sha(donor)}
+        pairing = {'functions': {}, 'data': {},
+                   'inputs': {'kernelcache_sha256': sha(donor), 'native_sha256': sha(native),
+                              'entry': 'com.apple.kernel'}}
+        address = hex(entry['address'])
+        kit = Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink'
+
+        def bind():
+            return module.bind_native_ossymbol_globals(config, donor, donor, native, pairing, {address})
+
+        with patch.object(sys, 'path', [str(kit), *sys.path]):
+            for changes, factory in (({'literal': 'wrong'}, constructor), ({}, constructor + 4)):
+                with self.assertRaisesRegex(ValueError, 'initializer differs'):
+                    module.verify_donor_ossymbol_global(entry | changes, factory, donor, {})
+            with self.assertRaisesRegex(ValueError, 'invalid donor'):
+                module.verify_donor_ossymbol_global(entry, constructor, donor, {0x1400: ()})
+            for index in (2, 4):  # Wrong factory or store address.
+                bad_words = list(words)
+                bad_words[index] ^= 0x400 if index == 4 else 0x1
+                with patch.object(donor, 'words', bad_words):
+                    with self.assertRaisesRegex(ValueError, 'initializer differs'):
+                        bind()
+            for symbols, reason in ((native.symbols() | {0x1410: ['_symbol']}, 'ambiguous'),
+                                    (native.symbols() | {0x1400: [], 0x1410: ['_symbol']}, 'plain')):
+                with patch.object(native, 'symbols', return_value=symbols):
+                    accepted, unavailable = bind()
+                    self.assertFalse(accepted)
+                    self.assertIn(reason, unavailable['_symbol'])
+            with patch.object(native, 'cstring', return_value='different'):
+                accepted, unavailable = bind()
+                self.assertFalse(accepted)
+                self.assertIn('not uniquely verified', unavailable['_symbol'])
+            self.assertFalse(pairing['data'])
+            self.assertEqual(bind(), (['_symbol'], {}))
+            self.assertEqual(pairing['data'][address]['native'], '0x1400')
+            with self.assertRaisesRegex(ValueError, 'Refuse to overwrite'):
+                bind()

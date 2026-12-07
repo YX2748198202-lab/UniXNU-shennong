@@ -1,6 +1,12 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-12-06，北京时间）
+## 当前接力点（2026-12-07，北京时间）
+
+- **目标 iPhone 16 Pro `24A446` ARM64e。** macOS Runner `47809904122` 通过源码编译、链接和入口审核，Mach-O 为 24,372,680 字节。三个 I/O Kit 全局槽在 donor 和原生 XNU 中均通过初始化审核，未解析引用从 129 降至 125。严格预链接退出 1，未生成本路线的真机镜像。
+- **历史真机范围。** 旧 `24A446` 混合内核已做过真机启动尝试。近期 `21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
+- **下一步。** 核对 97 个函数入口和两个数据目标的 ABI。优先从多个模块共享的目标着手。见[正式内核接力](engineering-state.md#iphone-24a446-正式内核接力)。
+
+## 21H461 对照记录（2026-12-06，北京时间）
 
 - **当前实机边界（H3/L7）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](engineering-state.md#源码-xnu-页表与控制台交接候选2026-12-06北京时间)
 
