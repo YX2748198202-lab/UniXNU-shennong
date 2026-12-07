@@ -1,12 +1,12 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-12-07，北京时间）
+## 当前接力点（2026-12-08，北京时间）
 
-- **目标 iPhone 16 Pro `24A446` ARM64e，官方 Bring-up 第 5 阶段（Kernel），目前是 L3 源码构建子项。** macOS 源码编译、链接和入口审核通过。严格预链接未解析引用从 118 降到 115，再到 **96**（86 个函数入口和一个数据目标）。[运行 47855898030](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47855898030) 核对了 VFS SMR 对象与启动记录、日志/CRC/SMR 入口和 CPU 拓扑查询；仍退出 1，未生成完整镜像，本路线实机 0 次。
+- **目标 iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，官方 Bring-up 第 5 阶段（Kernel），目前是 L3 源码构建子项。** [macOS 47860072670](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47860072670) 完成源码编译、链接和入口审核，四个原生 CPU/cluster 和 VFS 绑定把严格预链接缺口从 96 降到 **92**（82 个函数入口和一个数据目标）。预链接仍退出 1，未生成镜像，本路线实机 0 次。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回，本轮不复测。
-- **同步。** [PR #72](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/72) 对应这两轮已核验的改进；构建和交付 SHA 见[正式内核接力](engineering-state.md#iphone-24a446-正式内核接力)。
-- **下一步。** 以 96 处实际残余为准，先审查其调用 ABI，不跳过安全相关依赖。链接闭合后核验 DarwinBoot 装载、正常 Payload 和 arm64e 硬件约束，再安排真机临时启动。
-- **在做。** 下一批的四项 ARM 拓扑与 VFS 描述符入口已通过 donor 指纹和原始认证导入检查，原生 XNU 绑定及实际引用数待 macOS 输出。严格发射后新增 DarwinBoot 文件回读，主机正反夹具已通过。
+- **同步。** [PR #72](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/72) 已合入并核验 GitHub `main` 为 `64e566f4523fa424189312621680a402c6e9b87f`。[PR #73](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/73) 对应 96 → 92 的验证和 DarwinBoot 主机回读。
+- **下一步。** 用这轮的 92 处实际残余按调用 ABI 和平台语义成组处理；不使用空实现或跳过签名检查。严格闭合后核验同一成品的 DarwinBoot 解析、正常 Payload 和 arm64e 硬件约束，再安排真机临时启动。
+- **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 

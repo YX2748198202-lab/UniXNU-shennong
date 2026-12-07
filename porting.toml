@@ -3333,10 +3333,10 @@ paths = ["profiles/os/ios-27*", "donors/*", "scripts/check-iphone-prelink.py", "
 inputs = ["iPhone17,1 d93ap iOS 27.0.1 24A446 with pinned public XNU sources and matching donor metadata."]
 configuration = ["Independent arm64e profile with 4 KiB page target. The default iPadOS profile is a separate host baseline."]
 procedure = ["Resolve the named profile in isolated UniXNU, build the source kernel and inspect prelink inputs against the selected donor."]
-findings = ["Pinned macOS Actions verified the 24A446 ARM64e source build, linkage and entry. Reviewed bindings reduced the strict 22-member dependency closure from 147 to 118, then to 115 in run 47851262283 and 96 in run 47855898030. The latter verified the original VFS SMR object and both native startup registrations plus the reviewed SMR, logging, CRC and topology functions. The Apple hardware clock and watchdog notification data object are still unqualified. The 21H461 diagnostic kernel is the separate iPadOS control.", "Four additional topology/VFS functions match the pinned donor digests and authenticated imports; native resolution is pending. Strict output now uses an exact-hash DarwinBoot parser readback without qualifying runtime; valid and invalid host fixtures passed."]
+findings = ["Pinned macOS Actions verified the 24A446 ARM64e source build, linkage and entry. Reviewed bindings reduced the strict 22-member dependency closure from 147 to 118, then to 115 in run 47851262283 and 96 in run 47855898030. The latter verified the original VFS SMR object and both native startup registrations plus the reviewed SMR, logging, CRC and topology functions. The Apple hardware clock and watchdog notification data object are still unqualified. The 21H461 diagnostic kernel is the separate iPadOS control.", "Run 47860072670 verified four native topology/VFS bindings and reduced the same closure from 96 to 92 unresolved sites. Strict output now uses an exact-hash DarwinBoot parser readback without qualifying runtime; valid and invalid host fixtures passed."]
 completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
 limits = ["Status applies to host profile and source-kernel checks only. No packaged 24A446 candidate from the current strict-prelink route has been tested on shennong. Historical mixed-kernel boot attempts are recorded separately. No iPhone userland execution has been observed."]
-next_action = ["Verify the remaining 86 function targets and one data target. Resolve strict prelink, check the exact fileset against the pinned loader, then qualify the normal payload and arm64e hardware prerequisites."]
+next_action = ["Verify the remaining 82 function targets and one data target. Resolve strict prelink, check the exact fileset against the pinned loader, then qualify the normal payload and arm64e hardware prerequisites."]
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
@@ -3372,6 +3372,13 @@ reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47
 revision = "ae28110a2585ec6d23a7a890bc7823b7f9d7bab2"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset followed by check-iphone-prelink.py UNIXNU OUTPUT"
 result = "2026-12-07 Beijing time. Native 24,372,680-byte ARM64e input SHA-256 68019d1165eb6b8b82dd8aa405aa3d0c53e89897d419492504377d096dc03a04. Source build and entry audit passed. Six function bindings and the VFS SMR domain resolved 19 additional sites. Strict prelink exited 1 with 96 sites across 87 targets; candidate_written=false, runtime_qualified=false. No boot image or device test."
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47860072670"
+revision = "1a09933e8d1eeb3f6e680e84b1cedc2ad8725d37"
+command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset followed by check-iphone-prelink.py UNIXNU OUTPUT"
+result = "2026-12-08 Beijing time. Source XNU build and entry audit passed. ARM64e prelink input: 24,372,680 bytes, SHA-256 4f22c4a82ba1db007be8f1b348e915d832bd5f8c439b0f057fcca3d648427f6c. Four native topology and VFS descriptor bindings closed four sites. Strict prelink exited 1 with 92 sites across 83 targets; candidate_written=false, runtime_qualified=false. No target fileset parser readback or device test."
 
 [[area.evidence]]
 kind = "host"
