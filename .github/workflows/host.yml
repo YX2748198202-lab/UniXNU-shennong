@@ -25,10 +25,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y device-tree-compiler clang lld llvm build-essential uuid-dev
+          sudo apt-get install -y device-tree-compiler mtools clang lld llvm build-essential uuid-dev
       - name: Install DTC on macOS
         if: runner.os == 'macOS'
-        run: brew install dtc
+        run: brew install dtc mtools
       - name: Fetch pinned UniXNU
         shell: bash
         run: |
