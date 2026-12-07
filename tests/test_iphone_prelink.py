@@ -194,3 +194,61 @@ class IPhonePrelinkTests(unittest.TestCase):
             self.assertEqual(pairing['data'][address]['native'], '0x1400')
             with self.assertRaisesRegex(ValueError, 'Refuse to overwrite'):
                 bind()
+
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned XnuPrelink readers')
+    def test_reviewed_function_binding_checks_body_and_unique_native_entry(self):
+        body = bytes.fromhex('7f2303d5ff0f5fd6')
+        entry = {'address': 0x1000, 'symbol': '_printf', 'size': len(body),
+                 'sha256': hashlib.sha256(body).hexdigest()}
+
+        class FunctionFixture:
+            def __init__(self, data, start):
+                self.data = data
+                self.start = start
+
+            def function_starts(self):
+                return [self.start, self.start + len(body)]
+
+            def section(self, address):
+                if self.start <= address < self.start + 0x100:
+                    return {'segment': '__TEXT_EXEC', 'name': '__text',
+                            'va': self.start, 'size': 0x100}
+                return None
+
+            def read(self, address, length):
+                offset = address - self.start
+                return body[offset:offset + length]
+
+            def symbols(self):
+                return {self.start: ['_printf']}
+
+        donor = FunctionFixture(b'donor', 0x1000)
+        native = FunctionFixture(b'native', 0x2000)
+        sha = lambda image: hashlib.sha256(image.data).hexdigest()
+        config = {'function': [entry], 'kernelcache_sha256': sha(donor)}
+        pairing = {'functions': {}, 'data': {},
+                   'inputs': {'kernelcache_sha256': sha(donor), 'native_sha256': sha(native),
+                              'entry': 'com.apple.kernel'}}
+        kit = Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink'
+
+        def bind():
+            return module.bind_reviewed_functions(config, donor, donor, native, pairing, {'0x1000'})
+
+        with patch.object(sys, 'path', [str(kit), *sys.path]):
+            with patch('fileset_names.external_definitions', return_value={'_printf': 0x2000}):
+                with patch.object(donor, 'read', return_value=bytes(len(body))):
+                    with self.assertRaisesRegex(ValueError, 'function bytes differ'):
+                        bind()
+                with patch.object(native, 'function_starts', return_value=[0x2004]):
+                    accepted, unavailable = bind()
+                    self.assertFalse(accepted)
+                    self.assertIn('unique native function entry', unavailable['_printf'])
+                with patch.object(native, 'symbols', return_value={0x2000: ['_printf'], 0x2004: ['_printf']}):
+                    accepted, unavailable = bind()
+                    self.assertFalse(accepted)
+                    self.assertIn('unique native function entry', unavailable['_printf'])
+                self.assertEqual(bind(), (['_printf'], {}))
+                self.assertEqual(pairing['functions']['0x1000']['native'], '0x2000')
+                with self.assertRaisesRegex(ValueError, 'Refuse to overwrite'):
+                    bind()

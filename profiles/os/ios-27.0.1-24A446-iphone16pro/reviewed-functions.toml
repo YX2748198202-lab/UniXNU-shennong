@@ -1,0 +1,18 @@
+# Whole function bodies match the reviewed printf/vprintf records in the pinned
+# XnuPrelink 440589b0, fixtures/fileset-24A446-symbols.json. That fixture pins a
+# different collection digest. The addresses below were read from this donor.
+kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+
+[[function]]
+symbol = "_printf"
+address = 0xfffffff00abe3554
+size = 56
+sha256 = "fc40ae160d329d2103fe9e9278509ed29d360daa7f457b36a61ddb3db9e4b7d4"
+source = "osfmk/kern/printf.c:900-912 at ac9718fb"
+
+[[function]]
+symbol = "_vprintf"
+address = 0xfffffff00abe36d4
+size = 36
+sha256 = "7a7c5dafbe7f84f5eda81981230c2cb2c4a3432432ec2a1be3192f236a9eb51f"
+source = "osfmk/kern/printf.c:914-919 at ac9718fb"
