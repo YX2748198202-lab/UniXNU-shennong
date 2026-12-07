@@ -1,0 +1,10 @@
+# The two APFS fixups point to the VFS SMR object, not the pointer vfs_smr.
+# The pinned donor has a 64-byte SMR_DEFINE initializer with name VFS,
+# plus two startup records invoking the same initializer for that object.
+# Public XNU ac9718fb: bsd/vfs/vfs_init.c:112-113, config/Private.exports:1261,
+# osfmk/kern/smr.h:798-857, osfmk/kern/smr.c:532-556.
+kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+address = 0xfffffff00b70c680
+initializer = 0xfffffff00b40cb54
+initializer_size = 248
+initializer_sha256 = "695c5af2d90ac223d65f01c54009263d05089ecb4263e9214592f5c1669529df"
