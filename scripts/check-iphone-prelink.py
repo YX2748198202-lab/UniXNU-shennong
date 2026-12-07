@@ -2,6 +2,7 @@
 """Check strict fileset prelink against the pinned original iPhone KernelCache."""
 
 import argparse
+from bisect import bisect_right
 from collections import Counter, defaultdict
 import hashlib
 import json
@@ -297,6 +298,54 @@ def bind_native_ossymbol_globals(config, donor, donor_kernel, native, pairing, m
     return accepted, unavailable
 
 
+def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missing):
+    from fileset_emit import validate_map
+    from fileset_names import external_definitions
+
+    inputs = validate_map(donor.data, native.data, pairing)
+    if inputs['kernelcache_sha256'] != config['kernelcache_sha256']:
+        raise ValueError('Reviewed functions use a different KernelCache')
+
+    original_starts = sorted(set(donor_kernel.function_starts()))
+    native_starts = set(native.function_starts())
+    definitions = external_definitions(native)
+    locations = defaultdict(set)
+    for address, symbols in native.symbols().items():
+        for symbol in symbols:
+            locations[symbol].add(address)
+    accepted, unavailable = [], {}
+    for entry in config['function']:
+        address = entry['address']
+        key = hex(address)
+        if key not in missing:
+            continue
+        symbol = entry['symbol']
+        section = donor_kernel.section(address)
+        index = bisect_right(original_starts, address)
+        if (not index or original_starts[index - 1] != address or section is None
+                or (section['segment'], section['name']) != ('__TEXT_EXEC', '__text')):
+            raise ValueError(f'{symbol}: reviewed donor function start is absent')
+        end = section['va'] + section['size']
+        if index < len(original_starts):
+            end = min(end, original_starts[index])
+        if (end - address != entry['size']
+                or hashlib.sha256(donor_kernel.read(address, end - address)).hexdigest() != entry['sha256']):
+            raise ValueError(f'{symbol}: reviewed donor function bytes differ')
+        target = definitions.get(symbol)
+        target_section = native.section(target) if target is not None else None
+        if (locations[symbol] != {target} or target not in native_starts or target_section is None
+                or target_section['segment'] not in ('__TEXT_EXEC', '__TEXT')
+                or target_section['name'] != '__text'):
+            unavailable[symbol] = 'unique native function entry was not found'
+            continue
+        if key in pairing['functions'] or key in pairing['data']:
+            raise ValueError(f'Refuse to overwrite an existing binding at {key}')
+        pairing['functions'][key] = {'native': hex(target), 'name': symbol, 'addend': 0,
+                                     'how': 'reviewed-function-by-donor-digest'}
+        accepted.append(symbol)
+    return accepted, unavailable
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -401,18 +450,23 @@ def main():
             missing = {target['donor_va'] for target in detail['unresolved_target_details']}
             native_image = Image(native.read_bytes())
             globals_config = tomllib.loads(config_path.with_name('ossymbol-globals.toml').read_text())
+            functions_config = tomllib.loads(config_path.with_name('reviewed-functions.toml').read_text())
             try:
                 accepted, unavailable = bind_native_metaclass_slots(
                     config, original, donor_kernel, native_image, pairing, missing)
                 accepted_globals, unavailable_globals = bind_native_ossymbol_globals(
                     globals_config, original, donor_kernel, native_image, pairing, missing)
+                accepted_functions, unavailable_functions = bind_reviewed_functions(
+                    functions_config, original, donor_kernel, native_image, pairing, missing)
             except (ValueError, struct.error) as error:
                 parser.error(str(error))
             print(json.dumps({'verified_metaclass_slots': accepted, 'unavailable_metaclass_slots': unavailable}),
                   flush=True)
             print(json.dumps({'verified_ossymbol_globals': accepted_globals,
                               'unavailable_ossymbol_globals': unavailable_globals}), flush=True)
-            if accepted or accepted_globals:
+            print(json.dumps({'verified_function_bindings': accepted_functions,
+                              'unavailable_function_bindings': unavailable_functions}), flush=True)
+            if accepted or accepted_globals or accepted_functions:
                 reviewed_map = output_dir / 'kernel.reviewed.map.json'
                 reviewed_output = output_dir / 'kernel.reviewed.macho'
                 reviewed_map.write_text(json.dumps(pairing, indent=2) + '\n')
