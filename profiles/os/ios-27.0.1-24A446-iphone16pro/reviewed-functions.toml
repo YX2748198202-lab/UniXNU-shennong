@@ -1,4 +1,4 @@
-# Whole function bodies match the reviewed printf/vprintf records in the pinned
+# Whole function bodies match the reviewed records in the pinned
 # XnuPrelink 440589b0, fixtures/fileset-24A446-symbols.json. That fixture pins a
 # different collection digest. The addresses below were read from this donor.
 kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
@@ -16,3 +16,30 @@ address = 0xfffffff00abe36d4
 size = 36
 sha256 = "7a7c5dafbe7f84f5eda81981230c2cb2c4a3432432ec2a1be3192f236a9eb51f"
 source = "osfmk/kern/printf.c:914-919 at ac9718fb"
+
+# The donor uses the map header page shift and returns the mask, not the
+# page size. Keep the native map layout and its own NULL-map page shift.
+[[function]]
+symbol = "_vm_map_page_mask"
+address = 0xfffffff00ac991f8
+size = 36
+sha256 = "2f6fec562b8d4b942dbabb093a78571b830b4bdf3e9034964852bb7ddac7fbe5"
+source = "osfmk/vm/vm_map.c:20769-20774 and osfmk/vm/vm_map_xnu.h:1295-1310 at ac9718fb"
+
+# The donor wrapper zeroes x4 and branches to the five-argument function
+# that validates ctx, handles a start vnode, and returns the namei result.
+[[function]]
+symbol = "_vnode_lookup"
+address = 0xfffffff00ada1af4
+size = 12
+sha256 = "29a3d38acb8a600e9719f081fad28d27a3bb22e4b4d88cbbf6894ca8e48a25eb"
+source = "bsd/vfs/vfs_subr.c:7746-7805 at ac9718fb"
+
+# The donor uses SYSCTL_OUT and then SYSCTL_IN only when the first call
+# succeeds and newptr is set. The callback slots agree with sysctl_req.
+[[function]]
+symbol = "_sysctl_handle_opaque"
+address = 0xfffffff00b0fca08
+size = 128
+sha256 = "6a60420abb167cd0490c14ac86d48fd70d4112284df11dde1489d7b4921c0078"
+source = "bsd/kern/kern_newsysctl.c:557-578,1560-1565 and bsd/sys/sysctl.h:214-225 at ac9718fb"
