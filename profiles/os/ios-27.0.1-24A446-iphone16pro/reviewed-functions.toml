@@ -600,6 +600,44 @@ size = 12
 sha256 = "461f0cd8c82fda303d244bd2e7d866dfa0a3a0e88e4e29eeaa32547988cb1a92"
 source = "bsd/kern/kern_cs.c:1986-1990 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
 
+# These five platform-independent entries are covered by public XNU source
+# and the pinned donor. The Apple-specific _ml_cpu_signal entry is excluded
+# below because its donor body writes Apple's IPI sysregs.
+[[function]]
+symbol = "_kdp_register_callout"
+address = 0xfffffff00ab8e798
+size = 100
+sha256 = "2c0347d736f9953c10fe2db090140514be6d3385e661c9a3b08d088e09df1503"
+source = "osfmk/kern/debug.c:1020-1036 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_ml_stack_remaining"
+address = 0xfffffff00ad449d0
+size = 72
+sha256 = "70c01cf568a210d3abd5353036159dfac4da5df7290c552ff007139d1bec104c"
+source = "osfmk/arm/machine_routines_common.c:1206-1228 at ac9718fb"
+
+[[function]]
+symbol = "_throttle_lowpri_window"
+address = 0xfffffff00ade9170
+size = 20
+sha256 = "1ed89406c290c3a5c7dffebb237da679cfd7c9e871dd2b82fed5bac2343b2254"
+source = "bsd/miscfs/specfs/spec_vnops.c:2558-2562 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_proc_pid"
+address = 0xfffffff00b0dd71c
+size = 120
+sha256 = "1464e4dd2a79f82931b0f0c2e6d234cf464dcbde62e587c76d48b5d82772dfcc"
+source = "bsd/kern/kern_proc.c:1408-1419 at ac9718fb"
+
+[[function]]
+symbol = "_proc_name"
+address = 0xfffffff00b0de1d8
+size = 132
+sha256 = "c4d9c5197bc479af03299f2bfad6e1c52bff9caa00293d193ba4b47c17a90e78"
+source = "bsd/kern/kern_proc.c:1683-1697 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
 # Do not bind _ml_cpu_signal to the donor bytes. Native XNU without HAS_IPI
 # panics there, while the donor writes Apple's fixed IPI sysregs. ArmCpu's
 # standard GIC SGI path is reached through PE_cpu_signal instead.
