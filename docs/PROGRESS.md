@@ -3,11 +3,11 @@
 ## 当前接力点（2026-12-08，北京时间）
 
 - **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段（Kernel），L3 源码构建子项。** 12 月 8 日北京时间 19:15，macOS 通过源码编译、链接和入口审核，验证两处 IOStorageFamily 的原生 DriverKit 绑定。严格预链接 87 → **85** 处未解析引用（75 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。正式镜像尚未生成，本路线实机 0 次。 [macOS 48044264131](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48044264131)
-- **本轮主机和设备连接。** 36 项主机单测及 14 个 Porting Record 领域通过。Windows `adb devices` 与 `fastboot devices` 都返回退出码 0、枚举均为空。供体 `mach_continuous_time` 使用 Apple 专用计数器，SM8650 的跨挂起语义待核验。
-- **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回，本轮不复测。
-- **同步。** PR #77 已合入 GitHub `main` 的 `35e4529fb08dae8c8398a45c23251714b9f29ba8`。GitHub API 与 Git 核验交付提交 `fe1113408042cc1c40209073f314d926362e15f0` 已纳入且文件树一致。 [PR #77](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/77)
-- **下一步。** IOStorageFamily 尚余两个认证虚表目标。结合类和槽位来源成组核对，确认 ABI 与语义后才允许绑定。正式封装需要当前固件的 DRAM 和保留区交接证据。重新连接手机后先采集只读基线。
-- **固件组件（L2）。** UniXNU、UniXNUDxe、UniXNURamDiskDxe、DarwinBoot 已在两个隔离输出目录中构建，四件逐字节一致。OS4 静态树核对拒绝旧板 FD 布局。下一步将四件集成到已上机的 Image 内置 FD 和 RAM 布局，核对最终 FV 与只读 Payload 的 initrd 交接。 [固件组件与装载布局](engineering-state.md#正式固件组件与装载布局2026-12-08)
+- **设备连接。** Windows ADB 已重新识别小米 14 Pro，确认 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽、已启动。普通 shell 读取内存表和 initrd 地址被拒绝。当前 ABL 内存交接及新引导包的 initrd 地址仍为 UNKNOWN。
+- **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
+- **已同步。** PR #77 与 #78 已合入，最后一次核验远端 `main` 为 `70753a417b4c09a027415672ecbf1216faa2038c`。
+- **板级 FD（L3 固件构建）。** 正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot 已集成。两次隔离复建字节一致，最终 FD 的 SEC 入口、内层模块、EFI 入口及 RAM 变量配置已回读。板级 FD 字节数为 8,388,608，SHA-256 `67dad08d72a6b6d05dea321e158244680bba0d9ff612db723d91866929c401d5`。[构建与回读](engineering-state.md#板级-fd-集成与回读2026-12-08)
+- **下一步。** 审核 IOStorageFamily 剩余的两个认证虚表目标并继续闭合导入。取得本版 ABL 内存交接后，用实际内核成品构建 ADT 与只读 FAT，再验收 initrd 地址和 Android 引导包。
 - **封装阻塞已复现。** 上游正常 Payload 阶段用当前板 DTS 会在 ADT 生成时退出 1。匹配 OS4 的静态 DTB 内存长度为零，旧 ABL 实测显示多段且未保留完整表，Recovery 登记不能替代本版 ABL 交接证据。FAT 回读已通过正反主机夹具；没有正式 Payload 或新实机测试。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 

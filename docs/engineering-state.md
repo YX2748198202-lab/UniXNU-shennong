@@ -50,7 +50,23 @@
 | DarwinBoot | 35,328 | `d300094c0ea8108de0203b447a1fab7d3ab9f8a44bf27771e1951a1004e86bf6` |
 
 - **装载布局（静态核对）。** 对下文 OS4 同版 OTA 的 `unpack/merged-base-00.dtb` 执行 `python3 scripts/audit-fd-overlap.py --firmware-config "$UEFI/Resources/Configs/shennong.toml" --dtb "$OS4_MERGED_DTB"`，固定固件 `874f830a` 的旧 FD `[0xa7100000, 0xa7400000)` 与 `/reserved-memory/ramoops_region` 完全重叠，退出 1。用 `scripts/build-shennong-uefi-h1.py` 中已验证的 `source-kernel-bootstrap-vm-handoff` 布局计算，FD `[0xa8090000, 0xa8890000)` 与 Image `[0xa8080000, 0xafed0000)` 均与 38 个显式静态保留区无交叠。另有 17 个节点范围未知。该投影适用于旧镜像的装载窗口，形式、大小或 initrd 变化后须重新验证。
-- **集成下一步。** 固定板 FDF 的 `DXE.inc` 含 UFS 和 Capsule，`APRIORI.inc` 也列出二者。固定板还引用当前 UniXNU 缺失的 `BootTraceDxe`。沿用已有装载链的 RAM 变量与模块白名单，集成四个 EFI 模块和 FAT。Boot 注册驱动会设置 `Boot####` 与 `BootOrder`，需在最终 FV 中核实其变量服务确为 RAM 后端。严格预链接可发射后，用同一成品做 FAT、FV、装载边界和只读回读。整机 DRAM、initrd 实际位置和实机 ARM64e 条件待验证。
+- **GitHub 核验。** [PR #78](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/78) 的交付提交 `0037ad2b000e4533c164c096210aafd6dc0e8d27` 已纳入 `main` `70753a417b4c09a027415672ecbf1216faa2038c`，交付文件树一致。
+
+#### 板级 FD 集成与回读（2026-12-08）
+
+基线 `70753a417b4c09a027415672ecbf1216faa2038c`。固定板级源码 `874f830a` 和 Mu Basecore `cfb93724`。使用 Clang 21.1.8 和独立归档的 BaseTools。首次 BaseTools 编译通过，板级构建在 DEC 解析时发现遗漏运行时 Brotli gitlink（EDK II 000E）。补齐固定 gitlink 后板级构建退出 0。
+
+```sh
+python3 scripts/build-shennong-uefi-fv.py \
+  --firmware-source "$UEFI" --edk "$MU_BASECORE" --unixnu-source "$UNIXNU_SOURCE" \
+  --dtb "$OS4_MERGED_DTB" --out "$NEW_OUTPUT"
+```
+
+- **L3 固件构建。** 两个隔离目录复建得到相同的 8,388,608 字节 FD，SHA-256 `67dad08d72a6b6d05dea321e158244680bba0d9ff612db723d91866929c401d5`。输出目录的 `fv.json` 记录依赖版本、摘要、内存投影和构建参数检查结果。
+- **固件结构回读。** 从最终 FD 回读 SEC ARM64 TE 入口（FD 偏移 `0x9038`）、LZMA 内层 FV、APRIORI 的唯一 PcdDxe 条目、23 个 EFI 模块的入卷字节和入口。包含正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot。此 FD 不含 XNU、ADT 或 FAT Payload。
+- **存储设置。** 使用固定 Mu 的 BdsDxe 和空平台钩子。构建报告确定变量区使用独立 RAM 分配（`PcdEmuVariableNvModeEnable=1`、`PcdEmuVariableNvStoreReserved=0`）。参见 Mu `VariableDxe.c:624–641`、`VariableNonVolatile.c:57–68`。Capsule 的 RAM、磁盘、FMP 和重置选项为 0，保留 DXE 要求的 Capsule 架构协议并链接空实现。仅 RAM Block I/O 发布存储，`UniXNURamDiskDxe.c:182–190,294–310` 中的写接口返回 `EFI_WRITE_PROTECTED`。FV 白名单无 UFS、FTW、分区或安装组件。最终 Android 引导包、运行时分派与整条链路写入行为待验收。
+- **设备只读复核。** `adb devices` 枚举到一台已授权设备，通过 `adb shell getprop` 确认 `23116PN5BC/shennong`、Android 17 `OS4.0.2.0.XNBCNXM`、B 槽和 `sys.boot_completed=1`。普通 shell 读取 `/sys/firmware/fdt`、`/proc/iomem`、设备树的 `memory/reg` 和 `chosen/linux,initrd-*` 被系统拒绝。文件可见性不提供地址或范围。当前 ABL 内存归属和新引导包的 initrd 位置仍为 UNKNOWN。
+- **下一步。** 补齐严格 fileset 预链接，取得当前固件的内存范围和保留区证据。完成 ADT、只读 FAT、Android 引导包的联动回读与逐核 ARM64e 核验后，临时启动带实际内核的候选。当前尚无新实机启动结果。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 
