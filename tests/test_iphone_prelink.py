@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 from pathlib import Path
@@ -7,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -28,6 +30,18 @@ class OriginalKernelFixture:
 
 
 class IPhonePrelinkTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned XnuPrelink fixture')
+    def test_continuous_time_digest_matches_reviewed_xnuprelink_body(self):
+        fixture_path = Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink/fixtures/fileset-24A446-symbols.json'
+        fixture = json.loads(fixture_path.read_text())
+        config_path = module.ROOT / 'profiles/os' / module.PROFILE / 'reviewed-functions.toml'
+        config = tomllib.loads(config_path.read_text())
+        symbol = '_mach_continuous_time'
+        expected, = (entry for entry in fixture['functions'] if entry['native_symbol'] == symbol)
+        actual, = (entry for entry in config['function'] if entry['symbol'] == symbol)
+        self.assertEqual((actual['size'], actual['sha256']),
+                         (expected['original_size'], expected['original_sha256']))
+
     def test_darwinboot_parser_acceptance_requires_exact_strict_output(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)

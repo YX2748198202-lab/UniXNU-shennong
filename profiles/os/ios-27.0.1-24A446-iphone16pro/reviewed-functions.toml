@@ -208,7 +208,7 @@ imports = [{owner = "com.apple.iokit.IOStorageFamily", site = 0xfffffff008319888
 symbol = "_mach_continuous_time"
 address = 0xfffffff00ab86b04
 size = 12
-sha256 = "d81a6809f44fa6dc4b5926986d74ff6c7aeec7cd956d94e1020d3ff94172d407"
+sha256 = "d81a6809f44fa6dc4b5926986d74ff6c7aeec7cd278ab31bae93d2b5b4d2a2da"
 source = "osfmk/kern/clock.c:1726-1745, osfmk/arm64/machine_routines.c:2453-2466, and config/Mach.exports:32 at ac9718fb"
 imports = [
     {owner = "com.apple.driver.AppleARMWatchdogTimer", site = 0xfffffff007f0de38, key = 0, diversity = 0, address_diversity = 1},

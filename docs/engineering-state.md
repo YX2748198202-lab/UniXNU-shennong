@@ -81,7 +81,9 @@ python3 scripts/build-shennong-uefi-fv.py \
 
 #### ARM64e 连续时钟链接（2026-12-08）
 
-基线 `b360502c`，供体摘要 `fa07057b`，XnuPrelink `440589b0`。供体入口的完整摘要匹配固定夹具中的 `_mach_continuous_time`。AppleARMWatchdogTimer、ApplePMGR 和 APFS 的三个 `__auth_got` 槽均指向该入口，使用 IA、地址多样化和 discriminator 0。公开 XNU `ac9718fb` 的 `osfmk/kern/clock.c:1726–1745` 在没有 Apple 持续硬件时钟时使用原生绝对时钟和睡眠补偿。该板的 ARM 通用构建通过 `osfmk/arm64/machine_routines.c:2453–2466` 使用架构计数器。接入使用已编译的同名原生入口，主机回归覆盖所有认证槽及目标唯一性。macOS 链接复验待完成。
+基线 `b360502c`，供体摘要 `fa07057b`，XnuPrelink `440589b0`。供体入口的完整摘要匹配固定夹具中的 `_mach_continuous_time`。AppleARMWatchdogTimer、ApplePMGR 和 APFS 的三个 `__auth_got` 槽均指向该入口，使用 IA、地址多样化和 discriminator 0。公开 XNU `ac9718fb` 的 `osfmk/kern/clock.c:1726–1745` 在没有 Apple 持续硬件时钟时使用原生绝对时钟和睡眠补偿。该板的 ARM 通用构建通过 `osfmk/arm64/machine_routines.c:2453–2466` 使用架构计数器。接入使用已编译的同名原生入口，主机回归覆盖所有认证槽及目标唯一性。
+- [macOS 48074967927](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48074967927) 对 `9bc07a38c6209858ccae40a75740a8137a49fb91` 完成源码编译、链接和入口审核。预链接输入为 24,372,680 字节，SHA-256 `21db52e36263bd1faa9ba9e45ea1c23d6d6a9c807a01b127d22349edd1c04342`。预链接审核因 `_mach_continuous_time: reviewed donor function bytes differ` 退出 2。录入的摘要末段有误。
+- 按固定供体和 XnuPrelink `fixtures/fileset-24A446-symbols.json` 核对后，12 字节函数摘要为 `d81a6809f44fa6dc4b5926986d74ff6c7aeec7cd278ab31bae93d2b5b4d2a2da`。用 `python3 scripts/check-iphone-prelink.py "$UNIXNU_SOURCE" --verify-reviewed-donor-only --kernelcache "$DONOR"` 在 WSL 对固定真实供体复核，退出 0，通过 23 个函数体、7 个认证 GOT 导入、3 个认证虚表槽。新增主机回归将配置中的连续时钟摘要与固定夹具比对。最近完成的严格预链接仍余 85 处，新结果待 macOS 复验。
 
 - `ml_cpu_signal` 仍未绑定。供体写 Apple ACC 快速 IPI 寄存器，通用源码在未定义 `HAS_IPI` 时执行 panic，见 `osfmk/arm64/machine_routines.c:238–265`。需要先确认 ArmCpu GIC IPI 能满足其调用契约。
 
