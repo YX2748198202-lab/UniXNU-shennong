@@ -84,26 +84,58 @@ def make_payload(pe):
     return header + volume
 
 
-def pack(payload, dtb, reference):
-    # Copy only the reviewed legacy v0 envelope parameters, including its empty
-    # ramdisk, second stage and command line. The kernel field is rebuilt.
+def v0_id(kernel, ramdisk):
+    identifier = hashlib.sha1(kernel)
+    identifier.update(struct.pack("<I", len(kernel)))
+    identifier.update(ramdisk)
+    identifier.update(struct.pack("<II", len(ramdisk), 0))
+    return identifier.digest().ljust(32, b"\0")
+
+
+def pack(payload, dtb, reference, *, ramdisk=b"", ramdisk_address=0):
+    # Reuse the reviewed legacy v0 header. Its ramdisk and second stage
+    # are empty. An input ramdisk supplies an explicit v0 header address.
     require(reference[:8] == b"ANDROID!" and len(reference) >= PAGE, "expected Android v0 reference")
     fields = struct.unpack_from("<10I", reference, 8)
     require(fields[1:9] == (0x8000, 0, 0, 0, 0, 0x1e00000, PAGE, 0),
             "unexpected Android v0 reference fields")
     require(not any(reference[48:576] + reference[608:PAGE]), "reference has an extra header payload")
+    require(0 <= ramdisk_address < 1 << 32 and bool(ramdisk) == bool(ramdisk_address)
+            and ramdisk_address % PAGE == 0 and len(ramdisk) < 1 << 32,
+            "ramdisk requires a nonzero, page-aligned v0 header address")
     kernel = gzip.compress(payload, mtime=0) + dtb
     header = bytearray(reference[:PAGE])
     struct.pack_into("<I", header, 8, len(kernel))
-    identifier = hashlib.sha1(kernel + struct.pack("<3I", len(kernel), 0, 0)).digest()
-    header[576:608] = identifier.ljust(32, b"\0")
+    struct.pack_into("<II", header, 16, len(ramdisk), ramdisk_address)
+    header[576:608] = v0_id(kernel, ramdisk)
 
-    image = bytes(header) + kernel + bytes(align(len(kernel), PAGE) - len(kernel))
+    image = (bytes(header) + kernel + bytes(align(len(kernel), PAGE) - len(kernel))
+             + ramdisk + bytes(align(len(ramdisk), PAGE) - len(ramdisk)))
+    readback_v0(image, payload, dtb, ramdisk, ramdisk_address)
+    return image
+
+
+def readback_v0(image, payload, dtb, ramdisk, ramdisk_address):
+    require(image[:8] == b"ANDROID!" and len(image) >= PAGE, "expected Android v0 image")
+    kernel_size, kernel_address, ramdisk_size, address, second_size, second_address, tags, page, version = (
+        struct.unpack_from("<9I", image, 8)
+    )
+    require((kernel_address, second_size, second_address, tags, page, version)
+            == (0x8000, 0, 0, 0x1e00000, PAGE, 0), "unexpected Android v0 image fields")
+    kernel_end = PAGE + kernel_size
+    offset = align(kernel_end, PAGE)
+    end = offset + ramdisk_size
+    require((ramdisk_size, address) == (len(ramdisk), ramdisk_address)
+            and len(image) == align(end, PAGE), "v0 ramdisk boundary differs")
+    require(not any(image[kernel_end:offset]) and not any(image[end:]), "nonzero v0 padding")
+    require(image[offset:end] == ramdisk, "v0 ramdisk bytes differ")
+    kernel = image[PAGE:kernel_end]
+    require(image[576:608] == v0_id(kernel, ramdisk), "v0 header ID differs")
     decoder = zlib.decompressobj(wbits=31)
-    observed = decoder.decompress(image[PAGE:PAGE + len(kernel)], len(payload) + 1)
+    observed = decoder.decompress(kernel, len(payload) + 1)
     require(decoder.eof and observed == payload and decoder.unused_data == dtb,
             "v0 gzip member or appended FDT did not round trip")
-    return image
+    return offset
 
 
 def match_placement(payload, firmware, dtb):

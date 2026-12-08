@@ -68,6 +68,16 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **设备只读复核。** `adb devices` 枚举到一台已授权设备，通过 `adb shell getprop` 确认 `23116PN5BC/shennong`、Android 17 `OS4.0.2.0.XNBCNXM`、B 槽和 `sys.boot_completed=1`。普通 shell 读取 `/sys/firmware/fdt`、`/proc/iomem`、设备树的 `memory/reg` 和 `chosen/linux,initrd-*` 被系统拒绝。文件可见性不提供地址或范围。当前 ABL 内存归属和新引导包的 initrd 位置仍为 UNKNOWN。
 - **下一步。** 补齐严格 fileset 预链接，取得当前固件的内存范围和保留区证据。完成 ADT、只读 FAT、Android 引导包的联动回读与逐核 ARM64e 核验后，临时启动带实际内核的候选。当前尚无新实机启动结果。
 
+- **PR #79 同步核验。** `git fetch` 更新 `origin/main` 至 `31e303aa3bc445f0631097cd3ad4605c7042557d`。`git merge-base --is-ancestor d4685cf origin/main` 退出 0。合入前的交付树与远端树相同。
+
+#### 正式 Android v0 封装入口（2026-12-08）
+
+基线 `31e303aa`。运行 `python3 scripts/build-shennong-iphone-bootimg.py --help` 查看输入。入口要求预链接报告无未解析项或桩，并用固定 DarwinBoot 解析实际 fileset。板级 FD 报告必须匹配同一 DarwinBoot 版本。最终从 Android 包取出 FAT 后回读 `kernel.macho` 和 `kernel.macho.adt`，以内核解析报告及 Payload 报告中的摘要核验。输出报告中 `initrd_runtime_layout_verified` 和 `hardware_tested` 均为 false。
+
+- **L4 主机结果。** 使用 #79 的实际板级 FD 和匹配 OS4 的 DTB，将 48 MiB FAT 测试夹具装入 Android v0。两次独立封装逐字节一致，输出 51,888,128 字节，SHA-256 `0e5e43dff3ff8c5726ddcce0043a4a737c530022a012fcbc91323ffe62aa6d67`。AOSP `unpack_bootimg.py` 独立回读的 ramdisk 与输入一致。旧空 ramdisk H1 文件可逐字节重现。测试 FAT 的内核和 ADT 均为测试字节。正式 24A446 内核镜像仍未生成。
+- **取证边界。** 夹具的 ramdisk 头字段采用固定板级 `Resources/Scripts/mkbootimg.py:514–515` 的默认值，实际装载地址仍是 UNKNOWN。固定 UniXNU 的 `UniXNURamDiskDxe.c:230–250,319–345` 从实机 FDT 的 `/chosen/linux,initrd-*` 取得地址。需核实整个区间的映射、保留与 Image/FDT 的关系，才能进入真机测试。
+- **IOStorageFamily 定位。** 从同一个锁定供体的链式修复查得两处认证槽位 `0xfffffff008315ea0` 与 `0xfffffff008315e48`，discriminator 分别为 65334、40511。两个供体入口均在首个调用后读取对象字段 `+0x60`，分别经认证转发至虚表槽 `+0xf8` 和 `+0xa0`。仅凭转发行为尚无法确认原生类、槽与 ABI 对等。未添加绑定，上一份 macOS 预链接结果仍为 85 处未解析。
+
 ## 21H461 对照记录（2026-12-06，北京时间）
 
 - **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](#源码-xnu-页表与控制台交接候选2026-12-06北京时间)
