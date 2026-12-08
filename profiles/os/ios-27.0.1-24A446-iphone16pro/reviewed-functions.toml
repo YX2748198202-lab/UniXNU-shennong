@@ -171,3 +171,21 @@ size = 188
 sha256 = "49d1e76b881dd6b4adb868582b7836f8d691c36aff50461032833a3169db2e2c"
 source = "iokit/Kernel/IOCPU.cpp:468-480 and iokit/IOKit/IOCPU.h:82 at ac9718fb"
 method = {donor_owner = "com.apple.driver.AppleARMPlatform", donor_table = 0xfffffff007ef3f38, native_table_symbol = "__ZTV5IOCPU", offset = 0x168, diversity = 215}
+
+# The adjacent IOCPU property overrides are inherited by the same platform
+# class. Require both native virtual slots to retain their own PAC metadata.
+[[function]]
+symbol = "__ZNK5IOCPU11getPropertyEPK8OSSymbol"
+address = 0xfffffff00b33ef90
+size = 20
+sha256 = "157f67d07c85e06517112bab16819cbd81407f8cf6a784abbf4d2774f263b101"
+source = "iokit/Kernel/IOCPU.cpp:446-456 and iokit/IOKit/IOCPU.h:80 at ac9718fb"
+method = {donor_owner = "com.apple.driver.AppleARMPlatform", donor_table = 0xfffffff007ef3f38, native_table_symbol = "__ZTV5IOCPU", offset = 0x118, diversity = 33515}
+
+[[function]]
+symbol = "__ZN5IOCPU11setPropertyEPK8OSSymbolP8OSObject"
+address = 0xfffffff00b33efa4
+size = 20
+sha256 = "1c18e1a86553ba8f78a17a26e21f8d5648d07655b0fb94bfa7fcff8a7008aa27"
+source = "iokit/Kernel/IOCPU.cpp:458-466 and iokit/IOKit/IOCPU.h:81 at ac9718fb"
+method = {donor_owner = "com.apple.driver.AppleARMPlatform", donor_table = 0xfffffff007ef3f38, native_table_symbol = "__ZTV5IOCPU", offset = 0xc8, diversity = 17784}
