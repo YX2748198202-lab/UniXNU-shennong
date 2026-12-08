@@ -258,3 +258,62 @@ size = 128
 sha256 = "dfc6aefeebb449072ba925161396505a28e3d1e9710f335a182706f97f299728"
 source = "iokit/Kernel/IOSubMemoryDescriptor.cpp:219-236 and config/IOKit.exports:1172,1858 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json:952-958 at 440589b0"
 method = {donor_owner = "com.apple.iokit.IOStorageFamily", donor_table = 0xfffffff008315d98, native_table_symbol = "__ZTV21IOSubMemoryDescriptor", offset = 0xb0, diversity = 40511}
+
+# AMFI consumes the native Darwin 26 code-signing accessors. The fixture
+# records the original and native cs_blob offsets; the profile's compatibility
+# patches preserve the extra 0x30 bytes before the native fields.
+[[function]]
+symbol = "_task_set_cs_auxiliary_info"
+address = 0xfffffff00ac13a78
+size = 32
+sha256 = "9a93d02a35e12565a488fa7ef3b04a2dfb1649e744cc6763fdbfc8cd4841b30c"
+source = "osfmk/kern/task.c:3613-3624 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csblob_get_auxiliary_info"
+address = 0xfffffff00b0a30a8
+size = 12
+sha256 = "b1dd9ff5da120675b30fe49ec40f25bc388cdcc25b41e78970f2afa692ec8278"
+source = "bsd/kern/kern_cs.c:763-767 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csblob_get_trust_level"
+address = 0xfffffff00b0a30b4
+size = 44
+sha256 = "27af5a91eea6ca97fe28e565647e8bdd6554df4be3de7ddd7c9b87b64897b1cc"
+source = "bsd/kern/kern_cs.c:777-790 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csblob_get_code_directory"
+address = 0xfffffff00b0a30e0
+size = 12
+sha256 = "676f37157e620f9a9e90e08b962d2f540ca660baa3134640b3a663f04a8d99cf"
+source = "bsd/kern/kern_cs.c:794-798 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csblob_os_entitlements_set"
+address = 0xfffffff00b0a3158
+size = 108
+sha256 = "05ac7b80fe3885232a35b7ca81208b3a2c32902854d78134e208573a97af6090"
+source = "bsd/kern/kern_cs.c:819-827 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csblob_os_entitlements_copy"
+address = 0xfffffff00b0a31c4
+size = 120
+sha256 = "6065c9bb1851703369b5919a351e53c39394d2c3e0518baa77eb6c4ef00331d8"
+source = "bsd/kern/kern_cs.c:829-837 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csblob_os_entitlements_get"
+address = 0xfffffff00b0a323c
+size = 40
+sha256 = "1ecc214dee130bb7a58957a3be0129b27e0fab4b059ea7e9d6086dce595bb06b"
+source = "bsd/kern/kern_cs.c:839-846 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_garbage_collect_provisioning_profiles"
+address = 0xfffffff00b11adb0
+size = 8
+sha256 = "224d4df0836ae187285a713f6eab38d506f106d5205135a58ab1548d5684fce9"
+source = "bsd/kern/kern_codesigning.c:583-589 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
