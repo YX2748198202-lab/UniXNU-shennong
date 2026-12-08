@@ -652,6 +652,13 @@ size = 180
 sha256 = "828601a27b02fea4b8ac9b3dc5075012c2e4eaccfee9cd6c8e592a8ca26ee25c"
 source = "iokit/Kernel/IOReporter.cpp:672-747 at ac9718fb; config/IOKit.exports at ac9718fb"
 
+[[function]]
+symbol = "__ZN9IOService14startCandidateEPS_"
+address = 0xfffffff00b2ab224
+size = 480
+sha256 = "3f21607e62db53e169f450e71e5709d99c453f12a5b7660017fe5b0217d36d94"
+source = "iokit/Kernel/IOService.cpp:4981-5157 at ac9718fb; config/IOKit.exports at ac9718fb"
+
 # Do not bind _ml_cpu_signal to the donor bytes. Native XNU without HAS_IPI
 # panics there, while the donor writes Apple's fixed IPI sysregs. ArmCpu's
 # standard GIC SGI path is reached through PE_cpu_signal instead.
