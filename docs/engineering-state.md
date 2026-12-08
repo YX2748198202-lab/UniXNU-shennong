@@ -36,6 +36,22 @@
 - **IOStorageFamily 导入（2026-12-08，北京时间）。** 基线 `d1a330c9`。用固定 XnuPrelink `440589b0` 的 `kc_image` 与 `llvm-mc --disassemble --triple=aarch64 --mattr=+pauth` 核对两处 284 字节的 DriverKit 方法。供体写入的回复 ID 分别为 `0xab6f76dde6d693f2`、`0x98e715041c459fa5`，与固定 XNU 的生成物 `IOService.h:614–615`、`IOService.iig.cpp:5324–5396` 一致。两处 IOStorageFamily 认证导入均为 IA、地址多样化、discriminator 0。[macOS 48044264131](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48044264131) 对提交 `ee507de3823de29c19e1a0a3dfb84b8ad99d3423` 的源码编译、链接和入口审核均通过。24,372,680 字节的预链接输入 SHA-256 为 `0473a6c6df4fab0c153f3635e91605957d6385ed42565a3f4b7f0c4f13a8cfcb`。两个原生入口均列入 `verified_function_bindings`，`unavailable_function_bindings` 为空。IOStorageFamily 4 → 2，总计 87 → **85**（75 个函数入口与一项数据目标），22 项依赖闭包不变。严格预链接退出 1，`candidate_written=false`、`runtime_qualified=false`。正式候选与新实机结果均待验收。
 - **OS4 内存交接（2026-12-08，北京时间）。** 固定 UniXNU `e7bddb9a` 的 `profiles/os/macos-27.3-26C5035r/patches/xnu-12377/window-memory-excluded-ranges.patch` 在 iPhone XNU 工作树运行 `patch --dry-run --fuzz=0 -p1` 通过。ADT 仍需有来源的 DRAM 范围。DarwinBoot 的 UEFI 排除表只描述内核分配窗口，整机内存与保留区归属仍待取证。
 
+- **PR #77 交付核验（2026-12-08，北京时间）。** GitHub API 确认远端 `main` 为 `35e4529fb08dae8c8398a45c23251714b9f29ba8`，包含交付父提交 `fe1113408042cc1c40209073f314d926362e15f0`，文件树一致。Porting Record、Ubuntu 和 PR 的 macOS 配置检查通过。WSL 默认环境的 Git push 超时退出 124，随后通过 GitHub Git Data API 快进功能分支。清除该命令的代理环境后，Git fetch 成功且本地 `origin/main` 与 API 一致。 [PR #77](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/77)
+
+### 正式固件组件与装载布局（2026-12-08）
+
+基线 `35e4529fb08dae8c8398a45c23251714b9f29ba8`，UniXNU `e7bddb9a`，DarwinBoot `5243c68e`，Mu Basecore `cfb93724`。在 WSL 上用 Clang 21.1.8 和固定 BaseTools 源码运行 `JOBS=4 bash scripts/build-uefi-components.sh "$UNIXNU_SOURCE" "$MU_BASECORE" "$NEW_OUTPUT"`。从固定提交归档源码，输出写入仓库外新目录。DarwinBoot DSC 的隔离副本添加 `-ffile-prefix-map`，消除断言字符串中的构建路径。两次构建及 PE 回读均退出 0，四件逐字节一致，无本机源码路径。回读确认 ARM64、非零入口、预期的 EFI subsystem，且没有 PE 导入表条目。
+
+| EFI 成品（L2） | 字节 | SHA-256 |
+| --- | ---: | --- |
+| UniXNU | 99,328 | `33ea3f5bb7a8707b00ad229c766c6bcd839633885d535574185a8bfd5c1db2ac` |
+| UniXNUDxe | 10,240 | `f440254a9f57e7acc60b057eeabbd60eb84dacfbbea7a7b1f78a44bae28280b5` |
+| UniXNURamDiskDxe | 8,192 | `63e1cdb67109e656982abb22f4c09231c3b4b03efaf89f5a052f54b67d6aae95` |
+| DarwinBoot | 35,328 | `d300094c0ea8108de0203b447a1fab7d3ab9f8a44bf27771e1951a1004e86bf6` |
+
+- **装载布局（静态核对）。** 对下文 OS4 同版 OTA 的 `unpack/merged-base-00.dtb` 执行 `python3 scripts/audit-fd-overlap.py --firmware-config "$UEFI/Resources/Configs/shennong.toml" --dtb "$OS4_MERGED_DTB"`，固定固件 `874f830a` 的旧 FD `[0xa7100000, 0xa7400000)` 与 `/reserved-memory/ramoops_region` 完全重叠，退出 1。用 `scripts/build-shennong-uefi-h1.py` 中已验证的 `source-kernel-bootstrap-vm-handoff` 布局计算，FD `[0xa8090000, 0xa8890000)` 与 Image `[0xa8080000, 0xafed0000)` 均与 38 个显式静态保留区无交叠。另有 17 个节点范围未知。该投影适用于旧镜像的装载窗口，形式、大小或 initrd 变化后须重新验证。
+- **集成下一步。** 固定板 FDF 的 `DXE.inc` 含 UFS 和 Capsule，`APRIORI.inc` 也列出二者。固定板还引用当前 UniXNU 缺失的 `BootTraceDxe`。沿用已有装载链的 RAM 变量与模块白名单，集成四个 EFI 模块和 FAT。Boot 注册驱动会设置 `Boot####` 与 `BootOrder`，需在最终 FV 中核实其变量服务确为 RAM 后端。严格预链接可发射后，用同一成品做 FAT、FV、装载边界和只读回读。整机 DRAM、initrd 实际位置和实机 ARM64e 条件待验证。
+
 ## 21H461 对照记录（2026-12-06，北京时间）
 
 - **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](#源码-xnu-页表与控制台交接候选2026-12-06北京时间)
