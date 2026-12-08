@@ -240,3 +240,21 @@ imports = [
     {owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d6790, key = 0, diversity = 0, address_diversity = 1},
     {owner = "com.apple.filesystems.lifs", site = 0xfffffff0083e61e8, key = 0, diversity = 0, address_diversity = 1},
 ]
+
+# IOStorageFamily reuses these IOSubMemoryDescriptor methods. Verify the
+# donor slots and bind only if the native table retains the exact PAC ABI.
+[[function]]
+symbol = "__ZN21IOSubMemoryDescriptor8redirectEP4taskb"
+address = 0xfffffff00b335fe0
+size = 104
+sha256 = "08b376d228dd4a2164a1a384d4e7501b587c5cb825ec94ae892c0e404f4c173a"
+source = "iokit/Kernel/IOSubMemoryDescriptor.cpp:38-45 and config/IOKit.exports:1174,1858 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json:959-965 at 440589b0"
+method = {donor_owner = "com.apple.iokit.IOStorageFamily", donor_table = 0xfffffff008315d98, native_table_symbol = "__ZTV21IOSubMemoryDescriptor", offset = 0x108, diversity = 65334}
+
+[[function]]
+symbol = "__ZN21IOSubMemoryDescriptor16getPreparationIDEv"
+address = 0xfffffff00b3360a8
+size = 128
+sha256 = "dfc6aefeebb449072ba925161396505a28e3d1e9710f335a182706f97f299728"
+source = "iokit/Kernel/IOSubMemoryDescriptor.cpp:219-236 and config/IOKit.exports:1172,1858 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json:952-958 at 440589b0"
+method = {donor_owner = "com.apple.iokit.IOStorageFamily", donor_table = 0xfffffff008315d98, native_table_symbol = "__ZTV21IOSubMemoryDescriptor", offset = 0xb0, diversity = 40511}
