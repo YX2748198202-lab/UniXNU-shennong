@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-08，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。两次 macOS 构建验证连续时钟与 APFS/LIFS 挂载状态绑定。严格预链接 85 → 82 → **80**，22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证代码。下一项为 IOStorageFamily 双槽及 OS4 运行时内存交接。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。macOS 已连续验证连续时钟、APFS/LIFS 挂载状态及 IOStorageFamily 子描述符绑定。严格预链接 85 → 82 → 80 → **78**（70 个函数入口、一项数据目标），22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #83](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/83) 记录 OS4 ADT 交接；[macOS 48090554425](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48090554425) 记录最新绑定结果。下一项为继续闭合严格引用及正式 Payload。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -96,6 +96,7 @@ python3 scripts/build-shennong-uefi-fv.py \
 #### IOStorageFamily 虚表链接（2026-12-08，北京时间）
 
 基线 `f9bd0bf`，供体摘要 `fa07057b`。固定 XnuPrelink `440589b0` 的 `fixtures/fileset-24A446-symbols.json:952–965` 确认原生 `IOSubMemoryDescriptor` 的两个槽。供体的 `redirect` 转发给父描述符，`getPreparationID` 在父描述符 ID 变化时更新预留状态。实现与 XNU `ac9718fb` 的 `iokit/Kernel/IOSubMemoryDescriptor.cpp:38–45,219–236` 一致。复用现有审核器核对供体方法体，再要求原生成品具有唯一入口且虚表偏移、PAC key、地址多样化和 discriminator 一致。供体只读审核通过 27 个函数、11 个导入槽和五个方法槽；原生匹配和严格预链接剩余量待 macOS 构建。
+- [macOS 48090554425](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48090554425) 对 `214c4015a66842b639045432c54c38100f2693e3` 完成源码编译、链接和入口审核。预链接输入 24,372,680 字节，SHA-256 `0f3c07a3e08c2a0788b34cf3babfda1e113d38b010173584631c6de2e5b68eed`，封印 XNU SHA-256 `517051ce8fbac6e31f504a9ebff260584b47835da0b46d321dee3463b64fa08d`。两个方法均列入 `verified_function_bindings`，`unavailable_function_bindings` 为空；严格预链接 80 → **78**，剩余 71 个唯一目标（70 个函数入口和一个数据目标），22 项依赖闭包不变，退出 1，`candidate_written=false`、`runtime_qualified=false`。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 
