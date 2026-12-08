@@ -78,6 +78,13 @@ result = "2026-12-09 Beijing time. Five platform-independent additions passed do
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "98fca23c7985597e786595d9b80137101e1bf55b"
+command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
+result = "2026-12-09 Beijing time. The two IOReporter handlers passed donor review and native macOS matching against IOReporter.cpp and the native export list. The reviewed gate covers 80 functions, 11 authenticated imports and five method slots. Strict prelink fell from 20 to 18 sites and 18 unique targets; unavailable_function_bindings is empty."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "f9bd0bf39357b07e51dc622baf4e7521a9478e1c"
 command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
 result = "2026-12-08 Beijing time. Passed 27 donor function digests, 11 authenticated imports and five authenticated method slots. Native matching of the two new IOSubMemoryDescriptor entries is pending."
@@ -2347,6 +2354,13 @@ result = "2026-12-09 Beijing time. Five platform-independent additions passed do
 
 [[area.evidence]]
 kind = "host"
+reference = "docs/engineering-state.md"
+revision = "98fca23c7985597e786595d9b80137101e1bf55b"
+command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
+result = "2026-12-09 Beijing time. The two IOReporter handlers passed donor review and native matching. The reviewed gate covers 80 functions, 11 authenticated imports and five method slots. Strict prelink fell from 20 to 18 sites and 18 unique targets; candidate_written=false and runtime_qualified=false."
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48122808509"
 revision = "c0077429ed88f531bf0d8558e29a06f179ec40ab"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset and check-iphone-prelink.py UNIXNU OUTPUT"
@@ -3589,7 +3603,7 @@ procedure = ["Resolve the named profile in isolated UniXNU, build the source ker
 findings = ["The pinned iPhone donor and the published XNU layout identify two IOStorageFamily IOSubMemoryDescriptor slots. Donor-only verification passed; native linkage is pending.", "macOS run 48082908514 verified both native APFS/LIFS mount-state entries. Strict prelink reduced unresolved references from 82 to 80 in the 22-member closure.", "After correcting the continuous-time donor digest, macOS run 48082551789 verified the native entry and reduced unresolved references from 85 to 82.", "macOS run 48044264131 verified both native IOStorageFamily DriverKit imports. Strict prelink reduced unresolved references from 87 to 85 in the same 22-member dependency closure.", "macOS run 48038719306 verified two native authenticated IOCPU property method slots. The two AppleARMPlatform references closed, leaving 87 unresolved sites in the same 22-member dependency closure.", "macOS run 48032395137 verified the inherited IOCPU serialization method and matching native authenticated slot. This resolved one AppleARMPlatform reference, leaving 89 sites in the 22-member strict prelink closure.", "Pinned macOS Actions verified the 24A446 ARM64e source build, linkage and entry. Reviewed bindings reduced the strict 22-member dependency closure from 147 to 118, then to 115 in run 47851262283 and 96 in run 47855898030. The latter verified the original VFS SMR object and both native startup registrations plus the reviewed SMR, logging, CRC and topology functions. The Apple hardware clock and watchdog notification data object are still unqualified. The 21H461 diagnostic kernel is the separate iPadOS control.", "Run 47860072670 verified four native topology/VFS bindings and reduced the same closure from 96 to 92 unresolved sites. Strict output now uses an exact-hash DarwinBoot parser readback without qualifying runtime; valid and invalid host fixtures passed.", "Run 47868002691 verified the authenticated APFS transfer-limit and ARM wake-time imports against native XNU. The 22-member closure still has 90 unresolved references.", "Independent of strict prelink, the unchanged board DTS blocks normal Payload assembly; no candidate was emitted."]
 completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
 limits = ["Status applies to host profile and source-kernel checks only. No packaged 24A446 candidate from the current strict-prelink route has been tested on shennong. Historical mixed-kernel boot attempts are recorded separately. No iPhone userland execution has been observed."]
-next_action = ["Resolve the remaining 19 function entry targets and one data target in the strict prelink closure.", "Resolve strict prelink, check the exact fileset against the pinned loader, then qualify the normal payload and arm64e hardware prerequisites."]
+next_action = ["Resolve the remaining 17 function entry targets and one data target in the strict prelink closure.", "Resolve strict prelink, check the exact fileset against the pinned loader, then qualify the normal payload and arm64e hardware prerequisites."]
 
 [[area.evidence]]
 kind = "host"
@@ -3611,6 +3625,13 @@ reference = "docs/engineering-state.md"
 revision = "405bc95a62a1e58642988e5b3e45e2ab3ce5b109"
 command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
 result = "2026-12-09 Beijing time. Five platform-independent additions passed donor verification and native macOS matching: kdp_register_callout, ml_stack_remaining, throttle_lowpri_window, proc_pid and proc_name. The gate covers 78 functions, 11 authenticated imports and five method slots. Strict prelink fell from 27 to 20 sites and 20 unique targets, with unavailable_function_bindings empty."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "98fca23c7985597e786595d9b80137101e1bf55b"
+command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
+result = "2026-12-09 Beijing time. The two IOReporter handlers passed donor review and native macOS matching against IOReporter.cpp and the native export list. The reviewed gate covers 80 functions, 11 authenticated imports and five method slots. Strict prelink fell from 20 to 18 sites and 18 unique targets, with unavailable_function_bindings empty."
 
 [[area.evidence]]
 kind = "host"
