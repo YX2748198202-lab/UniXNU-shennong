@@ -160,3 +160,14 @@ import_site = 0xfffffff007f0c1d0
 import_key = 0
 import_diversity = 0
 import_address_diversity = 1
+
+# AppleARMPlatform has this inherited method in a signed vtable slot. The
+# pinned 24A446 fixture names the matching body and IOCPU vtable index.
+# Require the native IOCPU table to retain that ABI; do not map the tables.
+[[function]]
+symbol = "__ZNK5IOCPU19serializePropertiesEP11OSSerialize"
+address = 0xfffffff00b33eed4
+size = 188
+sha256 = "49d1e76b881dd6b4adb868582b7836f8d691c36aff50461032833a3169db2e2c"
+source = "iokit/Kernel/IOCPU.cpp:468-480 and iokit/IOKit/IOCPU.h:82 at ac9718fb"
+method = {donor_owner = "com.apple.driver.AppleARMPlatform", donor_table = 0xfffffff007ef3f38, native_table_symbol = "__ZTV5IOCPU", offset = 0x168, diversity = 215}

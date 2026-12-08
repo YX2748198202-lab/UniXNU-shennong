@@ -316,6 +316,30 @@ class IPhonePrelinkTests(unittest.TestCase):
                 bind()
 
 
+    def test_authenticated_method_slot_checks_target_and_pac_layout(self):
+        class TableFixture:
+            def section(self, va):
+                return {'segment': '__DATA_CONST', 'name': '__const', 'va': 0x1000, 'size': 0x20}
+
+            def read(self, va, length):
+                return bytes(length)
+
+        table = TableFixture()
+        fixups = {0x1018: (0x2000, 1, 0, 215, 1)}
+        verify = module.authenticated_method_slot
+        self.assertTrue(verify(table, fixups, 0x1000, 0x18, 0x2000, (1, 0, 215, 1)))
+        for offset, target, metadata in (
+            (0x10, 0x2000, (1, 0, 215, 1)),
+            (0x18, 0x2004, (1, 0, 215, 1)),
+            (0x18, 0x2000, (1, 0, 215, 0)),
+            (0x18, 0x2000, (1, 0, 20578, 1)),
+            (0x20, 0x2000, (1, 0, 215, 1)),
+        ):
+            with self.subTest(offset=offset, target=target, metadata=metadata):
+                self.assertFalse(verify(table, fixups, 0x1000, offset, target, metadata))
+        self.assertFalse(verify(table, fixups | {0x1008: (0, 0, 0, 0, 0)},
+                                0x1000, 0x18, 0x2000, (1, 0, 215, 1)))
+
     @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned XnuPrelink readers')
     def test_reviewed_function_binding_checks_body_and_unique_native_entry(self):
         body = bytes.fromhex('7f2303d5ff0f5fd6')

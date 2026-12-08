@@ -3,9 +3,10 @@
 ## 当前接力点（2026-12-08，北京时间）
 
 - **目标 iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，官方 Bring-up 第 5 阶段（Kernel），目前是 L3 源码构建子项。** [macOS 47868002691](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/47868002691) 完成源码编译、链接和入口审核，APFS 传输上限和 ARM 唤醒时间两个原生绑定把严格预链接缺口从 92 降到 **90**（80 个函数入口和一个数据目标）。22 项依赖闭包不变，预链接退出 1，未生成镜像，本路线实机 0 次。
+- **本轮新增主机证据。** 正式预链接增加 AppleARMPlatform 对 `IOCPU::serializeProperties` 的审核。已用固定供体复核函数及签名槽，macOS 构建端还须确认原生方法和槽位后才能统计闭合。供体的 `mach_continuous_time` 使用 Apple 专用计数器，SM8650 的跨挂起语义仍待核验。只读 ADB 当次未枚举到手机。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回，本轮不复测。
-- **同步。** [PR #73](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/73) 已合入并核验 GitHub `main` 为 `8ee639b86ebac032c7e87acc8d42b6b5973c1a51`；Ubuntu、macOS 配置和 Porting Record 已通过。
-- **下一步。** 从 90 处实际残余按调用 ABI 和平台语义成组处理。AMFI 37 处须区分只读布局访问和依赖签名监视器的接口；APFS 和 AppleARMPlatform 分别余 14、12 处。不使用空实现或跳过签名检查。严格闭合后核验同一成品的 DarwinBoot、正常 Payload 和 arm64e 硬件约束，再安排真机临时启动。
+- **同步。** PR #74 已纳入 GitHub main `f9b7858626bb94c3ef31d3f94be900868890ffef`；核对了交付父提交与文件树。Porting Record、Ubuntu/macOS 配置和本地 35 项主机回归通过。
+- **下一步。** 核对 macOS Runner 的原生 IOCPU 槽和剩余引用数，再从实际残余按调用 ABI 和平台语义成组处理。AMFI 37 处须区分只读布局访问和依赖签名监视器的接口；APFS 和 AppleARMPlatform 分别余 14、12 处。不使用空实现或跳过签名检查。严格闭合后核验同一成品的 DarwinBoot、正常 Payload 和 arm64e 硬件约束，再安排真机临时启动。
 - **封装阻塞已复现。** 上游正常 Payload 阶段用当前板 DTS 会在 ADT 生成时退出 1。匹配 OS4 的静态 DTB 内存长度为零，旧 ABL 实测显示多段且未保留完整表，Recovery 登记不能替代本版 ABL 交接证据。FAT 回读已通过正反主机夹具；没有正式 Payload 或新实机测试。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 
