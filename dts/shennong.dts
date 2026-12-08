@@ -5,6 +5,17 @@
 / {
     model = "Xiaomi 14 Pro";
     compatible = "xiaomi,shennong", "qcom,sm8650";
-    // No memory node: the matching DRAM map and firmware reservations are unknown.
-    // The upstream ADT converter must reject this tree as a boot input.
+
+    // OS4.0.2.0.XNBCNXM xbl_config.img at 0x1367c labels this 256 MiB
+    // region "Kernel". DarwinBoot hands XNU one 256 MiB window; remaining
+    // firmware-used ranges are supplied through the excluded-range table.
+    memory@a8000000 {
+        device_type = "memory";
+        reg = <0 0xa8000000 0 0x10000000>;
+    };
+
+    cpus {
+        // Measured EL1 CNTFRQ_EL0 on shennong: 19,200,000 Hz.
+        timebase-frequency = <19200000>;
+    };
 };

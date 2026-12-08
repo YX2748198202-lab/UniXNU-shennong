@@ -32,6 +32,15 @@ bash scripts/check-host.sh "$UNIXNU_SOURCE" "$OUTPUT_DIR" "$BASE"
 
 检查 Format 2、已解析组件、配置、Porting Record 和单元测试。DTC 能编译真实 DTS，但 ADT 生成必须拒绝缺少可信 RAM 的输入；只添加合成 RAM 的测试仍要求 counter 频率。合成数据只在临时测试夹具中使用。此检查不接触手机、不访问 Apple/Android 私有资产。
 
+### OS4 内存窗口与 ADT
+
+设备 DTS 只声明 `OS4.0.2.0.XNBCNXM` `xbl_config.img` 在 `0x1367c` 标为 `Kernel` 的 `[0xa8000000, 0xb8000000)` 窗口，并写入同一台实机测得的 `CNTFRQ_EL0=19,200,000 Hz`。iPhone Profile 要求 DarwinBoot 使用 256 MiB 窗口、64 个排除区间槽并记录 loader inputs。以下命令只生成主机侧 DTB、ADT 和摘要；`hardware_tested` 与 `initrd_runtime_layout_verified` 保持 false：
+
+```bash
+python3 scripts/build-shennong-iphone-adt.py \
+  --unixnu-source "$UNIXNU_SOURCE" --out "$OUTPUT_DIR/iphone-adt"
+```
+
 ## 主机 EFI 与 XNU
 
 ```bash

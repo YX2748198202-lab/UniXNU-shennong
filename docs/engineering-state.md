@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-08，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。两次 macOS 构建验证连续时钟与 APFS/LIFS 挂载状态绑定。严格预链接 85 → 82 → **80**，22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证代码。下一项为 IOStorageFamily 双槽及 OS4 运行时内存交接。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。macOS 已连续验证连续时钟、APFS/LIFS 挂载状态、IOStorageFamily 及两批 AMFI/trust-cache 绑定。严格预链接 85 → 82 → 80 → 78 → 70 → **35**（31 个函数入口、一项数据目标），22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #83](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/83) 记录 OS4 ADT 交接；[macOS 48122808509](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48122808509) 记录最新绑定结果。另有 4 个供体已核对函数等待 macOS。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -92,6 +92,29 @@ python3 scripts/build-shennong-uefi-fv.py \
 #### APFS/LIFS 挂载状态链接（2026-12-08）
 
 基线 `9bc07a3`，供体摘要 `fa07057b`，XnuPrelink `440589b0`。两个入口均先获取 vnode 自旋锁，经认证读取 `vnode.vu_specinfo` 后更新 `si_flags`，最后解锁。两个入口分别设置和清除 `SI_MOUNTEDON`，对应 XNU `ac9718fb` 的 `bsd/vfs/kpi_vfs.c:2408–2422`、`bsd/sys/vnode_internal.h:179–185` 和 `bsd/miscfs/specfs/specdev.h:77–108`。Clang 计算得出字符串鉴别器 622，与两段供体指令一致。APFS 和 LIFS 的四个 `__auth_got` 槽均为 IA、地址多样化、discriminator 0。预链接检查供体摘要和四个槽后绑定同名原生函数。[macOS 48082908514](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48082908514) 对 `f5b6ae2386447cc06be04c7c13f69372fd49ee42` 复建通过。24,372,680 字节的预链接输入 SHA-256 为 `e5a89b33b4c63e07f9ccda794c74e3a4fd6613ff14e52eb187b327eeb9592112`。25 个原生绑定通过，严格预链接 82 → 80（72 个函数入口及一个数据目标），退出 1；两次均未生成候选，运行时未验收。
+
+#### IOStorageFamily 虚表链接（2026-12-08，北京时间）
+
+基线 `f9bd0bf`，供体摘要 `fa07057b`。固定 XnuPrelink `440589b0` 的 `fixtures/fileset-24A446-symbols.json:952–965` 确认原生 `IOSubMemoryDescriptor` 的两个槽。供体的 `redirect` 转发给父描述符，`getPreparationID` 在父描述符 ID 变化时更新预留状态。实现与 XNU `ac9718fb` 的 `iokit/Kernel/IOSubMemoryDescriptor.cpp:38–45,219–236` 一致。复用现有审核器核对供体方法体，再要求原生成品具有唯一入口且虚表偏移、PAC key、地址多样化和 discriminator 一致。供体只读审核通过 27 个函数、11 个导入槽和五个方法槽；原生匹配和严格预链接剩余量待 macOS 构建。
+- [macOS 48090554425](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48090554425) 对 `214c4015a66842b639045432c54c38100f2693e3` 完成源码编译、链接和入口审核。预链接输入 24,372,680 字节，SHA-256 `0f3c07a3e08c2a0788b34cf3babfda1e113d38b010173584631c6de2e5b68eed`，封印 XNU SHA-256 `517051ce8fbac6e31f504a9ebff260584b47835da0b46d321dee3463b64fa08d`。两个方法均列入 `verified_function_bindings`，`unavailable_function_bindings` 为空；严格预链接 80 → **78**，剩余 71 个唯一目标（70 个函数入口和一个数据目标），22 项依赖闭包不变，退出 1，`candidate_written=false`、`runtime_qualified=false`。
+
+#### AMFI code-signing 绑定扩展（2026-12-09，北京时间）
+
+基线 `3872d3bfe6ae88f0e7ee3aab4c348c6f1b847747`。首批加入 task、cs_blob 和 provisioning-profile 清理函数，固定供体与实际 XNU 原生入口均唯一。[macOS 48119419360](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48119419360) 完成源码编译、链接和入口审核；预链接输入 24,373,688 字节，SHA-256 `f7ac9d2b111085c29788fcff3daa3db6ccd14c49000c84826679549eec2c98ca`，封印 XNU SHA-256 `40eddb6b4e383c10476e3b6965edb54f599dd88ea7c3f86d9c9fab6dfddeae51`。8 个新增函数全部进入 `verified_function_bindings`，不可用绑定为空；严格预链接 78 → **70**，剩余 63 个唯一目标（62 个函数入口和一个数据目标），22 项依赖闭包不变，退出 1，候选未写出、运行时未验收。
+
+- 同轮修正了 excluded-ranges 补丁引用。首次 Runner 因错误使用仓库根 `patches/xnu-12377` 在编译前退出 1；改为 `profiles/os/macos-27.3-26C5035r` 下的固定 Profile 相对路径后，`realpath`、补丁 dry-run 和后续 XNU 构建均通过。
+- **第二批已验收。** [macOS 48122808509](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48122808509) 对 `c0077429ed88f531bf0d8558e29a06f179ec40ab` 完成编译、链接和入口审核。预链接输入 24,373,688 字节，SHA-256 `64f9b301a423184f606ba9ba15ac407de8e09de23b23d54b01ca05d3e8389609`，封印 XNU SHA-256 `4c996d5a0089b463e40ae27fe1639cfdf1d1367c164f82891005655b4d70900e`。31 个新增函数全部进入 `verified_function_bindings`，不可用绑定为空；严格预链接 70 → **35**，剩余 32 个唯一目标（31 个函数入口、一个数据目标），累计已核验 66 个函数。
+- **下一批供体门禁。** 再加入扩展研究模式状态、`pmap_claim_reserved_ppl_page`、`pmap_free_reserved_ppl_page` 和 `IOService::publishResource` 4 个函数。`--verify-reviewed-donor-only` 现覆盖 70 个函数、11 个认证导入和 5 个方法槽；它们尚未计入上述 35 个已测余量。
+
+#### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
+
+基线 `214c4015a66842b639045432c54c38100f2693e3`，固定 UniXNU `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。README 中的 WSL 调用链已核验，未重复修改环境。
+
+- **内存范围来源。** 当前手机经只读 ADB 复核为 `shennong / 23116PN5BC`、原厂 Android 17 `OS4.0.2.0.XNBCNXM`。同版 OTA 的 `xbl_config.img`（SHA-256 `302306cd0337a9ebc9216bc446291cf3488c8eb4f342a732c4b850f177531850`）在文件偏移 `0x1367c` 内嵌 DTB；`/memory@A8000000` 的 `MemLabel` 为 `Kernel`，`reg=<0 0xa8000000 0 0x10000000>`。板级 DTS 仅引用这一有来源窗口，没有把其他 DRAM 段或旧 Recovery 区间拼接进来。
+- **时基来源。** 同一台设备此前在 EL1 交接测试中读得 `CNTFRQ_EL0=0x0124f800`（19,200,000 Hz），记录见本文的启动核与定时器实测。当前 OS4 身份已重新核验；本次没有再次启动探针。
+- **ADT 配置。** `profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml` 选择 `owned_memory_size=0x10000000`、64 个 `owned_memory_excluded_ranges` 槽和 `loader_inputs=true`。iPhone patch series 追加固定上游 `profiles/os/macos-27.3-26C5035r/patches/xnu-12377/window-memory-excluded-ranges.patch`；该补丁在实际 XNU `ac9718fb` 工作树的 `patch --dry-run --fuzz=0 -p1` 通过。
+- **生成与回读（L1/L4 主机子项）。** `python3 scripts/build-shennong-iphone-adt.py --unixnu-source "$UNIXNU_SOURCE" --out "$OUTPUT_DIR"` 退出 0。硬件 DTB 2,440 字节，SHA-256 `ebc5be562babb1d679f7cf174d493b404ab8b7f815eb86e2ff06f36d58fc782a`；ADT 13,948 字节，本次 SHA-256 `43108f405df7e93e83d4936086f04805dacca7198dbd1c2dbbcfd816238ec418`。测试回读 DRAM 基址/长度、19.2 MHz、64×16 字节排除表、64 字节 loader-inputs、八核拓扑及 GIC。
+- **验证边界。** 运行 `bash scripts/check-host.sh "$UNIXNU_SOURCE" "$OUTPUT_DIR"` 通过 14 个 Porting Record 领域、配置/依赖解析和 41 项主机测试。脚本报告 `hardware_tested=false`、`initrd_runtime_layout_verified=false`。ABL 实际 initrd 起止仍为 UNKNOWN，尚未生成或启动带严格内核的正式 Android v0。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 

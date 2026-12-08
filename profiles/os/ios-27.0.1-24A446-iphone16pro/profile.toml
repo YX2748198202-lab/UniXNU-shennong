@@ -53,6 +53,11 @@ systemos_image_sha256 = "00a9955249a452ac1dd4b7f47f8a00f828f711b2dee4e8bc74e5183
 
 [payload.adt]
 root_match_volume_uuid = "C3A4D926-411E-4365-9855-1B66A5CE0263"
+# DarwinBoot's only handoff window is the measured 256 MiB XBL Kernel range.
+# The firmware map supplies the usable ranges and XNU receives the rest as exclusions.
+owned_memory_size = "0x10000000"
+owned_memory_excluded_ranges = "64"
+loader_inputs = true
 
 # Public XNU 12377 build dependencies from the pinned UniXNU source.
 
