@@ -298,6 +298,18 @@ def bind_native_ossymbol_globals(config, donor, donor_kernel, native, pairing, m
     return accepted, unavailable
 
 
+def authenticated_method_slot(image, fixups, table, offset, target, metadata):
+    """Check a C++ vtable slot and its authenticated target without rebinding the table."""
+    section = image.section(table)
+    return (offset >= 16 and offset % 8 == 0 and section is not None
+            and (section['segment'], section['name']) in
+            (('__DATA_CONST', '__const'), ('__AUTH_CONST', '__const'), ('__DATA', '__const'))
+            and table % 8 == 0 and table + offset + 8 <= section['va'] + section['size']
+            and image.read(table, 16) == bytes(16)
+            and table not in fixups and table + 8 not in fixups
+            and fixups.get(table + offset) == (target, *metadata))
+
+
 def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missing):
     from fileset_emit import validate_map
     from fileset_names import external_definitions
@@ -308,7 +320,7 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
         raise ValueError('Reviewed functions use a different KernelCache')
 
     original_starts = sorted(set(donor_kernel.function_starts()))
-    donor_fixups = None
+    donor_fixups = native_fixups = None
     native_starts = set(native.function_starts())
     definitions = external_definitions(native)
     locations = defaultdict(set)
@@ -348,6 +360,17 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
                     or entry['import_site'] + 8 > consumer_slot['va'] + consumer_slot['size']
                     or donor_fixups.get(entry['import_site']) != expected):
                 raise ValueError(f'{symbol}: reviewed donor authentication import differs')
+        method = entry.get('method')
+        if method is not None:
+            if donor_fixups is None:
+                donor_fixups = donor.fixups()
+            _, consumer_offset = donor.entries[method['donor_owner']]
+            consumer = Image(donor.data, consumer_offset)
+            metadata = (1, 0, method['diversity'], 1)
+            offset = method['offset']
+            if not authenticated_method_slot(consumer, donor_fixups, method['donor_table'],
+                                             offset, address, metadata):
+                raise ValueError(f'{symbol}: reviewed donor method slot differs')
         target = definitions.get(symbol)
         target_section = native.section(target) if target is not None else None
         if (locations[symbol] != {target} or target not in native_starts or target_section is None
@@ -355,6 +378,14 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
                 or target_section['name'] != '__text'):
             unavailable[symbol] = 'unique native function entry was not found'
             continue
+        if method is not None:
+            if native_fixups is None:
+                native_fixups = native.fixups()
+            tables = locations[method['native_table_symbol']]
+            if len(tables) != 1 or not authenticated_method_slot(
+                    native, native_fixups, next(iter(tables)), offset, target, metadata):
+                unavailable[symbol] = 'unique native authenticated method slot was not verified'
+                continue
         if key in pairing['functions'] or key in pairing['data']:
             raise ValueError(f'Refuse to overwrite an existing binding at {key}')
         pairing['functions'][key] = {'native': hex(target), 'name': symbol, 'addend': 0,
