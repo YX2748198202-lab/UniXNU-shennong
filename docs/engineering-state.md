@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。macOS 已连续验证连续时钟、APFS/LIFS 挂载状态及 IOStorageFamily 子描述符绑定。严格预链接 85 → 82 → 80 → **78**（70 个函数入口、一项数据目标），22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #83](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/83) 记录 OS4 ADT 交接；[macOS 48090554425](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48090554425) 记录最新绑定结果。下一项为继续闭合严格引用及正式 Payload。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。macOS 已连续验证连续时钟、APFS/LIFS 挂载状态、IOStorageFamily 及首批 8 个 AMFI code-signing 绑定。严格预链接 85 → 82 → 80 → 78 → **70**（62 个函数入口、一项数据目标），22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #83](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/83) 记录 OS4 ADT 交接；[macOS 48119419360](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48119419360) 记录最新绑定结果。另有 31 个供体已核对函数等待 macOS。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -97,6 +97,13 @@ python3 scripts/build-shennong-uefi-fv.py \
 
 基线 `f9bd0bf`，供体摘要 `fa07057b`。固定 XnuPrelink `440589b0` 的 `fixtures/fileset-24A446-symbols.json:952–965` 确认原生 `IOSubMemoryDescriptor` 的两个槽。供体的 `redirect` 转发给父描述符，`getPreparationID` 在父描述符 ID 变化时更新预留状态。实现与 XNU `ac9718fb` 的 `iokit/Kernel/IOSubMemoryDescriptor.cpp:38–45,219–236` 一致。复用现有审核器核对供体方法体，再要求原生成品具有唯一入口且虚表偏移、PAC key、地址多样化和 discriminator 一致。供体只读审核通过 27 个函数、11 个导入槽和五个方法槽；原生匹配和严格预链接剩余量待 macOS 构建。
 - [macOS 48090554425](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48090554425) 对 `214c4015a66842b639045432c54c38100f2693e3` 完成源码编译、链接和入口审核。预链接输入 24,372,680 字节，SHA-256 `0f3c07a3e08c2a0788b34cf3babfda1e113d38b010173584631c6de2e5b68eed`，封印 XNU SHA-256 `517051ce8fbac6e31f504a9ebff260584b47835da0b46d321dee3463b64fa08d`。两个方法均列入 `verified_function_bindings`，`unavailable_function_bindings` 为空；严格预链接 80 → **78**，剩余 71 个唯一目标（70 个函数入口和一个数据目标），22 项依赖闭包不变，退出 1，`candidate_written=false`、`runtime_qualified=false`。
+
+#### AMFI code-signing 绑定扩展（2026-12-09，北京时间）
+
+基线 `3872d3bfe6ae88f0e7ee3aab4c348c6f1b847747`。首批加入 task、cs_blob 和 provisioning-profile 清理函数，固定供体与实际 XNU 原生入口均唯一。[macOS 48119419360](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48119419360) 完成源码编译、链接和入口审核；预链接输入 24,373,688 字节，SHA-256 `f7ac9d2b111085c29788fcff3daa3db6ccd14c49000c84826679549eec2c98ca`，封印 XNU SHA-256 `40eddb6b4e383c10476e3b6965edb54f599dd88ea7c3f86d9c9fab6dfddeae51`。8 个新增函数全部进入 `verified_function_bindings`，不可用绑定为空；严格预链接 78 → **70**，剩余 63 个唯一目标（62 个函数入口和一个数据目标），22 项依赖闭包不变，退出 1，候选未写出、运行时未验收。
+
+- 同轮修正了 excluded-ranges 补丁引用。首次 Runner 因错误使用仓库根 `patches/xnu-12377` 在编译前退出 1；改为 `profiles/os/macos-27.3-26C5035r` 下的固定 Profile 相对路径后，`realpath`、补丁 dry-run 和后续 XNU 构建均通过。
+- **下一批供体门禁。** 继续加入 csproc/csfg、trust-cache、local signing、developer mode、IOReporter、RW gate 及 `__memcpy_chk` 等 31 个函数。`--verify-reviewed-donor-only` 现覆盖 66 个函数、11 个认证导入和 5 个方法槽。它们尚未计入上述 70 个已测余量。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 

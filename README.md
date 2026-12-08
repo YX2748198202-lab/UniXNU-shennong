@@ -2,7 +2,7 @@
 
 Xiaomi 14 Pro（23116PN5BC / shennong，SM8650）设备移植。目标供体为 iPhone 16 Pro（iPhone17,1）的 iOS 27.0.1（24A446，ARM64e）原生用户态。当前启动链以 iPadOS 17.7.11（21H461，ARM64）为对照。
 
-2026-12-09，北京时间。**当前主线：构建目标 `24A446` ARM64e 内核。** macOS 已完成源码编译与链接；严格预链接在已审核修正后仍有 **78** 处未解析引用（连续时钟、挂载状态及 IOStorageFamily 子描述符绑定将 85 处降至 82、80、78），未产出正式上机候选。板级 UEFI FD 已完成构建和二进制回读（L3 固件构建），包含正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot。OS4 `xbl_config` 的 256 MiB `Kernel` 窗口与实机 `CNTFRQ_EL0` 已接入正式 ADT，生成和主机回读通过。目标内核仍待严格预链接，实际 initrd 运行位置仍为 UNKNOWN。旧 `24A446` 混合内核做过真机启动尝试；近期 `21H461` 的 H3/L7 真机进展是对照成果。两者都不代表本路线已进入 BSD、挂载根卷或启动 iOS 用户态。
+2026-12-09，北京时间。**当前主线：构建目标 `24A446` ARM64e 内核。** macOS 已完成源码编译与链接；严格预链接在已审核修正后仍有 **70** 处未解析引用（连续时钟、挂载状态、IOStorageFamily 与首批 8 个 AMFI 绑定将 85 处依次降至 82、80、78、70），未产出正式上机候选。另有 31 个 AMFI/trust-cache 函数已通过供体字节和 XNU 源码核对，待下一轮 macOS 原生匹配。板级 UEFI FD 已完成构建和二进制回读（L3 固件构建），包含正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot。OS4 `xbl_config` 的 256 MiB `Kernel` 窗口与实机 `CNTFRQ_EL0` 已接入正式 ADT，生成和主机回读通过。目标内核仍待严格预链接，实际 initrd 运行位置仍为 UNKNOWN。
 
 - [当前进度](docs/PROGRESS.md) · [官方阶段对应关系](docs/bringup.md#官方-bring-up-阶段对应关系)
 - [子系统状态与 Host/Device 证据](porting.toml)

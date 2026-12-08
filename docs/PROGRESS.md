@@ -2,7 +2,7 @@
 
 ## 当前接力点（2026-12-09，北京时间）
 
-- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日北京时间，macOS 通过源码编译、链接及入口审核。严格预链接 85 → 82 → 80 → **78**（70 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。两个 IOStorageFamily 原生绑定列入 `verified_function_bindings`，不可用绑定为空。`candidate_written=false`、`runtime_qualified=false`，正式镜像尚未生成，本路线实机 0 次。[IOStorageFamily 48090554425](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48090554425)
+- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日北京时间，macOS 通过源码编译、链接及入口审核。严格预链接 85 → 82 → 80 → 78 → **70**（62 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。IOStorageFamily 和首批 8 个 AMFI code-signing 原生绑定均列入 `verified_function_bindings`，不可用绑定为空。`candidate_written=false`、`runtime_qualified=false`，正式镜像尚未生成，本路线实机 0 次。[AMFI 首批 48119419360](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48119419360)
 - **设备连接。** Windows ADB 已重新识别小米 14 Pro，确认 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽、已启动。普通 shell 读取内存表和 initrd 地址被拒绝。当前 ABL 内存交接及新引导包的 initrd 地址仍为 UNKNOWN。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
 - **基线与交付。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 合入记录为 `b360502ca77e484563a5e7b404be056e1ef392f9`。本轮 [PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 同时包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证连续时钟提交。[构建及同步记录](engineering-state.md#iphone-24a446-正式内核接力)
@@ -11,7 +11,8 @@
 - **连续时钟链接。** 首次构建因供体摘要录入错误退出 2。修正后 macOS 验证 23 个原生函数绑定，闭合三处认证导入。连续计时和休眠行为仍待实机验证。
 - **APFS/LIFS 挂载状态。** macOS 验证两个新增原生入口，审核函数总数为 25，闭合两处剩余引用。文件系统挂载待实机验证。
 - **OS4 ADT 交接（L1/L4 主机子项）。** 板级 DTS 使用 `OS4.0.2.0.XNBCNXM` `xbl_config.img` `0x1367c` 中有来源的 256 MiB `Kernel` 窗口 `[0xa8000000, 0xb8000000)`，并采用实机 `CNTFRQ_EL0=19,200,000 Hz`。iPhone Profile 启用 64 个 DarwinBoot 排除区间槽与 loader-inputs 记录。`scripts/build-shennong-iphone-adt.py` 生成 13,948 字节 ADT，DTB SHA-256 `ebc5be56…`；41 项主机测试通过。该结果不证明实际 initrd 位置或真机启动。
-- **下一步。** 从剩余 70 个函数入口和一个数据目标继续筛选可证绑定。随后用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0；实际 initrd 运行范围仍记 UNKNOWN，不把生成成功当成装载验证。
+- **下一批（待 macOS 验证）。** 31 个 AMFI、trust-cache、开发者模式和锁函数已匹配固定供体字节、函数顺序及公开 XNU 源码；供体门禁现覆盖 66 个函数。若本轮全部接受，预计从 70 处降至 35 处，剩余 31 个函数入口和一个数据目标。该预期尚未作为结果记录。
+- **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0；实际 initrd 运行范围仍记 UNKNOWN，不把生成成功当成装载验证。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 

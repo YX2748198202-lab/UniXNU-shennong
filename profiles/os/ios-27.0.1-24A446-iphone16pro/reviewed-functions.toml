@@ -73,6 +73,43 @@ size = 56
 sha256 = "d65de3245a3f10c0c4a5ada05a183575313e92c5be994464de50e05544fe844e"
 source = "bsd/libkern/crc32.c:25-38,92-105 and config/Libkern.exports:698 at ac9718fb"
 
+# The donor keeps random() immediately after crc32(), matching the fixture's
+# 56-byte/116-byte pair and the public RandomULong wrapper.
+[[function]]
+symbol = "_random"
+address = 0xfffffff00ad714b8
+size = 116
+sha256 = "15771c5c905c21b6b46e9cb105693bded5ca0ed96b44af15ce70a859475a157b"
+source = "bsd/libkern/random.c:74-79 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_lck_rw_gate_destroy"
+address = 0xfffffff00abdd25c
+size = 312
+sha256 = "531750158ae2ddc5bbe95a253eeb23741fa441e3a6d303203617df5d5972ceb5"
+source = "osfmk/kern/locks.c:3159-3207 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_lck_rw_gate_try_close"
+address = 0xfffffff00abde90c
+size = 308
+sha256 = "55e1b5e554730bab36213059f1bc00730d7fd682b6bf63a66b1f6774d4d47e78"
+source = "osfmk/kern/locks.c:3211-3232 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_lck_rw_gate_close"
+address = 0xfffffff00abdea40
+size = 284
+sha256 = "5af2096f4fcf9199049a7b876853b33d34e8b8e26d65fe5f492646bb77b8aa73"
+source = "osfmk/kern/locks.c:3235-3260 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "___memcpy_chk"
+address = 0xfffffff00ad05978
+size = 68
+sha256 = "0464008f46d70772cf6ed29599c4126861833abca4b88d434623ebcc85c3a36d"
+source = "osfmk/device/subrs.c:836-853 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
 # AppleARMPlatform and AppleARMWatchdogTimer consume the logical index,
 # loaded by the donor from the current thread via TPIDR_EL1.
 [[function]]
@@ -317,3 +354,203 @@ address = 0xfffffff00b11adb0
 size = 8
 sha256 = "224d4df0836ae187285a713f6eab38d506f106d5205135a58ab1548d5684fce9"
 source = "bsd/kern/kern_codesigning.c:583-589 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+# These four functions retain the reviewed fixture's relative order and sizes
+# in the donor's cs_blob cluster. Their source contracts are unchanged; the
+# additional 0x30 bytes are the Darwin 26 cs_blob compatibility fields.
+[[function]]
+symbol = "_csproc_get_blob"
+address = 0xfffffff00b0a2e6c
+size = 148
+sha256 = "52d2e24e5a356313f66cd76125c92e8b9cd9fe5f2aeab7ae2521ec40c56698c7"
+source = "bsd/kern/kern_cs.c:579-598 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csproc_get_platform_binary"
+address = 0xfffffff00b0a34e0
+size = 164
+sha256 = "9fd680155efe5f6e860d3f871d78a97a6c75499bc567e78181afea455a9efd19"
+source = "bsd/kern/kern_cs.c:936-948 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csfg_get_teamid"
+address = 0xfffffff00b0a3b50
+size = 272
+sha256 = "eb157b027aa0b365512270e76efe7851b64182853623440d320dcdd89e4ceb6e"
+source = "bsd/kern/kern_cs.c:1421-1460 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csproc_get_platform_identifier"
+address = 0xfffffff00b0a3f48
+size = 120
+sha256 = "d8a4e10092f2f0b85d3b25888f4f33b7603492299357afddbe743f0e914a342a"
+source = "bsd/kern/kern_cs.c:1736-1744 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_proc_getcdhash_with_length"
+address = 0xfffffff00b0dea00
+size = 248
+sha256 = "a0ebdf92a2e16c230b996c5062454ceebb5c0a2fb11733c3e0d24ffdc2e3bd03"
+source = "bsd/kern/kern_proc.c:2210-2255 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_proc_getexecutablevnode"
+address = 0xfffffff00b0df0b0
+size = 288
+sha256 = "af1d50bff102eeaabdc122a072047d7ac2ae7ac971ca0b9418e36bbde3c9fceb"
+source = "bsd/kern/kern_proc.c:2336-2375 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csblob_register_profile"
+address = 0xfffffff00b13ce5c
+size = 152
+sha256 = "776fb9b5c408759c402dd1590c3459016a43c08d6da45bb2a1c915f529bca8cd"
+source = "bsd/kern/ubc_subr.c:964-1007 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+# The trust-cache and local-signing wrappers preserve the fixture's function
+# sizes, relative order and public XNU contracts. Monitor-only branches may
+# compile to the documented native fallback without changing the import ABI.
+[[function]]
+symbol = "_check_trust_cache_runtime_for_uuid"
+address = 0xfffffff00b119a94
+size = 128
+sha256 = "e8ffb3d157d1b4bab2f199bcbd9c3704915b7151b15f4539327d0c40547512fd"
+source = "bsd/kern/kern_trustcache.c:814-832 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_code_signing_configuration"
+address = 0xfffffff00b11a998
+size = 240
+sha256 = "90190f8fcbcaa896941c7c087f2a781abe64571d39ca5dbdbef12cbba4ba42f3"
+source = "bsd/kern/kern_codesigning.c:124-168 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_query_trust_cache_with_length"
+address = 0xfffffff00b11a1a0
+size = 184
+sha256 = "4a0ae17e0dbaa967e5d05b67b9d0e29116f0dd7c409a24a8fdc819a0ab2cf2d1"
+source = "bsd/kern/kern_trustcache.c:1129-1139 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_query_trust_cache_for_rem_with_length"
+address = 0xfffffff00b11a314
+size = 128
+sha256 = "7f92e5e14a97898e31ff80efa666c2a30c57a721c778fe23ba7154fc3dc528ae"
+source = "bsd/kern/kern_trustcache.c:1142-1152 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_set_compilation_service_cdhash_ext"
+address = 0xfffffff00b11b4d8
+size = 12
+sha256 = "f82ff609ceb33b71a7e2273911873ddfc36c8d615553fcfcc51734a93caf9b13"
+source = "bsd/kern/kern_codesigning.c:949-955 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_match_compilation_service_cdhash_ext"
+address = 0xfffffff00b11b558
+size = 12
+sha256 = "6a1da7815f2ba1031e03858a109bc3964ea7c2c11b1dec2687822bdfe9bcff5e"
+source = "bsd/kern/kern_codesigning.c:958-962 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_set_local_signing_public_key"
+address = 0xfffffff00b11b564
+size = 76
+sha256 = "004119a3fa0cd07443e3d210724bab23fabe11443704963bab0ccc3f56e46517"
+source = "bsd/kern/kern_codesigning.c:922-926 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_get_local_signing_public_key"
+address = 0xfffffff00b11b5b0
+size = 84
+sha256 = "c9c195241b5c6755b8a8149a97c87216e8d878c78764c003a84ba194eb998977"
+source = "bsd/kern/kern_codesigning.c:929-932 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_unrestrict_local_signing_cdhash_ext"
+address = 0xfffffff00b11b604
+size = 80
+sha256 = "8620de8f120e9169bcd224fab637ad62dce89d8a5820163240cc1ce09512e4cb"
+source = "bsd/kern/kern_codesigning.c:965-971 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_csm_resolve_os_entitlements_from_proc"
+address = 0xfffffff00b11b6ec
+size = 236
+sha256 = "64b850f3efe47508450e74ae0ff9b53830638e158e7047a486e3ffa031fe916e"
+source = "bsd/kern/kern_codesigning.c:999-1045 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+# The developer-mode and security-boot setters match the fixture's size and
+# relative order around the garbage collector. Their monitor-only bodies use
+# the documented non-monitor fallbacks in native XNU.
+[[function]]
+symbol = "_enable_developer_mode"
+address = 0xfffffff00b11ab54
+size = 80
+sha256 = "d27c55cfb2a2a3dc6ed38e2d3b4e13fd8192ec88e266e9f7ba9379eb8bdaf583"
+source = "bsd/kern/kern_codesigning.c:496-500 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_disable_developer_mode"
+address = 0xfffffff00b11aba4
+size = 80
+sha256 = "cef870c94f2fcfca94f5ecfa0df7dc071798b570c9c4fb6ad26c24fa0cfb2999"
+source = "bsd/kern/kern_codesigning.c:502-506 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_restricted_execution_mode_enable"
+address = 0xfffffff00b11ac98
+size = 64
+sha256 = "da2926c01faef436656d78cc78e6e038ce084e6f6e59a181ce50c4aa35277dac"
+source = "bsd/kern/kern_codesigning.c:544-548 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_restricted_execution_mode_state"
+address = 0xfffffff00b11acd8
+size = 44
+sha256 = "e61eecc2800ef27f30ae6eaf3535af9f88ba39a74e722d253af3de56bc1b5be2"
+source = "bsd/kern/kern_codesigning.c:550-554 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_update_csm_device_state"
+address = 0xfffffff00b11ad04
+size = 72
+sha256 = "b52e9aab914d02997ff4dc1157b13df9857db8de1229ec50c84adc671953fca0"
+source = "bsd/kern/kern_codesigning.c:556-560 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_complete_security_boot_mode"
+address = 0xfffffff00b11ad4c
+size = 100
+sha256 = "c0908c0b54db45ca70d889912613dd192504569dc61e7527168c68b8e705a514"
+source = "bsd/kern/kern_codesigning.c:562-574 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+# IOReporter has the same 660-byte/304-byte adjacent pair as the fixture. The
+# kexts tail-call updateReport from updateAllReports on the update path.
+[[function]]
+symbol = "__ZN10IOReporter16updateAllReportsEP5OSSetP19IOReportChannelListjPvS4_"
+address = 0xfffffff00b36e788
+size = 660
+sha256 = "1650a32b022dafb7a2ccc9355852ad5ba847244db29c16cc1fdd1a323884669c"
+source = "iokit/Kernel/IOReporter.cpp:101-168 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "__ZN10IOReporter12updateReportEP19IOReportChannelListjPvS2_"
+address = 0xfffffff00b36ea1c
+size = 304
+sha256 = "e160f3bbf3ab98d867269b3092fa5854fa2897baf1bfa50812e5638bd288295f"
+source = "iokit/Kernel/IOReporter.cpp:373-410 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+# This 12-byte getter is identical to ml_io_read8. The reviewed fixture places
+# it 0x1354 bytes after csblob_get_auxiliary_info; the donor preserves that
+# exact relative offset, while ml_io_read8 is elsewhere in the kernel image.
+[[function]]
+symbol = "_launch_constraint_data_get_launch_type"
+address = 0xfffffff00b0a43fc
+size = 12
+sha256 = "461f0cd8c82fda303d244bd2e7d866dfa0a3a0e88e4e29eeaa32547988cb1a92"
+source = "bsd/kern/kern_cs.c:1986-1990 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+# Do not bind _ml_cpu_signal to the donor bytes. Native XNU without HAS_IPI
+# panics there, while the donor writes Apple's fixed IPI sysregs. ArmCpu's
+# standard GIC SGI path is reached through PE_cpu_signal instead.

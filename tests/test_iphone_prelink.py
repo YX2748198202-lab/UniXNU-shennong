@@ -30,6 +30,21 @@ class OriginalKernelFixture:
 
 
 class IPhonePrelinkTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned upstream profiles')
+    def test_profile_patch_series_resolves_in_the_isolated_upstream(self):
+        upstream = Path(os.environ['UNIXNU_SOURCE']).resolve()
+        series = module.ROOT / 'profiles/os' / module.PROFILE / 'patches/xnu/series'
+        for line in series.read_text().splitlines():
+            entry = line.strip()
+            if not entry or entry.startswith('#'):
+                continue
+            if entry.startswith('arch:'):
+                patch = (upstream / 'profiles/arch/arm64e' / entry.removeprefix('arch:')).resolve()
+            else:
+                patch = (upstream / 'profiles/os' / module.PROFILE / 'patches/xnu' / entry).resolve()
+            with self.subTest(entry=entry):
+                self.assertTrue(patch.is_file(), patch)
+
     @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned XnuPrelink fixture')
     def test_continuous_time_digest_matches_reviewed_xnuprelink_body(self):
         fixture_path = Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink/fixtures/fileset-24A446-symbols.json'
