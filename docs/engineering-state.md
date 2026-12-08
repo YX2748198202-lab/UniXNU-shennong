@@ -97,6 +97,16 @@ python3 scripts/build-shennong-uefi-fv.py \
 
 基线 `f9bd0bf`，供体摘要 `fa07057b`。固定 XnuPrelink `440589b0` 的 `fixtures/fileset-24A446-symbols.json:952–965` 确认原生 `IOSubMemoryDescriptor` 的两个槽。供体的 `redirect` 转发给父描述符，`getPreparationID` 在父描述符 ID 变化时更新预留状态。实现与 XNU `ac9718fb` 的 `iokit/Kernel/IOSubMemoryDescriptor.cpp:38–45,219–236` 一致。复用现有审核器核对供体方法体，再要求原生成品具有唯一入口且虚表偏移、PAC key、地址多样化和 discriminator 一致。供体只读审核通过 27 个函数、11 个导入槽和五个方法槽；原生匹配和严格预链接剩余量待 macOS 构建。
 
+#### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
+
+基线 `214c4015a66842b639045432c54c38100f2693e3`，固定 UniXNU `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。README 中的 WSL 调用链已核验，未重复修改环境。
+
+- **内存范围来源。** 当前手机经只读 ADB 复核为 `shennong / 23116PN5BC`、原厂 Android 17 `OS4.0.2.0.XNBCNXM`。同版 OTA 的 `xbl_config.img`（SHA-256 `302306cd0337a9ebc9216bc446291cf3488c8eb4f342a732c4b850f177531850`）在文件偏移 `0x1367c` 内嵌 DTB；`/memory@A8000000` 的 `MemLabel` 为 `Kernel`，`reg=<0 0xa8000000 0 0x10000000>`。板级 DTS 仅引用这一有来源窗口，没有把其他 DRAM 段或旧 Recovery 区间拼接进来。
+- **时基来源。** 同一台设备此前在 EL1 交接测试中读得 `CNTFRQ_EL0=0x0124f800`（19,200,000 Hz），记录见本文的启动核与定时器实测。当前 OS4 身份已重新核验；本次没有再次启动探针。
+- **ADT 配置。** `profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml` 选择 `owned_memory_size=0x10000000`、64 个 `owned_memory_excluded_ranges` 槽和 `loader_inputs=true`。iPhone patch series 追加固定上游 `patches/xnu-12377/window-memory-excluded-ranges.patch`；该补丁在实际 XNU `ac9718fb` 工作树的 `patch --dry-run --fuzz=0 -p1` 通过。
+- **生成与回读（L1/L4 主机子项）。** `python3 scripts/build-shennong-iphone-adt.py --unixnu-source "$UNIXNU_SOURCE" --out "$OUTPUT_DIR"` 退出 0。硬件 DTB 2,440 字节，SHA-256 `ebc5be562babb1d679f7cf174d493b404ab8b7f815eb86e2ff06f36d58fc782a`；ADT 13,948 字节，本次 SHA-256 `43108f405df7e93e83d4936086f04805dacca7198dbd1c2dbbcfd816238ec418`。测试回读 DRAM 基址/长度、19.2 MHz、64×16 字节排除表、64 字节 loader-inputs、八核拓扑及 GIC。
+- **验证边界。** 运行 `bash scripts/check-host.sh "$UNIXNU_SOURCE" "$OUTPUT_DIR"` 通过 14 个 Porting Record 领域、配置/依赖解析和 41 项主机测试。脚本报告 `hardware_tested=false`、`initrd_runtime_layout_verified=false`。ABL 实际 initrd 起止仍为 UNKNOWN，尚未生成或启动带严格内核的正式 Android v0。
+
 ## 21H461 对照记录（2026-12-06，北京时间）
 
 - **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](#源码-xnu-页表与控制台交接候选2026-12-06北京时间)
