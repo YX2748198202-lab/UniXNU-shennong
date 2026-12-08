@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 from pathlib import Path
@@ -7,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -28,6 +30,18 @@ class OriginalKernelFixture:
 
 
 class IPhonePrelinkTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned XnuPrelink fixture')
+    def test_continuous_time_digest_matches_reviewed_xnuprelink_body(self):
+        fixture_path = Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink/fixtures/fileset-24A446-symbols.json'
+        fixture = json.loads(fixture_path.read_text())
+        config_path = module.ROOT / 'profiles/os' / module.PROFILE / 'reviewed-functions.toml'
+        config = tomllib.loads(config_path.read_text())
+        symbol = '_mach_continuous_time'
+        expected, = (entry for entry in fixture['functions'] if entry['native_symbol'] == symbol)
+        actual, = (entry for entry in config['function'] if entry['symbol'] == symbol)
+        self.assertEqual((actual['size'], actual['sha256']),
+                         (expected['original_size'], expected['original_sha256']))
+
     def test_darwinboot_parser_acceptance_requires_exact_strict_output(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
@@ -392,9 +406,14 @@ class IPhonePrelinkTests(unittest.TestCase):
                     accepted, unavailable = bind()
                     self.assertFalse(accepted)
                     self.assertIn('unique native function entry', unavailable['_printf'])
-                entry.update(import_site=0x3008, import_owner='fixture.consumer',
-                             import_key=0, import_diversity=7, import_address_diversity=1)
-                with patch.object(donor, 'entries', {'fixture.consumer': (0x3000, 0x300)}, create=True), \
+                entry['imports'] = [
+                    {'owner': 'fixture.consumer', 'site': 0x3008, 'key': 0,
+                     'diversity': 7, 'address_diversity': 1},
+                    {'owner': 'fixture.second', 'site': 0x4008, 'key': 0,
+                     'diversity': 11, 'address_diversity': 1},
+                ]
+                entries = {'fixture.consumer': (0x3000, 0x300), 'fixture.second': (0x4000, 0x400)}
+                with patch.object(donor, 'entries', entries, create=True), \
                         patch.object(donor, 'fixups', create=True) as fixups, \
                         patch('kc_image.Image') as consumer:
                     expected = (0x1000, 1, 0, 7, 1)
@@ -411,10 +430,15 @@ class IPhonePrelinkTests(unittest.TestCase):
                     consumer.return_value.section.return_value = section | {'size': 4}
                     with self.assertRaisesRegex(ValueError, 'authentication import differs'):
                         bind()
-                    consumer.return_value.section.return_value = section
+                    second = section | {'va': 0x4008}
+                    consumer.return_value.section.side_effect = {0x3008: section, 0x4008: second}.get
+                    with self.assertRaisesRegex(ValueError, 'authentication import differs in fixture.second'):
+                        bind()
+                    self.assertFalse(pairing['functions'])
+                    fixups.return_value = {0x3008: expected, 0x4008: (0x1000, 1, 0, 11, 1)}
                     self.assertEqual(bind(), (['_printf'], {}))
-                    consumer.assert_called_with(donor.data, 0x300)
-                    consumer.return_value.section.assert_called_with(0x3008)
+                    consumer.assert_called_with(donor.data, 0x400)
+                    consumer.return_value.section.assert_called_with(0x4008)
                     with self.assertRaisesRegex(ValueError, 'Refuse to overwrite'):
                         bind()
                 self.assertEqual(pairing['functions']['0x1000']['native'], '0x2000')

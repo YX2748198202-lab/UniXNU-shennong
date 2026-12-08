@@ -2,6 +2,8 @@
 
 ## iPhone 24A446 正式内核接力
 
+- **当前（2026-12-08，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。两次 macOS 构建验证连续时钟与 APFS/LIFS 挂载状态绑定。严格预链接 85 → 82 → **80**，22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证代码。下一项为 IOStorageFamily 双槽及 OS4 运行时内存交接。
+
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
 - **已验证（L3 的源码子项）。** [macOS Runner 46172507237](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/46172507237) 完成 `iPhone17,1/d93ap`、iOS 27.0.1 `24A446` ARM64e 源码编译、链接及入口审核。`python scripts/check-iphone-prelink.py "$UNIXNU_SOURCE" "$SOURCE_OUTPUT"` 在 22 项依赖闭包中报 147 处未解析引用，六项元类槽加入审核映射后剩 129 处，退出 1，`candidate_written=false`、`runtime_qualified=false`。正式 Payload、真机启动和 iOS 用户态均未验证。
@@ -75,8 +77,21 @@ python3 scripts/build-shennong-uefi-fv.py \
 基线 `31e303aa`。运行 `python3 scripts/build-shennong-iphone-bootimg.py --help` 查看输入。入口要求预链接报告无未解析项或桩，并用固定 DarwinBoot 解析实际 fileset。板级 FD 报告必须匹配同一 DarwinBoot 版本。最终从 Android 包取出 FAT 后回读 `kernel.macho` 和 `kernel.macho.adt`，以内核解析报告及 Payload 报告中的摘要核验。输出报告中 `initrd_runtime_layout_verified` 和 `hardware_tested` 均为 false。
 
 - **L4 主机结果。** 使用 #79 的实际板级 FD 和匹配 OS4 的 DTB，将 48 MiB FAT 测试夹具装入 Android v0。两次独立封装逐字节一致，输出 51,888,128 字节，SHA-256 `0e5e43dff3ff8c5726ddcce0043a4a737c530022a012fcbc91323ffe62aa6d67`。AOSP `unpack_bootimg.py` 独立回读的 ramdisk 与输入一致。旧空 ramdisk H1 文件可逐字节重现。测试 FAT 的内核和 ADT 均为测试字节。正式 24A446 内核镜像仍未生成。
-- **取证边界。** 夹具的 ramdisk 头字段采用固定板级 `Resources/Scripts/mkbootimg.py:514–515` 的默认值，实际装载地址仍是 UNKNOWN。固定 UniXNU 的 `UniXNURamDiskDxe.c:230–250,319–345` 从实机 FDT 的 `/chosen/linux,initrd-*` 取得地址。需核实整个区间的映射、保留与 Image/FDT 的关系，才能进入真机测试。
+- **交付核验。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 已合入。GitHub API 核验 `main` 为 `b360502ca77e484563a5e7b404be056e1ef392f9`，包含交付提交 `fafd770fff6284f04905fe0077a22c85bf1c4811`，文件树一致。 首次 CI 指出共用封装器还需在 firmware 领域登记证据。修正后 14 个领域通过，Ubuntu 和 macOS 的配置检查成功。本地运行 `bash scripts/check-host.sh` 通过 40 项测试。清除单命令代理设置后 Git 推送成功。合入 API 的代理请求遇到 TLS 错误，直连完成合入及 SHA 核验。
+- **取证边界。** 夹具的 ramdisk 头字段采用固定板级 `Resources/Scripts/mkbootimg.py:514–515` 的默认值，实际装载地址仍是 UNKNOWN。固定 UniXNU 的 `UniXNURamDiskDxe.c:230–250,319–345` 从实机 FDT 的 `/chosen/linux,initrd-*` 取得地址。本版板级 `MemoryMapLib.c:4–11` 仅建立 Image、FDT 窗口、GOP 和 GIC 的映射。`MemoryInitPei.c:120–151` 在启动 DXE 前按该表启用 MMU。SEC 传递的 HOB 目前只携带 x0。若实机 initrd 落在预映射窗口外，现有 RAM Disk 驱动会直接访问未映射区间。需要核实实际区间及其保留状态，再决定是否在 MMU 启用前添加有边界的只读载荷映射。
 - **IOStorageFamily 定位。** 从同一个锁定供体的链式修复查得两处认证槽位 `0xfffffff008315ea0` 与 `0xfffffff008315e48`，discriminator 分别为 65334、40511。两个供体入口均在首个调用后读取对象字段 `+0x60`，分别经认证转发至虚表槽 `+0xf8` 和 `+0xa0`。仅凭转发行为尚无法确认原生类、槽与 ABI 对等。未添加绑定，上一份 macOS 预链接结果仍为 85 处未解析。
+
+#### ARM64e 连续时钟链接（2026-12-08）
+
+基线 `b360502c`，供体摘要 `fa07057b`，XnuPrelink `440589b0`。供体入口的完整摘要匹配固定夹具中的 `_mach_continuous_time`。AppleARMWatchdogTimer、ApplePMGR 和 APFS 的三个 `__auth_got` 槽均指向该入口，使用 IA、地址多样化和 discriminator 0。公开 XNU `ac9718fb` 的 `osfmk/kern/clock.c:1726–1745` 在没有 Apple 持续硬件时钟时使用原生绝对时钟和睡眠补偿。该板的 ARM 通用构建通过 `osfmk/arm64/machine_routines.c:2453–2466` 使用架构计数器。接入使用已编译的同名原生入口，主机回归覆盖所有认证槽及目标唯一性。
+- [macOS 48074967927](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48074967927) 对 `9bc07a38c6209858ccae40a75740a8137a49fb91` 完成源码编译、链接和入口审核。预链接输入为 24,372,680 字节，SHA-256 `21db52e36263bd1faa9ba9e45ea1c23d6d6a9c807a01b127d22349edd1c04342`。预链接审核因 `_mach_continuous_time: reviewed donor function bytes differ` 退出 2。录入的摘要末段有误。
+- 按固定供体和 XnuPrelink `fixtures/fileset-24A446-symbols.json` 核对后，12 字节函数摘要为 `d81a6809f44fa6dc4b5926986d74ff6c7aeec7cd278ab31bae93d2b5b4d2a2da`。用 `python3 scripts/check-iphone-prelink.py "$UNIXNU_SOURCE" --verify-reviewed-donor-only --kernelcache "$DONOR"` 在 WSL 对固定真实供体复核，退出 0，通过 23 个函数体、7 个认证 GOT 导入、3 个认证虚表槽。新增主机回归将配置中的连续时钟摘要与固定夹具比对。[macOS 48082551789](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48082551789) 对 `e989e5277fb7de41d3dbd36ed8eeede02ef4c796` 复建通过。24,372,680 字节的预链接输入 SHA-256 为 `10c6f7b6f186610c84ad3f763c0579e7842ee2281247825d2cac06d590edea0b`。23 个原生绑定通过，严格预链接 85 → 82（74 个函数入口及一个数据目标），退出 1。
+
+- `ml_cpu_signal` 仍未绑定。供体写 Apple ACC 快速 IPI 寄存器，通用源码在未定义 `HAS_IPI` 时执行 panic，见 `osfmk/arm64/machine_routines.c:238–265`。需要先确认 ArmCpu GIC IPI 能满足其调用契约。
+
+#### APFS/LIFS 挂载状态链接（2026-12-08）
+
+基线 `9bc07a3`，供体摘要 `fa07057b`，XnuPrelink `440589b0`。两个入口均先获取 vnode 自旋锁，经认证读取 `vnode.vu_specinfo` 后更新 `si_flags`，最后解锁。两个入口分别设置和清除 `SI_MOUNTEDON`，对应 XNU `ac9718fb` 的 `bsd/vfs/kpi_vfs.c:2408–2422`、`bsd/sys/vnode_internal.h:179–185` 和 `bsd/miscfs/specfs/specdev.h:77–108`。Clang 计算得出字符串鉴别器 622，与两段供体指令一致。APFS 和 LIFS 的四个 `__auth_got` 槽均为 IA、地址多样化、discriminator 0。预链接检查供体摘要和四个槽后绑定同名原生函数。[macOS 48082908514](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48082908514) 对 `f5b6ae2386447cc06be04c7c13f69372fd49ee42` 复建通过。24,372,680 字节的预链接输入 SHA-256 为 `e5a89b33b4c63e07f9ccda794c74e3a4fd6613ff14e52eb187b327eeb9592112`。25 个原生绑定通过，严格预链接 82 → 80（72 个函数入口及一个数据目标），退出 1；两次均未生成候选，运行时未验收。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 
