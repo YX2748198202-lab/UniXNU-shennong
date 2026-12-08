@@ -32,6 +32,10 @@
 - **交付核验（2026-12-08，北京时间）。** `git ls-remote` 确认 GitHub `main` 为 `0fedbdc402f43d8fab0dab864366178660565fbb`，包含交付提交 `0f71e0732c78e70fa353b4895c34ce4a9db9a610`，且文件树一致。PR 的 Ubuntu、macOS 配置与 Porting Record 均通过。 [PR #75](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/75)
 - **IOCPU 属性槽复验（2026-12-08，北京时间）。** `7c8c53aefce6909e3d025057433c317518b3f213` 通过源码编译、链接和入口审核。预链接输入 24,372,680 字节，SHA-256 `854250e20d2440d70fd7b7ee3ec473a902b31e925d4db2067260b3f9144c69cb`。`IOCPU::getProperty`（`0x118`，discriminator 33515）和 `IOCPU::setProperty`（`0xc8`，17784）的原生 `__ZTV5IOCPU` 认证槽均通过。AppleARMPlatform 11 → 9，未解析引用总数 89 → **87**（77 个函数入口及一项数据目标），22 项依赖闭包不变。严格预链接退出 1，`candidate_written=false`、`runtime_qualified=false`。还没有目标内核成品供 DarwinBoot 回读或实机验证。 [macOS 48038719306](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48038719306)
 
+- **PR #76 交付核验（2026-12-08，北京时间）。** GitHub API 确认远端 `main` 为 `d1a330c93f15f8e948ea1b3fe9cbb04c8c0c6190`，同时核对交付父提交 `b35329485dc4bdb39e70b4327bafd269cbf4a250` 与合入后的文件树一致。36 项主机测试、Ubuntu 与 macOS 配置检查及 Porting Record 通过。 [PR #76](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/76)
+- **IOStorageFamily 导入（2026-12-08，北京时间）。** 基线 `d1a330c9`。用固定 XnuPrelink `440589b0` 的 `kc_image` 与 `llvm-mc --disassemble --triple=aarch64 --mattr=+pauth` 核对两处 284 字节的 DriverKit 方法。供体写入的回复 ID 分别为 `0xab6f76dde6d693f2`、`0x98e715041c459fa5`，与固定 XNU 的生成物 `IOService.h:614–615`、`IOService.iig.cpp:5324–5396` 一致。两处 IOStorageFamily 认证导入均为 IA、地址多样化、discriminator 0。macOS 链接产物尚待核验这两个唯一原生入口。当前实测数为 87。
+- **OS4 内存交接（2026-12-08，北京时间）。** 固定 UniXNU `e7bddb9a` 的 `profiles/os/macos-27.3-26C5035r/patches/xnu-12377/window-memory-excluded-ranges.patch` 在 iPhone XNU 工作树运行 `patch --dry-run --fuzz=0 -p1` 通过。ADT 仍需有来源的 DRAM 范围。DarwinBoot 的 UEFI 排除表只描述内核分配窗口，整机内存与保留区归属仍待取证。
+
 ## 21H461 对照记录（2026-12-06，北京时间）
 
 - **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](#源码-xnu-页表与控制台交接候选2026-12-06北京时间)
