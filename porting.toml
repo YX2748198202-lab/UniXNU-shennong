@@ -22,6 +22,13 @@ next_action = ["Trace native console enablement after PE_create_console; qualify
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "214c4015a66842b639045432c54c38100f2693e3"
+command = "Resolve the iPhone patch series and dry-run window-memory-excluded-ranges.patch on XNU ac9718fb"
+result = "2026-12-09 Beijing time. The pinned iPhone profile now includes the excluded-ranges patch after the three Darwin 26 compatibility patches. Dry-run passed against the iPhone XNU worktree; full macOS build remains separate."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "f9bd0bf39357b07e51dc622baf4e7521a9478e1c"
 command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
 result = "2026-12-08 Beijing time. Passed 27 donor function digests, 11 authenticated imports and five authenticated method slots. Native matching of the two new IOSubMemoryDescriptor entries is pending."
@@ -233,6 +240,13 @@ findings = ["The Android v0 packer preserves the historical empty envelope and v
 completion = ["Verify diagnostic SEC, DXE, GOP, board BDS and DarwinBoot-to-XNU on the target. Separately verify the normal UniXNU menu, expected boot entries, visible volumes and full Payload handoff."]
 limits = ["L5 covers SEC, DXE, EFI GOP output and board BDS. H2 verifies the synthetic payload entry and fixture boot_args checks after ExitBootServices on hardware. The first source ARM64 XNU run stopped at DarwinBoot AllocateSpan. The mapped candidate entered source-built ARM64 XNU on hardware and executed the first three original CPU entry instructions. On hardware the H3 candidate verified original XNU VBAR setup and boot_args loads. Both original bootstrap stack pointer writes and readbacks passed on hardware. The next hardware candidate completed bounded original table writes and checked identity, kernel entry and interrupt stack descriptors. The MMU witness passed translation-register readbacks and executed at the high kernel alias after the native SCTLR write and ISB. It returned to the identity alias and disabled translation for the framebuffer marker. The native _arm_init prologue ran with translation active and passed the stack and virtual boot argument checks. The native boot_args copy, early Platform Expert return, and SecureDT range readback passed. Native WFE setup, single-core CPU topology parsing, boot CPU data publication, current-thread setup and early rtclock conversion passed on the boot core. The native startup table reached STARTUP_SUB_LOCKS and the long-term timer queue readbacks passed. The boot CPU running flag, local timer deadline, processor publication and processor-set linkage passed. Native arm_vm_init allocated and zeroed its first two tables within Image-backed RAM on hardware. The native VM mapping candidate caps the kernel boot argument copy to the loader-owned head. On hardware it verified both physical limits and the initial L1/L2 expansion. Timer IRQ delivery, SMP and full kernel initialization remain pending. The diagnostic BDS calls DarwinBoot directly. The separate RAM FAT candidate displayed the upstream manager and enumerated its one configured action on hardware. Input, normal boot entries and the Payload volume remain pending."]
 next_action = ["Verify the normal menu and RAM disk dispatch with the qualified Payload on the phone.", "Trace the earliest failure after the native console mapping and keep the BSD entry witness."]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "214c4015a66842b639045432c54c38100f2693e3"
+command = "Read the OS4 xbl_config Kernel memory node and run scripts/build-shennong-iphone-adt.py"
+result = "2026-12-09 Beijing time. The ADT uses the sourced 256 MiB Kernel window and a 64-slot excluded-range table. Host generation and readback passed. Actual initrd placement and device execution remain UNKNOWN."
 
 [[area.evidence]]
 kind = "host"
@@ -1262,6 +1276,14 @@ findings = ["GIC location and stride agree across sources; the fourth timer PPI 
 completion = ["Measure timer frequency and IRQs at UEFI handoff; prove PSCI and GIC operation"]
 limits = ["Android CPU capability and source constants do not establish firmware or XNU behavior"]
 next_action = ["Verify memory initialization next. Measure timer IRQ delivery and PSCI separately."]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "214c4015a66842b639045432c54c38100f2693e3"
+command = "python3 scripts/build-shennong-iphone-adt.py --unixnu-source UNIXNU --out OUTPUT"
+result = "2026-12-09 Beijing time. The generated ADT records all eight CPUs with the measured 19.2 MHz timebase. Timer IRQ delivery and secondary-core execution remain unverified."
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/engineering-state.md"
@@ -1344,6 +1366,13 @@ findings = ["The L3 board FD uses the same projected Image window. ADB confirmed
 completion = ["Validate reserved regions and DMA ownership alongside the handoff memory map"]
 limits = ["Device evidence covers the initial tables and L1/L2 expansion in the bounded loader head. The four first-page descriptors and replacement TTBRs passed on hardware. The two active physical-aperture pointers passed translation readback. Native arm_vm_init returned on hardware with matching early allocation state in loader-owned RAM. Full board memory ownership and DMA remain unverified."]
 next_action = ["Qualify live banks, carveouts and the new initrd placement before packing the boot image.", "Trace consumers of the verified native VM after Platform Expert.","Qualify full live bank and reservation ownership before enabling board-wide memory."]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "214c4015a66842b639045432c54c38100f2693e3"
+command = "Read the OS4 xbl_config Kernel memory node and run scripts/build-shennong-iphone-adt.py"
+result = "2026-12-09 Beijing time. The ADT uses the sourced 256 MiB Kernel window and a 64-slot excluded-range table. Host generation and readback passed. Actual initrd placement and device execution remain UNKNOWN."
 
 [[area.evidence]]
 kind = "host"
@@ -3484,6 +3513,14 @@ findings = ["The pinned iPhone donor and the published XNU layout identify two I
 completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
 limits = ["Status applies to host profile and source-kernel checks only. No packaged 24A446 candidate from the current strict-prelink route has been tested on shennong. Historical mixed-kernel boot attempts are recorded separately. No iPhone userland execution has been observed."]
 next_action = ["Verify the remaining 72 function targets and one data target. Resolve strict prelink, check the exact fileset against the pinned loader, then qualify the normal payload and arm64e hardware prerequisites."]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "214c4015a66842b639045432c54c38100f2693e3"
+command = "python3 scripts/build-shennong-iphone-adt.py --unixnu-source UNIXNU --out OUTPUT"
+result = "2026-12-09 Beijing time. The OS4 XBL Kernel window, measured 19.2 MHz counter, 64-slot excluded-range table and loader-inputs record generated a 13948-byte ADT. Host readback passed; actual initrd placement and device execution remain UNKNOWN."
+
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
