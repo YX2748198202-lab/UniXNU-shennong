@@ -26,8 +26,8 @@
 
 - **同步核验（2026-12-08，北京时间）。** PR #74 交付头 `2f927bc4f5932535eff051cc4018e8aa2e44024e` 是远端 `main` 合入提交 `f9b7858626bb94c3ef31d3f94be900868890ffef` 的父提交，文件树一致。Porting Record、Ubuntu 和 macOS 配置通过。本地 `scripts/check-host.sh` 通过 35 项；不上传运行日志或内核产物。官网固定快照不随此次 GitHub 合入更新。
 
-- **IOCPU 实现匹配（2026-12-08，北京时间，基线 `f9b7858`）。** 固定供体 `fa07057b` 的 AppleARMPlatform vtable 在偏移 `0x168` 处引用 `IOCPU::serializeProperties`。用 XnuPrelink `440589b0` 回读完整函数摘要及链式修复（IA key、地址多样化、discriminator 215），与该 kit 的 `fixtures/fileset-24A446-symbols.json` 和 XNU `ac9718fb` 的 `iokit/Kernel/IOCPU.cpp:468–480` 对照。严格预链接仅在原生方法入口唯一且 `__ZTV5IOCPU` 同槽认证元数据一致时接受。送 Runner 复验前，已核验的严格剩余数仍为 90。
-- **内存交接复核。** DarwinBoot `5243c68e` 的 `DarwinBootPkg/Driver/DarwinBoot.c:960–969,1058–1068` 区分完整连续分配与带排除表的窗口。后一分支依赖 XNU 消费排除表。当前 iPhone profile 的补丁序列未引入该实现。扩大窗口或启用排除表均需重新核对 XNU 消费契约与本机实际保留区。只读 ADB 未枚举到手机，退出 1，当前系统内存表仍待采集。
+- **IOCPU 实现匹配（2026-12-08，北京时间，基线 `f9b7858`）。** 固定供体 `fa07057b` 的 AppleARMPlatform vtable 在偏移 `0x168` 处引用 `IOCPU::serializeProperties`。用 XnuPrelink `440589b0` 回读完整函数摘要及链式修复（IA key、地址多样化、discriminator 215），与该 kit 的 `fixtures/fileset-24A446-symbols.json` 和 XNU `ac9718fb` 的 `iokit/Kernel/IOCPU.cpp:468–480` 对照。严格预链接仅在原生方法入口唯一且 `__ZTV5IOCPU` 同槽认证元数据一致时接受。[macOS 48032395137](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48032395137) 对提交 `62ecdfba1cee884c4186844a83951dbd69843666` 完成源码编译、链接和入口审核。供预链接使用的 ARM64e Mach-O 为 24,372,680 字节，SHA-256 `ab030676b47ba860e2fd9e47d2ebb521ba710929c09a562d66b629b9bd5a7ee3`。日志确认原生认证槽通过，剩余引用 90 → **89**（79 个函数入口和一个数据目标），AppleARMPlatform 由 12 降到 11。22 项依赖闭包不变，退出 1，`candidate_written=false`、`runtime_qualified=false`。36 项主机单测及 14 个 Porting Record 领域通过。
+- **内存交接复核。** DarwinBoot `5243c68e` 的 `DarwinBootPkg/Driver/DarwinBoot.c:960–969,1058–1068` 区分完整连续分配与带排除表的窗口。后一分支依赖 XNU 消费排除表。当前 iPhone profile 的补丁序列未引入该实现。扩大窗口或启用排除表均需重新核对 XNU 消费契约与本机实际保留区。本轮 Windows 平台工具的 ADB 与 Fastboot 各退出 0、均未枚举到手机。当前系统内存表仍待采集。
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 
