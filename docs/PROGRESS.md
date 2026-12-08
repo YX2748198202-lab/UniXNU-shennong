@@ -11,7 +11,8 @@
 - **连续时钟链接。** 首次构建因供体摘要录入错误退出 2。修正后 macOS 验证 23 个原生函数绑定，闭合三处认证导入。连续计时和休眠行为仍待实机验证。
 - **APFS/LIFS 挂载状态。** macOS 验证两个新增原生入口，审核函数总数为 25，闭合两处剩余引用。文件系统挂载待实机验证。
 - **OS4 ADT 交接（L1/L4 主机子项）。** 板级 DTS 使用 `OS4.0.2.0.XNBCNXM` `xbl_config.img` `0x1367c` 中有来源的 256 MiB `Kernel` 窗口 `[0xa8000000, 0xb8000000)`，并采用实机 `CNTFRQ_EL0=19,200,000 Hz`。iPhone Profile 启用 64 个 DarwinBoot 排除区间槽与 loader-inputs 记录。`scripts/build-shennong-iphone-adt.py` 生成 13,948 字节 ADT，DTB SHA-256 `ebc5be56…`；41 项主机测试通过。该结果不证明实际 initrd 位置或真机启动。
-- **下一批（待 macOS 验证）。** 4 个函数已匹配固定供体字节、函数顺序及公开 XNU 源码：扩展研究模式状态、两个保留 PPL 页 KPI、IOService resource 发布。供体门禁覆盖 70 个函数；若本轮全部接受，预计从 35 处降至 31 处，剩余 27 个函数入口和一个数据目标。该预期尚未作为结果记录。
+- **下一批（待 macOS 验证）。** 7 个函数已匹配固定供体字节、函数顺序及公开 XNU 源码：扩展研究模式状态、两个保留 PPL 页 KPI、IOService resource 发布、vnode 授权、OS version 缓存和 RW lock 初始化。供体门禁覆盖 73 个函数；若本轮全部接受，预计从 35 处降至 28 处，剩余 24 个函数入口和一个数据目标。该预期尚未作为结果记录。
+- **Runner 取消。** 旧批次的 Runner 在排队约 15 分钟后被 GitHub 取消，`runner_id=0`、无步骤、无绑定结果。该次不计入验证，下一轮改由新分支提交触发。
 - **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0；实际 initrd 运行范围仍记 UNKNOWN，不把生成成功当成装载验证。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。

@@ -421,6 +421,27 @@ size = 56
 sha256 = "554cad720dae040b68645cc650cd25803884dea5d37bdff81b19a0081d124284"
 source = "osfmk/arm/pmap/pmap.c:13056-13062 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
 
+[[function]]
+symbol = "_vnode_authorize"
+address = 0xfffffff00ada94d8
+size = 112
+sha256 = "f96b98cbe222d59a93f5e2e0fbba849661f703c135698ac4415091076e925156"
+source = "bsd/vfs/vfs_subr.c:8997-9032 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_cp_os_version"
+address = 0xfffffff00addd814
+size = 192
+sha256 = "99dd803ef28976e87c852d7edc0feb4101de068d388033ba69b17937f02b98a5"
+source = "bsd/vfs/vfs_cprotect.c:582-620 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_lck_rw_init"
+address = 0xfffffff00ac20880
+size = 140
+sha256 = "e54771629d65498f627e64abfc9938f6c6e4d86062da80bb880052884e2d3d26"
+source = "osfmk/kern/lock_rw.c:929-944 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
 # The trust-cache and local-signing wrappers preserve the fixture's function
 # sizes, relative order and public XNU contracts. Monitor-only branches may
 # compile to the documented native fallback without changing the import ABI.
