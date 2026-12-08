@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。macOS 已连续验证连续时钟、APFS/LIFS 挂载状态、IOStorageFamily、两批 AMFI/trust-cache 及后两批 12 个绑定。严格预链接 85 → 82 → 80 → 78 → 70 → 35 → 27 → **20**（19 个函数入口、一项数据目标），22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #85](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/85) 已以 `7390f5de114f2d82601a6a9d28dcea187aeec8fb` 合入 `main`；[macOS 48142148330](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48142148330) 记录最新绑定结果，`unavailable_function_bindings` 为空。`98fca23` 另有 2 个 IOReporter 入口通过供体门禁，等待原生匹配。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。macOS 已连续验证连续时钟、APFS/LIFS 挂载状态、IOStorageFamily、两批 AMFI/trust-cache 及后两批 14 个绑定。严格预链接 85 → 82 → 80 → 78 → 70 → 35 → 27 → 20 → **18**（17 个函数入口、一项数据目标），22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #86](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/86) 记录 IOReporter 批次并待同步；[macOS 48149450321](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48149450321) 记录最新绑定结果，`unavailable_function_bindings` 为空。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -107,7 +107,7 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **第三批已验收。** [macOS 48131632470](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48131632470) 对 `c1ca43795bd9db16d18818fb1475626a7813109e` 完成编译、链接和入口审核。扩展研究模式状态、两个保留 PPL 页 KPI、`IOService::publishResource`、`vnode_authorize`、`cp_os_version` 和 `lck_rw_init` 全部进入 `verified_function_bindings`，不可用绑定为空。预链接输入 24,373,688 字节，SHA-256 `ba79d445c895dfffed737f471e45644d37721b9807e7adf3e640ee06fccabbd0`；封印 XNU SHA-256 `e31cbd0c533e1da86b9a066ccb3947c76965247a18ebbc346ee4b029d8277c24`。严格预链接 35 → **27** 处，25 个唯一目标（24 个函数入口、一个数据目标），22 项依赖闭包不变；退出 1，候选未写出、运行时未验收。累计 73 个函数通过原生匹配。
 - **Runner 记录。** 仅含前 4 个函数的 Runner `48128095375` 在排队约 15 分钟后以 `cancelled` 结束，`runner_id=0` 且没有执行步骤；没有新增验证结论，也未计入候选验收。当前结果来自 `48131632470` 的真实执行。
 - **第四批已验收。** [macOS 48142148330](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48142148330) 对 `43cb80576a945f8403f9bf7ebb24f38b10ab1adc` 完成编译、链接和入口审核。`_kdp_register_callout`、`_ml_stack_remaining`、`_throttle_lowpri_window`、`_proc_pid` 和 `_proc_name` 全部进入 `verified_function_bindings`，不可用绑定为空。预链接输入 24,373,688 字节，SHA-256 `0b78117ccd17b21149f42800ce343b27ec1e16341005c2e261947e2331946db9`；封印 XNU SHA-256 `b48fbae07bc5ccd4c51e9da5ff7c3338ba52fdcb92a50570d3b0ea34488393c4`。严格预链接 27 → **20** 处，20 个唯一目标（19 个函数入口、一个数据目标），22 项依赖闭包不变；退出 1，候选未写出、运行时未验收。累计 78 个函数通过原生匹配。
-- **下一批供体门禁。** `98fca23c7985597e786595d9b80137101e1bf55b` 加入 `IOReporter::handleConfigureReport` 和 `handleUpdateReport`；公开 `IOReporter.cpp:606-747`、`config/IOKit.exports`、当前供体字节和 `--verify-reviewed-donor-only` 均一致。审核函数增至 80，原生入口与严格余量仍待 macOS 验证。
+- **第五批已验收。** [macOS 48149450321](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48149450321) 对 `f17a573492833c7872524e6d4b34f9e8ccb4e923` 完成编译、链接和入口审核。`IOReporter::handleConfigureReport` 和 `handleUpdateReport` 均进入 `verified_function_bindings`，不可用绑定为空。预链接输入 24,373,688 字节，SHA-256 `a9c1068c7a292fae8789ab1b1f551952c16e52a83f9118745b6829f0902f509a`；封印 XNU SHA-256 `b0c0cd177317a15e4ffda3fec25349389fe01d9ce477563887ae486506036c2c`。严格预链接 20 → **18** 处，18 个唯一目标（17 个函数入口、一个数据目标），22 项依赖闭包不变；退出 1，候选未写出、运行时未验收。累计 80 个函数通过原生匹配。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 

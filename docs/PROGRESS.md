@@ -14,7 +14,7 @@
 - **第三批已验收。** 扩展研究模式状态、两个保留 PPL 页 KPI、IOService resource 发布、vnode 授权、OS version 缓存和 RW lock 初始化均通过原生入口和供体摘要核对。预链接输入 SHA-256 `ba79d445…`，封印 XNU SHA-256 `e31cbd0c…`。本轮实际为 35 → 27 处、25 个唯一目标；预期中的 28 处没有发生，以实测 27 处为准。
 - **Runner 记录。** 旧批次的 Runner `48128095375` 在排队约 15 分钟后被取消，`runner_id=0`、无步骤，不计入验证。新分支的 `48131632470` 已完成真实构建并给出上述结果。
 - **第四批已验收。** `405bc95` 加入的 `kdp_register_callout`、`ml_stack_remaining`、`throttle_lowpri_window`、`proc_pid` 和 `proc_name` 全部通过原生入口匹配。预链接输入 SHA-256 `0b78117c…`，封印 XNU SHA-256 `b48fbae0…`。实测从 27 处降至 20 处、20 个唯一目标；Apple IPI 的 `ml_cpu_signal` 保持不绑定。
-- **下一批供体门禁（待 macOS 验证）。** `98fca23` 加入 `IOReporter::handleConfigureReport` 和 `handleUpdateReport`。公开 XNU 源码、`IOKit.exports` 与固定供体反汇编一致；审核函数增至 80，尚未计入上述 20 处实测余量。
+- **第五批已验收。** `98fca23` 加入的 `IOReporter::handleConfigureReport` 和 `handleUpdateReport` 均通过原生入口匹配；公开 XNU 源码、`IOKit.exports` 与固定供体反汇编一致。预链接输入 SHA-256 `a9c1068c…`，封印 XNU SHA-256 `b0c0cd17…`；实测从 20 处降至 18 处、18 个唯一目标，累计 80 个函数通过原生验证。
 - **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0；实际 initrd 运行范围仍记 UNKNOWN，不把生成成功当成装载验证。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
