@@ -38,7 +38,7 @@ kind = "host"
 reference = "docs/engineering-state.md"
 revision = "fc4af5d6a0de10d9b5f787861de8eff0347eacdb"
 command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
-result = "2026-12-09 Beijing time. Eight additional AMFI code-signing functions matched their pinned donor hashes and public XNU implementations. The reviewed donor gate now covers 35 functions, 11 authenticated imports and five method slots. Native macOS matching is pending."
+result = "2026-12-09 Beijing time. Eight additional AMFI code-signing functions matched their pinned donor hashes and public XNU implementations. The reviewed donor gate now covers 35 functions, 11 authenticated imports and five method slots. The excluded-ranges series entry now resolves through the fixed macOS profile and passes a dry-run. Native macOS matching is pending."
 
 [[area.evidence]]
 kind = "host"
@@ -2294,7 +2294,7 @@ kind = "host"
 reference = "docs/engineering-state.md"
 revision = "fc4af5d6a0de10d9b5f787861de8eff0347eacdb"
 command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
-result = "2026-12-09 Beijing time. A new eight-function AMFI code-signing batch passed whole-body donor verification. No production payload was generated from this host-only configuration change; macOS native matching is pending."
+result = "2026-12-09 Beijing time. A new eight-function AMFI code-signing batch passed whole-body donor verification. The excluded-ranges series entry now resolves through the fixed macOS profile and passes a dry-run. No production payload was generated from this host-only configuration change; macOS native matching is pending."
 
 [[area.evidence]]
 kind = "host"
@@ -3540,7 +3540,7 @@ kind = "host"
 reference = "docs/engineering-state.md"
 revision = "fc4af5d6a0de10d9b5f787861de8eff0347eacdb"
 command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
-result = "2026-12-09 Beijing time. Added native task and cs_blob accessors plus provisioning-profile cleanup from the fixed donor. Whole-body hashes passed for 35 reviewed functions. Native symbol uniqueness and the residual strict count await macOS."
+result = "2026-12-09 Beijing time. Added native task and cs_blob accessors plus provisioning-profile cleanup from the fixed donor. Whole-body hashes passed for 35 reviewed functions. The excluded-ranges series entry now resolves through the pinned macOS profile. Native symbol uniqueness and the residual strict count await macOS."
 
 [[area.evidence]]
 kind = "host"
