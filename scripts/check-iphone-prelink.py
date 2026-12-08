@@ -310,28 +310,18 @@ def authenticated_method_slot(image, fixups, table, offset, target, metadata):
             and fixups.get(table + offset) == (target, *metadata))
 
 
-def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missing):
-    from fileset_emit import validate_map
-    from fileset_names import external_definitions
+def reviewed_donor_functions(config, donor, donor_kernel, selected=None):
     from kc_image import Image
 
-    inputs = validate_map(donor.data, native.data, pairing)
-    if inputs['kernelcache_sha256'] != config['kernelcache_sha256']:
+    if hashlib.sha256(donor.data).hexdigest() != config['kernelcache_sha256']:
         raise ValueError('Reviewed functions use a different KernelCache')
 
     original_starts = sorted(set(donor_kernel.function_starts()))
-    donor_fixups = native_fixups = None
-    native_starts = set(native.function_starts())
-    definitions = external_definitions(native)
-    locations = defaultdict(set)
-    for address, symbols in native.symbols().items():
-        for symbol in symbols:
-            locations[symbol].add(address)
-    accepted, unavailable = [], {}
+    donor_fixups = None
     for entry in config['function']:
         address = entry['address']
         key = hex(address)
-        if key not in missing:
+        if selected is not None and key not in selected:
             continue
         symbol = entry['symbol']
         section = donor_kernel.section(address)
@@ -369,6 +359,29 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
             if not authenticated_method_slot(consumer, donor_fixups, method['donor_table'],
                                              offset, address, metadata):
                 raise ValueError(f'{symbol}: reviewed donor method slot differs')
+        yield entry
+
+
+def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missing):
+    from fileset_emit import validate_map
+    from fileset_names import external_definitions
+
+    validate_map(donor.data, native.data, pairing)
+    native_fixups = None
+    native_starts = set(native.function_starts())
+    definitions = external_definitions(native)
+    locations = defaultdict(set)
+    for address, symbols in native.symbols().items():
+        for symbol in symbols:
+            locations[symbol].add(address)
+    accepted, unavailable = [], {}
+    for entry in reviewed_donor_functions(config, donor, donor_kernel, missing):
+        key = hex(entry['address'])
+        symbol = entry['symbol']
+        method = entry.get('method')
+        if method is not None:
+            offset = method['offset']
+            metadata = (1, 0, method['diversity'], 1)
         target = definitions.get(symbol)
         target_section = native.section(target) if target is not None else None
         if (locations[symbol] != {target} or target not in native_starts or target_section is None
@@ -505,14 +518,40 @@ def verify_darwinboot_candidate(upstream, path, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
-    parser.add_argument("source_output", type=Path, help="Output from build-iphone-kernel.sh")
+    parser.add_argument("source_output", nargs="?", type=Path, help="Output from build-iphone-kernel.sh")
     parser.add_argument("--kernelcache", type=Path, help="Use an existing decompressed original cache")
+    parser.add_argument("--verify-reviewed-donor-only", action="store_true",
+                        help="Check every reviewed function against a local KernelCache without a native build")
     args = parser.parse_args()
 
-    upstream, out = (path.resolve(strict=True) for path in (args.upstream, args.source_output))
+    if args.verify_reviewed_donor_only:
+        if not args.kernelcache or args.source_output is not None:
+            parser.error("--verify-reviewed-donor-only requires --kernelcache and takes no source_output")
+    elif args.source_output is None:
+        parser.error("source_output is required for strict prelink")
+    upstream = args.upstream.resolve(strict=True)
     rev = subprocess.check_output(["git", "-C", upstream, "rev-parse", "HEAD"], text=True).strip()
     if rev != (ROOT / "upstream.rev").read_text().strip():
         parser.error("UniXNU revision differs from upstream.rev")
+    functions_path = ROOT / 'profiles/os' / PROFILE / 'reviewed-functions.toml'
+    functions_config = tomllib.loads(functions_path.read_text())
+    if args.verify_reviewed_donor_only:
+        sys.path.insert(0, str(upstream / 'kits/XnuPrelink'))
+        from kc_image import Image
+
+        try:
+            donor = Image(args.kernelcache.read_bytes())
+            _, offset = donor.entries['com.apple.kernel']
+            kernel = Image(donor.data, offset)
+            entries = list(reviewed_donor_functions(functions_config, donor, kernel))
+        except (KeyError, OSError, ValueError, struct.error) as error:
+            parser.error(str(error))
+        print(json.dumps({'reviewed_donor_functions': len(entries),
+                          'authenticated_imports': sum(len(entry.get('imports', ())) for entry in entries),
+                          'authenticated_method_slots': sum('method' in entry for entry in entries)}))
+        return 0
+
+    out = args.source_output.resolve(strict=True)
     resolved = json.loads((out / "resolved.json").read_text())
     board = resolved["board"]
     profile = board["os"]
@@ -607,7 +646,6 @@ def main():
             missing = {target['donor_va'] for target in detail['unresolved_target_details']}
             native_image = Image(native.read_bytes())
             globals_config = tomllib.loads(config_path.with_name('ossymbol-globals.toml').read_text())
-            functions_config = tomllib.loads(config_path.with_name('reviewed-functions.toml').read_text())
             smr_config = tomllib.loads(config_path.with_name('vfs-smr.toml').read_text())
             try:
                 accepted, unavailable = bind_native_metaclass_slots(

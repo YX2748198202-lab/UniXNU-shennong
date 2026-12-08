@@ -8,7 +8,7 @@
 - **已同步。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 已合入。GitHub API 核验 `main` 为 `b360502ca77e484563a5e7b404be056e1ef392f9`，包含交付提交 `fafd770fff6284f04905fe0077a22c85bf1c4811`，文件树一致。
 - **板级 FD（L3 固件构建）。** 正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot 已集成。两次隔离复建字节一致，最终 FD 的 SEC 入口、内层模块、EFI 入口及 RAM 变量配置已回读。板级 FD 字节数为 8,388,608，SHA-256 `67dad08d72a6b6d05dea321e158244680bba0d9ff612db723d91866929c401d5`。[构建与回读](engineering-state.md#板级-fd-集成与回读2026-12-08)
 - **正式封装入口（L4 主机子项）。** 板级 FD、匹配 OS4 DTB 和带 48 MiB FAT 的 Android v0 包两次回读一致。实际运行的正式入口要求严格 fileset 和固定 DarwinBoot 解析器通过。取证夹具只含测试字节。 [构建和回读](engineering-state.md#正式-android-v0-封装入口2026-12-08)
-- **连续时钟链接。** 已逐个核对 AppleARMWatchdogTimer、ApplePMGR 和 APFS 的三个认证槽及供体函数摘要。原生连续时钟绑定的主机回归已通过，macOS 严格预链接结果待复验。
+- **连续时钟链接。** macOS Runner 48074967927 链接后因录入的供体函数 SHA-256 错误退出 2。已修正摘要，本地主机用固定真实供体核验通过 23 个函数体、7 个认证 GOT 导入、3 个认证虚表槽。更新后的 macOS 结果待复验。
 - **APFS/LIFS 挂载状态。** 两个供体入口在 vnode 自旋锁内设置或清除 `SI_MOUNTEDON`。已核验两个函数摘要和四个认证 GOT 槽，并接入同名原生 XNU 入口校验。macOS 链接和实机待验收。
 - **下一步。** 两处 IOStorageFamily 槽均转入 ABI 核对，未添加推测绑定。继续闭合严格预链接并补齐当前 ABL 内存交接。用同一内核摘要贯穿 ADT、只读 FAT 与最终包，再核对实际 initrd 位置和映射。
 - **封装阻塞已复现。** 上游正常 Payload 阶段用当前板 DTS 会在 ADT 生成时退出 1。匹配 OS4 的静态 DTB 内存长度为零，旧 ABL 实测显示多段且未保留完整表，Recovery 登记不能替代本版 ABL 交接证据。FAT 回读已通过正反主机夹具；没有正式 Payload 或新实机测试。
