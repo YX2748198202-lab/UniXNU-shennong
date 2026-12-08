@@ -215,3 +215,28 @@ imports = [
     {owner = "com.apple.driver.ApplePMGR", site = 0xfffffff0080e39f8, key = 0, diversity = 0, address_diversity = 1},
     {owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d6190, key = 0, diversity = 0, address_diversity = 1},
 ]
+
+# APFS and LIFS use the same pair to update SI_MOUNTEDON under the
+# vnode spin lock. The donor authenticates vnode.vu_specinfo before
+# updating si_flags at +0x10. The native APIs use their own layout.
+[[function]]
+symbol = "_vnode_setmountedon"
+address = 0xfffffff00add40f8
+size = 196
+sha256 = "fb65f5adb8e02fed48729e954684d986a80838739276d39d7e6ccb3aa0192813"
+source = "bsd/vfs/kpi_vfs.c:2408-2414, bsd/sys/vnode_internal.h:179-185 and bsd/miscfs/specfs/specdev.h:77-81,100-108 at ac9718fb"
+imports = [
+    {owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d68f8, key = 0, diversity = 0, address_diversity = 1},
+    {owner = "com.apple.filesystems.lifs", site = 0xfffffff0083e62c0, key = 0, diversity = 0, address_diversity = 1},
+]
+
+[[function]]
+symbol = "_vnode_clearmountedon"
+address = 0xfffffff00add41bc
+size = 196
+sha256 = "f9a4383a1317f37a0f9640be1d3a5850b8dea921b496b2f659f07d6e9278c009"
+source = "bsd/vfs/kpi_vfs.c:2416-2422, bsd/sys/vnode_internal.h:179-185 and bsd/miscfs/specfs/specdev.h:77-81,100-108 at ac9718fb"
+imports = [
+    {owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d6790, key = 0, diversity = 0, address_diversity = 1},
+    {owner = "com.apple.filesystems.lifs", site = 0xfffffff0083e61e8, key = 0, diversity = 0, address_diversity = 1},
+]

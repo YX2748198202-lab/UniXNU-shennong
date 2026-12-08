@@ -85,6 +85,10 @@ python3 scripts/build-shennong-uefi-fv.py \
 
 - `ml_cpu_signal` 仍未绑定。供体写 Apple ACC 快速 IPI 寄存器，通用源码在未定义 `HAS_IPI` 时执行 panic，见 `osfmk/arm64/machine_routines.c:238–265`。需要先确认 ArmCpu GIC IPI 能满足其调用契约。
 
+#### APFS/LIFS 挂载状态链接（2026-12-08）
+
+基线 `9bc07a3`，供体摘要 `fa07057b`，XnuPrelink `440589b0`。两个入口均先获取 vnode 自旋锁，经认证读取 `vnode.vu_specinfo` 后更新 `si_flags`，最后解锁。两个入口分别设置和清除 `SI_MOUNTEDON`，对应 XNU `ac9718fb` 的 `bsd/vfs/kpi_vfs.c:2408–2422`、`bsd/sys/vnode_internal.h:179–185` 和 `bsd/miscfs/specfs/specdev.h:77–108`。Clang 计算得出字符串鉴别器 622，与两段供体指令一致。APFS 和 LIFS 的四个 `__auth_got` 槽均为 IA、地址多样化、discriminator 0。预链接检查供体摘要和四个槽后绑定同名原生函数。macOS 链接结果与实机证据待验收。
+
 ## 21H461 对照记录（2026-12-06，北京时间）
 
 - **Bring-up 第 5 阶段 Kernel Entry（H3/L7 检查点）。** `8d39b1e6` 的整屏照片从左到右显示品红、青、白。对照成品确认 TTBR1 切换后旧 TTBR0 的 GOP 写入仍可用，且原生 `arm_vm_init` 与 `PE_create_console` 均已返回，新映射成功写入同一帧缓冲。照片可见区域未见 `SHENNONG XNU BSD ENTRY`，首个后续故障仍为 UNKNOWN。20:52:53 只读 ADB 确认恢复原厂 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽，`sys.boot_completed=1`。 [构建、回读与实机证据](#源码-xnu-页表与控制台交接候选2026-12-06北京时间)
