@@ -407,6 +407,20 @@ size = 152
 sha256 = "776fb9b5c408759c402dd1590c3459016a43c08d6da45bb2a1c915f529bca8cd"
 source = "bsd/kern/ubc_subr.c:964-1007 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
 
+[[function]]
+symbol = "_pmap_claim_reserved_ppl_page"
+address = 0xfffffff00b416214
+size = 56
+sha256 = "845f24f861d9a20fc63864532708622f82072c3e4847b7d613288b7b429ce7f9"
+source = "osfmk/arm/pmap/pmap.c:13049-13054 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "_pmap_free_reserved_ppl_page"
+address = 0xfffffff00b41624c
+size = 56
+sha256 = "554cad720dae040b68645cc650cd25803884dea5d37bdff81b19a0081d124284"
+source = "osfmk/arm/pmap/pmap.c:13056-13062 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
 # The trust-cache and local-signing wrappers preserve the fixture's function
 # sizes, relative order and public XNU contracts. Monitor-only branches may
 # compile to the documented native fallback without changing the import ABI.
@@ -525,6 +539,13 @@ size = 100
 sha256 = "c0908c0b54db45ca70d889912613dd192504569dc61e7527168c68b8e705a514"
 source = "bsd/kern/kern_codesigning.c:562-574 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
 
+[[function]]
+symbol = "_extended_research_mode_state"
+address = 0xfffffff00b11ac54
+size = 68
+sha256 = "16c6b93250d8ca6fda8dd8c2cd8940e24de9aadb6bf392dfec14fb1a3053122c"
+source = "bsd/kern/kern_codesigning.c:514-527,535-540 at ac9718fb; body reads extended_research_mode_enabled at the following global slot"
+
 # IOReporter has the same 660-byte/304-byte adjacent pair as the fixture. The
 # kexts tail-call updateReport from updateAllReports on the update path.
 [[function]]
@@ -540,6 +561,13 @@ address = 0xfffffff00b36ea1c
 size = 304
 sha256 = "e160f3bbf3ab98d867269b3092fa5854fa2897baf1bfa50812e5638bd288295f"
 source = "iokit/Kernel/IOReporter.cpp:373-410 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+
+[[function]]
+symbol = "__ZN9IOService15publishResourceEPK8OSSymbolP8OSObject"
+address = 0xfffffff00b2e7034
+size = 196
+sha256 = "2759b9db5721e1d0a000cf0b34d0342174b148e6a48ec2431f639903356e4556"
+source = "iokit/Kernel/IOService.cpp:5171-5205 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
 
 # This 12-byte getter is identical to ml_io_read8. The reviewed fixture places
 # it 0x1354 bytes after csblob_get_auxiliary_info; the donor preserves that

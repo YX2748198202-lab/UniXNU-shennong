@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。macOS 已连续验证连续时钟、APFS/LIFS 挂载状态、IOStorageFamily 及首批 8 个 AMFI code-signing 绑定。严格预链接 85 → 82 → 80 → 78 → **70**（62 个函数入口、一项数据目标），22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #83](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/83) 记录 OS4 ADT 交接；[macOS 48119419360](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48119419360) 记录最新绑定结果。另有 31 个供体已核对函数等待 macOS。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。macOS 已连续验证连续时钟、APFS/LIFS 挂载状态、IOStorageFamily 及两批 AMFI/trust-cache 绑定。严格预链接 85 → 82 → 80 → 78 → 70 → **35**（31 个函数入口、一项数据目标），22 项依赖闭包不变，未生成正式镜像，本路线真机 0 次。[PR #83](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/83) 记录 OS4 ADT 交接；[macOS 48122808509](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48122808509) 记录最新绑定结果。另有 4 个供体已核对函数等待 macOS。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -103,7 +103,8 @@ python3 scripts/build-shennong-uefi-fv.py \
 基线 `3872d3bfe6ae88f0e7ee3aab4c348c6f1b847747`。首批加入 task、cs_blob 和 provisioning-profile 清理函数，固定供体与实际 XNU 原生入口均唯一。[macOS 48119419360](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48119419360) 完成源码编译、链接和入口审核；预链接输入 24,373,688 字节，SHA-256 `f7ac9d2b111085c29788fcff3daa3db6ccd14c49000c84826679549eec2c98ca`，封印 XNU SHA-256 `40eddb6b4e383c10476e3b6965edb54f599dd88ea7c3f86d9c9fab6dfddeae51`。8 个新增函数全部进入 `verified_function_bindings`，不可用绑定为空；严格预链接 78 → **70**，剩余 63 个唯一目标（62 个函数入口和一个数据目标），22 项依赖闭包不变，退出 1，候选未写出、运行时未验收。
 
 - 同轮修正了 excluded-ranges 补丁引用。首次 Runner 因错误使用仓库根 `patches/xnu-12377` 在编译前退出 1；改为 `profiles/os/macos-27.3-26C5035r` 下的固定 Profile 相对路径后，`realpath`、补丁 dry-run 和后续 XNU 构建均通过。
-- **下一批供体门禁。** 继续加入 csproc/csfg、trust-cache、local signing、developer mode、IOReporter、RW gate 及 `__memcpy_chk` 等 31 个函数。`--verify-reviewed-donor-only` 现覆盖 66 个函数、11 个认证导入和 5 个方法槽。它们尚未计入上述 70 个已测余量。
+- **第二批已验收。** [macOS 48122808509](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48122808509) 对 `c0077429ed88f531bf0d8558e29a06f179ec40ab` 完成编译、链接和入口审核。预链接输入 24,373,688 字节，SHA-256 `64f9b301a423184f606ba9ba15ac407de8e09de23b23d54b01ca05d3e8389609`，封印 XNU SHA-256 `4c996d5a0089b463e40ae27fe1639cfdf1d1367c164f82891005655b4d70900e`。31 个新增函数全部进入 `verified_function_bindings`，不可用绑定为空；严格预链接 70 → **35**，剩余 32 个唯一目标（31 个函数入口、一个数据目标），累计已核验 66 个函数。
+- **下一批供体门禁。** 再加入扩展研究模式状态、`pmap_claim_reserved_ppl_page`、`pmap_free_reserved_ppl_page` 和 `IOService::publishResource` 4 个函数。`--verify-reviewed-donor-only` 现覆盖 70 个函数、11 个认证导入和 5 个方法槽；它们尚未计入上述 35 个已测余量。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 
