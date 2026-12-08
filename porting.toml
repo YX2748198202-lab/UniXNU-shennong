@@ -2340,6 +2340,13 @@ result = "2026-12-09 Beijing time. All 31 AMFI/trust-cache/signing/developer-mod
 
 [[area.evidence]]
 kind = "host"
+reference = "docs/engineering-state.md"
+revision = "405bc95a62a1e58642988e5b3e45e2ab3ce5b109"
+command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
+result = "2026-12-09 Beijing time. Five platform-independent additions passed donor verification, taking the reviewed gate to 78 functions, 11 authenticated imports and five method slots. No payload was generated; macOS native matching remains pending."
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48122808509"
 revision = "c0077429ed88f531bf0d8558e29a06f179ec40ab"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset and check-iphone-prelink.py UNIXNU OUTPUT"
@@ -3597,6 +3604,13 @@ reference = "docs/engineering-state.md"
 revision = "3872d3bfe6ae88f0e7ee3aab4c348c6f1b847747"
 command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
 result = "2026-12-09 Beijing time. The 31-function AMFI/trust-cache batch passed native matching, reducing strict prelink from 70 to 35 sites. Seven additional donor-reviewed functions cover extended research state, reserved-PPL-page KPIs, IOService resource publication, vnode authorization, OS version caching and RW-lock initialization; macOS run 48131632470 accepted all seven and reduced strict prelink to 27 sites and 25 unique targets."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "405bc95a62a1e58642988e5b3e45e2ab3ce5b109"
+command = "python3 scripts/check-iphone-prelink.py UNIXNU --verify-reviewed-donor-only --kernelcache DONOR"
+result = "2026-12-09 Beijing time. Five platform-independent additions passed donor verification: kdp_register_callout, ml_stack_remaining, throttle_lowpri_window, proc_pid and proc_name. The gate covers 78 functions, 11 authenticated imports and five method slots. Native macOS uniqueness and the residual count remain pending."
 
 [[area.evidence]]
 kind = "host"
