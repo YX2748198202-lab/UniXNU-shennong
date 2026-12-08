@@ -345,21 +345,19 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
         if (end - address != entry['size']
                 or hashlib.sha256(donor_kernel.read(address, end - address)).hexdigest() != entry['sha256']):
             raise ValueError(f'{symbol}: reviewed donor function bytes differ')
-        # Optional per-consumer anchor for functions identified through an
-        # authenticated import. The upstream emitter preserves this metadata.
-        if 'import_site' in entry:
+        # All declared consumer slots must still name the reviewed entry.
+        for anchor in entry.get('imports', ()):
             if donor_fixups is None:
                 donor_fixups = donor.fixups()
-            _, consumer_offset = donor.entries[entry['import_owner']]
-            consumer_slot = Image(donor.data, consumer_offset).section(entry['import_site'])
-            expected = (address, 1, entry['import_key'], entry['import_diversity'],
-                        entry['import_address_diversity'])
+            _, consumer_offset = donor.entries[anchor['owner']]
+            site = anchor['site']
+            consumer_slot = Image(donor.data, consumer_offset).section(site)
+            expected = (address, 1, anchor['key'], anchor['diversity'], anchor['address_diversity'])
             if (consumer_slot is None or (consumer_slot['segment'], consumer_slot['name'])
                     != ('__DATA_CONST', '__auth_got')
-                    or entry['import_site'] % 8
-                    or entry['import_site'] + 8 > consumer_slot['va'] + consumer_slot['size']
-                    or donor_fixups.get(entry['import_site']) != expected):
-                raise ValueError(f'{symbol}: reviewed donor authentication import differs')
+                    or site % 8 or site + 8 > consumer_slot['va'] + consumer_slot['size']
+                    or donor_fixups.get(site) != expected):
+                raise ValueError(f"{symbol}: reviewed donor authentication import differs in {anchor['owner']}")
         method = entry.get('method')
         if method is not None:
             if donor_fixups is None:

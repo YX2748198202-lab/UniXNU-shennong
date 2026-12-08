@@ -5,9 +5,10 @@
 - **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段（Kernel），L3 源码构建子项。** 12 月 8 日北京时间 19:15，macOS 通过源码编译、链接和入口审核，验证两处 IOStorageFamily 的原生 DriverKit 绑定。严格预链接 87 → **85** 处未解析引用（75 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。正式镜像尚未生成，本路线实机 0 次。 [macOS 48044264131](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48044264131)
 - **设备连接。** Windows ADB 已重新识别小米 14 Pro，确认 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽、已启动。普通 shell 读取内存表和 initrd 地址被拒绝。当前 ABL 内存交接及新引导包的 initrd 地址仍为 UNKNOWN。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
-- **已同步。** PR #79 的板级 FD 已合入。远端 `main` `31e303aa3bc445f0631097cd3ad4605c7042557d` 包含交付 `d4685cf15924e171d417a0f79d96c54072928ed9`。
+- **已同步。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 已合入。GitHub API 核验 `main` 为 `b360502ca77e484563a5e7b404be056e1ef392f9`，包含交付提交 `fafd770fff6284f04905fe0077a22c85bf1c4811`，文件树一致。
 - **板级 FD（L3 固件构建）。** 正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot 已集成。两次隔离复建字节一致，最终 FD 的 SEC 入口、内层模块、EFI 入口及 RAM 变量配置已回读。板级 FD 字节数为 8,388,608，SHA-256 `67dad08d72a6b6d05dea321e158244680bba0d9ff612db723d91866929c401d5`。[构建与回读](engineering-state.md#板级-fd-集成与回读2026-12-08)
 - **正式封装入口（L4 主机子项）。** 板级 FD、匹配 OS4 DTB 和带 48 MiB FAT 的 Android v0 包两次回读一致。实际运行的正式入口要求严格 fileset 和固定 DarwinBoot 解析器通过。取证夹具只含测试字节。 [构建和回读](engineering-state.md#正式-android-v0-封装入口2026-12-08)
+- **连续时钟链接。** 已逐个核对 AppleARMWatchdogTimer、ApplePMGR 和 APFS 的三个认证槽及供体函数摘要。原生连续时钟绑定的主机回归已通过，macOS 严格预链接结果待复验。
 - **下一步。** 两处 IOStorageFamily 槽均转入 ABI 核对，未添加推测绑定。继续闭合严格预链接并补齐当前 ABL 内存交接。用同一内核摘要贯穿 ADT、只读 FAT 与最终包，再核对实际 initrd 位置和映射。
 - **封装阻塞已复现。** 上游正常 Payload 阶段用当前板 DTS 会在 ADT 生成时退出 1。匹配 OS4 的静态 DTB 内存长度为零，旧 ABL 实测显示多段且未保留完整表，Recovery 登记不能替代本版 ABL 交接证据。FAT 回读已通过正反主机夹具；没有正式 Payload 或新实机测试。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。

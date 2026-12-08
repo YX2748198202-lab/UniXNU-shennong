@@ -141,11 +141,7 @@ address = 0xfffffff00ad87160
 size = 120
 sha256 = "771b957e12b31f01c86f56241d7462e1800cdb50913f5b868bbc0e05c5894819"
 source = "bsd/vfs/vfs_cluster.c:401-441 and config/Private.exports:1295 at ac9718fb"
-import_owner = "com.apple.filesystems.apfs"
-import_site = 0xfffffff0083d5d08
-import_key = 0
-import_diversity = 0
-import_address_diversity = 1
+imports = [{owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d5d08, key = 0, diversity = 0, address_diversity = 1}]
 
 # The donor getter returns the same saved word used by its sleep/wake rebase
 # path. Bind to the native saved time, not the live hardware counter.
@@ -155,11 +151,7 @@ address = 0xfffffff00ad3d814
 size = 16
 sha256 = "d2270f6d035f4193bfbf3470d3d5d6ac58af5ce52256fbc168adf60dc8941e69"
 source = "osfmk/arm/cpu_common.c:901-904, osfmk/arm64/cpu.c:990-1000,1046-1051 and config/Private.arm64.exports:35 at ac9718fb"
-import_owner = "com.apple.driver.AppleARMPlatform"
-import_site = 0xfffffff007f0c1d0
-import_key = 0
-import_diversity = 0
-import_address_diversity = 1
+imports = [{owner = "com.apple.driver.AppleARMPlatform", site = 0xfffffff007f0c1d0, key = 0, diversity = 0, address_diversity = 1}]
 
 # AppleARMPlatform has this inherited method in a signed vtable slot. The
 # pinned 24A446 fixture names the matching body and IOCPU vtable index.
@@ -199,11 +191,7 @@ address = 0xfffffff00b2a7e74
 size = 284
 sha256 = "2c40fd65a5ba24daf77b354da44c0c2c934d495f54d17dbf111370dd34842318"
 source = "iokit/DriverKit/IOService.iig:118-126 and config/IOKit.exports:1466 at ac9718fb"
-import_owner = "com.apple.iokit.IOStorageFamily"
-import_site = 0xfffffff008319890
-import_key = 0
-import_diversity = 0
-import_address_diversity = 1
+imports = [{owner = "com.apple.iokit.IOStorageFamily", site = 0xfffffff008319890, key = 0, diversity = 0, address_diversity = 1}]
 
 [[function]]
 symbol = "__ZN9IOService11Stop_InvokeE5IORPCP15OSMetaClassBasePFiS2_PS_E"
@@ -211,8 +199,19 @@ address = 0xfffffff00b2a7f90
 size = 284
 sha256 = "ae77c292366b4a40d011f90c7d7c3629cc68c44fb671b8c9df9851d6c48ac18f"
 source = "iokit/DriverKit/IOService.iig:128-137 and config/IOKit.exports:1462 at ac9718fb"
-import_owner = "com.apple.iokit.IOStorageFamily"
-import_site = 0xfffffff008319888
-import_key = 0
-import_diversity = 0
-import_address_diversity = 1
+imports = [{owner = "com.apple.iokit.IOStorageFamily", site = 0xfffffff008319888, key = 0, diversity = 0, address_diversity = 1}]
+
+# The donor reads the Apple continuous counter. Native XNU implements the
+# same API with its own absolute clock and the sleep offset when there is
+# no always-on hardware clock. Keep each consumer's authenticated GOT slot.
+[[function]]
+symbol = "_mach_continuous_time"
+address = 0xfffffff00ab86b04
+size = 12
+sha256 = "d81a6809f44fa6dc4b5926986d74ff6c7aeec7cd956d94e1020d3ff94172d407"
+source = "osfmk/kern/clock.c:1726-1745, osfmk/arm64/machine_routines.c:2453-2466, and config/Mach.exports:32 at ac9718fb"
+imports = [
+    {owner = "com.apple.driver.AppleARMWatchdogTimer", site = 0xfffffff007f0de38, key = 0, diversity = 0, address_diversity = 1},
+    {owner = "com.apple.driver.ApplePMGR", site = 0xfffffff0080e39f8, key = 0, diversity = 0, address_diversity = 1},
+    {owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d6190, key = 0, diversity = 0, address_diversity = 1},
+]
