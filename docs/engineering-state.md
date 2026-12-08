@@ -30,7 +30,7 @@
 - **内存交接复核。** DarwinBoot `5243c68e` 的 `DarwinBootPkg/Driver/DarwinBoot.c:960–969,1058–1068` 区分完整连续分配与带排除表的窗口。后一分支依赖 XNU 消费排除表。当前 iPhone profile 的补丁序列未引入该实现。扩大窗口或启用排除表均需重新核对 XNU 消费契约与本机实际保留区。本轮 Windows 平台工具的 ADB 与 Fastboot 各退出 0、均未枚举到手机。当前系统内存表仍待采集。
 
 - **交付核验（2026-12-08，北京时间）。** `git ls-remote` 确认 GitHub `main` 为 `0fedbdc402f43d8fab0dab864366178660565fbb`，包含交付提交 `0f71e0732c78e70fa353b4895c34ce4a9db9a610`，且文件树一致。PR 的 Ubuntu、macOS 配置与 Porting Record 均通过。 [PR #75](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/75)
-- **下一批 IOCPU 槽。** 固定供体的同一 AppleARMPlatform 虚表还有两处未解析指针。与 XnuPrelink 审核 fixture、函数边界与摘要、公开 XNU 的方法声明对照，分别是读取属性的 `0x118` 槽（discriminator 33515）与设置属性的 `0xc8` 槽（17784）。两项均用原生 `__ZTV5IOCPU` 同槽和认证参数匹配。原生实现对 `IOCPUState` 有专门处理，虚表 ABI 匹配只验证绑定，不代替实机状态行为测试。原生结果待 Runner，已核验的基线仍为 89 处。
+- **IOCPU 属性槽复验（2026-12-08，北京时间）。** `7c8c53aefce6909e3d025057433c317518b3f213` 通过源码编译、链接和入口审核。预链接输入 24,372,680 字节，SHA-256 `854250e20d2440d70fd7b7ee3ec473a902b31e925d4db2067260b3f9144c69cb`。`IOCPU::getProperty`（`0x118`，discriminator 33515）和 `IOCPU::setProperty`（`0xc8`，17784）的原生 `__ZTV5IOCPU` 认证槽均通过。AppleARMPlatform 11 → 9，未解析引用总数 89 → **87**（77 个函数入口及一项数据目标），22 项依赖闭包不变。严格预链接退出 1，`candidate_written=false`、`runtime_qualified=false`。还没有目标内核成品供 DarwinBoot 回读或实机验证。 [macOS 48038719306](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48038719306)
 
 ## 21H461 对照记录（2026-12-06，北京时间）
 
