@@ -133,6 +133,7 @@ def prepare_overlay(work, source, edk, unixnu):
         shutil.copyfile(edk / "BaseTools/Conf" / f"{name}.template", conf / f"{name}.txt")
 
 
+DXE_CORE = "MdeModulePkg/Core/Dxe/DxeMain.inf"
 PCD_DRIVER = "MdeModulePkg/Universal/PCD/Dxe/Pcd.inf"
 BDS_DRIVERS = (
     PCD_DRIVER,
@@ -373,13 +374,12 @@ def configure_board_gic(work, edk, geometry):
 def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
               h2_files=None, heap_size=HEAP_SIZE, darwinboot_sha256=DARWINBOOT_SHA256,
               fd_size=FD_SIZE, mapped_inputs=False, menu_app=None, report_live_memory=False,
-              kalloc_budget_witness=False):
+              kalloc_budget_witness=False, normal_fv=None, build_root=None):
     stack_base = FD_BASE + fd_size
     heap_base = stack_base + STACK_SIZE
     board = work / "Platforms/Xiaomi/shennongPkg"
     dsc = board / "shennong-diagnostic.dsc"
     fdf = board / "shennong-diagnostic.fdf"
-    core = "MdeModulePkg/Core/Dxe/DxeMain.inf"
     checkpoint = "ShennongProbe/FirmwareCheckpoint.inf"
     # The checkpoint reads a GUID HOB and draws directly. It needs no dynamic
     # PCDs. The platform's default DXE PcdLib adds a protocol DEPEX, which
@@ -390,8 +390,8 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
             " {\n    <LibraryClasses>\n"
             "      PcdLib|MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf\n  }"
         )
-    dsc_components = [core, checkpoint_component]
-    fv_components = [core, checkpoint]
+    dsc_components = [DXE_CORE, checkpoint_component]
+    fv_components = [DXE_CORE, checkpoint]
     if uefi_app:
         checkpoint_app = PROBE / "FirmwareCheckpoint.inf"
         board_checkpoint = work / "ShennongProbe/FirmwareCheckpoint.inf"
@@ -411,7 +411,7 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
         null_pcd = checkpoint_component[len(checkpoint):]
         dsc_components += [gop + null_pcd, app + null_pcd]
         fv_components += [gop, app]
-    if geometry:
+    if geometry and not normal_fv:
         # Schedule the third band before GIC and timer initialization.
         fv_components += [*BDS_DRIVERS, BDS_MODULE]
         bds_component = BDS_MODULE + (
@@ -422,6 +422,18 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
         base = work / "Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc"
         replace(base, "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|TRUE",
                 "gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset|FALSE")
+    if normal_fv:
+        normal_bds, normal_modules = normal_fv
+        fv_components = [DXE_CORE, *BDS_DRIVERS, normal_bds, *MENU_DRIVERS, *normal_modules]
+        # Use the standard dispatcher with inert platform boot/recovery hooks.
+        dsc_components = [
+            entry + (
+                " {\n    <LibraryClasses>\n"
+                "      PlatformBootManagerLib|MdeModulePkg/Library/"
+                "PlatformBootManagerLibNull/PlatformBootManagerLibNull.inf\n  }"
+                if entry == normal_bds else ""
+            ) for entry in fv_components
+        ]
     fv_files = ""
     if menu_app:
         fv_files = prepare_menu_volume(work, menu_app)
@@ -440,6 +452,7 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
         raise ValueError("unexpected shennong DSC stack binding")
     memory_flags = (f" -DFIRMWARE_REPORT_LIVE_MEMORY -DFIRMWARE_FDT_BASE={FDT_WINDOW_BASE:#x}ULL"
                     f" -DFIRMWARE_FDT_END={FDT_WINDOW_END:#x}ULL") if report_live_memory else ""
+    reproducible_flags = f" -ffile-prefix-map={build_root}=/src" if build_root else ""
     dsc.write_text(text.replace("PcdCPUCoresStackBase|0xA760D000",
                                 f"PcdCPUCoresStackBase|{stack_base:#x}") +
                    "[BuildOptions]\n" +
@@ -448,14 +461,16 @@ def configure(work, original_checkpoint=False, geometry=None, uefi_app=False,
                    (" -DFIRMWARE_H2" if h2_files else "") + memory_flags +
                    (" -DFIRMWARE_MENU_WITNESS" if menu_app else "") +
                    (" -DFIRMWARE_H2_MAPPED_INPUTS" if mapped_inputs else "") +
-                   (" -DFIRMWARE_KALLOC_BUDGET_WITNESS" if kalloc_budget_witness else "") + "\n\n" +
+                   (" -DFIRMWARE_KALLOC_BUDGET_WITNESS" if kalloc_budget_witness else "") + reproducible_flags + "\n\n" +
                    "[Components]\n" + "".join(f"  {entry}\n" for entry in dsc_components))
 
     text = fdf.read_text()
     start = text.index("  APRIORI DXE {")
     end = text.index("[FV.FVMAIN_COMPACT]", start)
     apriori = ""
-    if geometry:
+    if normal_fv:
+        apriori = f"  APRIORI DXE {{\n    INF {PCD_DRIVER}\n  }}\n\n"
+    elif geometry:
         # PcdDxe inherits a dependency on the PCD protocol it installs.
         # Dispatch it immediately after the checkpoint to break that cycle.
         apriori = f"  APRIORI DXE {{\n    INF {checkpoint}\n    INF {PCD_DRIVER}\n  }}\n\n"
@@ -497,6 +512,9 @@ GetMemoryMap (
 }
 '''
     map_path.write_text(text)
+
+    if normal_fv:
+        return
 
     sec = work / "Silicon/Silicium/SiliciumPkg/Sec"
     (sec / "FirmwareMarker.c").write_text("#define H1_FIRMWARE_MARKER\n" + (PROBE / "H1Sec.c").read_text())
