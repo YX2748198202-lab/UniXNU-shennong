@@ -2,11 +2,11 @@
 
 ## 当前接力点（2026-12-08，北京时间）
 
-- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段（Kernel），L3 源码构建子项。** 12 月 8 日北京时间 18:41，macOS 通过源码编译、链接、入口及两项 IOCPU 原生认证槽审核。严格预链接 89 → **87** 处未解析引用（77 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。未生成正式镜像，本路线实机 0 次。 [macOS 48038719306](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48038719306)
+- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段（Kernel），L3 源码构建子项。** 12 月 8 日北京时间 19:15，macOS 通过源码编译、链接和入口审核，验证两处 IOStorageFamily 的原生 DriverKit 绑定。严格预链接 87 → **85** 处未解析引用（75 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。正式镜像尚未生成，本路线实机 0 次。 [macOS 48044264131](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48044264131)
 - **本轮主机和设备连接。** 36 项主机单测及 14 个 Porting Record 领域通过。Windows `adb devices` 与 `fastboot devices` 都返回退出码 0、枚举均为空。供体 `mach_continuous_time` 使用 Apple 专用计数器，SM8650 的跨挂起语义待核验。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回，本轮不复测。
-- **同步。** [PR #75](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/75) 已合入 GitHub `main` 的 `0fedbdc402f43d8fab0dab864366178660565fbb`。已核验交付提交为合并父项且文件树一致。
-- **下一步。** 按调用 ABI 与平台语义成组处理残余。APFS 14 处、AppleARMPlatform 9 处。AMFI 37 处须区分只读布局访问与签名监视器接口，保持签名与完整性检查。严格闭合后核验同一内核的 DarwinBoot 解析、正常 Payload 和 arm64e 硬件条件。
+- **同步。** PR #76 已合入 GitHub `main` 的 `d1a330c93f15f8e948ea1b3fe9cbb04c8c0c6190`。GitHub API 已核验交付提交 `b35329485dc4bdb39e70b4327bafd269cbf4a250` 为合并父项且文件树一致。 [PR #76](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/76)
+- **下一步。** IOStorageFamily 尚余两个认证虚表目标。结合类和槽位来源成组核对，确认 ABI 与语义后才允许绑定。正式封装需要当前固件的 DRAM 和保留区交接证据。重新连接手机后先采集只读基线。
 - **封装阻塞已复现。** 上游正常 Payload 阶段用当前板 DTS 会在 ADT 生成时退出 1。匹配 OS4 的静态 DTB 内存长度为零，旧 ABL 实测显示多段且未保留完整表，Recovery 登记不能替代本版 ABL 交接证据。FAT 回读已通过正反主机夹具；没有正式 Payload 或新实机测试。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 
