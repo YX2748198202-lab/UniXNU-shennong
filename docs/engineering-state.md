@@ -131,6 +131,13 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **交付。** PR #92 已合入 GitHub `main` `7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0`。已核对包含交付提交 `d41254f9eb8a33e784feb39019d6e8fe0449ce96`，文件树一致；Porting Record 和 Ubuntu/macOS 配置检查通过。
 - **接力。** watchdog 数据目标由 `-panic_notify` 分支读取并作为写入目标传给同供体的原子比较交换路径，与公开 `PE_arm_debug_panic_hook` 一致；非 HWTRACE 公共实现是只读空指针，尚未找到可写且符合平台语义的等价项，不绑定。原厂 APFS 对 watchdog 有一处代码和一处数据引用，不能按只有元类引用而直接移除。
 
+#### AMFI 只读 zone 与平台余项（2026-12-09，北京时间）
+
+- **供体 ABI。** 以 `cea4ad8` 为基线核对 `24A446` 固定 KernelCache（`fa07057b…`）。AMFI `0xfffffff00920b8d0` 用名称 `amfi.OSEntitlements`、240 字节、flags `0x02800000` 和创建 ID 4 调用 `zone_create_ro`，并把返回的 16 位 ID 写入 `0xfffffff0080c47c0`。检查调用 `0xfffffff009215c90` 从该全局取 ID。两条 IA 认证导入分别位于 `0xfffffff0080c85b8` 和 `0xfffffff0080c85c0`，均使用 discriminator 0 和地址多样化。供体的保留 ID 基数为 10，公开 XNU 的定义见 `ac9718fb` 的 `osfmk/kern/zalloc.h:242–249,1598–1621`。检查、分配和创建必须使用同一套原生 zone 元数据。
+- **原生验收条件。** XNU `ac9718fb` 的 `osfmk/kern/zalloc.c:6782–6835,9444–9454` 要求检查只读区间、按当前页大小核对元素对齐并匹配元数据中的 zone ID，失败走 panic。固定 UniXNU `e7bddb9` 的 `native-4k-user-abi.patch:18–39` 为非 Apple 4 KiB 构建设定 `PAGE_SHIFT_CONST`。主机回读须确认实际检查、运行时页大小和创建入口映射。验证运行对应提交为 `4f75dc3c58d00af2874c2941e9ff0979a46f535a`。 [macOS 48329515491](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48329515491)
+- **ApplePMGR 依赖。** 同一供体中，PMGR 的两个 IA 槽 `0xfffffff0080e3a58` 和 `0xfffffff0080e3a60` 分别指向 `0xfffffff00abffae8` 与 `0xfffffff00abff7fc`。两段代码根据 `w0/w1` 在同一组 88 字节记录中查找匹配项，然后操作共享同步状态。两条路径均涉及中断屏蔽和等待事件，其中一条还唤醒线程。首个待核验项是这组记录的初始化与调用方要求的同步语义。目标平台上的等价实现仍为 UNKNOWN。
+- **Image4 依赖。** 固定供体 `com.apple.security.Image4` 的四个认证槽 `0xfffffff0083ae8b0–0xfffffff0083ae8c8` 分别指向两条参数检查入口和两个 TXM 请求入口。前两条的正常分支也经内部函数到达同一 TXM 请求分发器 `0xfffffff00b11bfe0`。`com.apple.security.AppleImage4` 槽 `0xfffffff008074e80` 到达 `txm.c` 的 unsupported AppleImage4 interface 失败路径。公开 XNU `ac9718fb` 的 `bsd/kern/code_signing/txm.c:1630–1668` 区分 monitor 所有的存储与 nonce 操作。继续核对可用的原生 monitor 后端，保留现有校验条件。
+
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 
 基线 `214c4015a66842b639045432c54c38100f2693e3`，固定 UniXNU `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。README 中的 WSL 调用链已核验，未重复修改环境。
