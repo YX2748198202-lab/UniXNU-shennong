@@ -1,5 +1,6 @@
 # SDK and userspace compatibility patches from the fixed UniXNU source.
 arch:../../../patches/xnu-12377/darwin26-syscalls.patch
 arch:../../../patches/xnu-12377/darwin26-kpi.patch
+apfs-vfs-policy-bit15.patch
 arch:../../../patches/xnu-12377/darwin26-shared-region.patch
 ../../../macos-27.3-26C5035r/patches/xnu-12377/window-memory-excluded-ranges.patch

@@ -34,6 +34,8 @@ class IPhonePrelinkTests(unittest.TestCase):
     def test_profile_patch_series_resolves_in_the_isolated_upstream(self):
         upstream = Path(os.environ['UNIXNU_SOURCE']).resolve()
         series = module.ROOT / 'profiles/os' / module.PROFILE / 'patches/xnu/series'
+        installed_profile = upstream / 'profiles/os' / module.PROFILE
+        local_profile = series.parents[2]
         for line in series.read_text().splitlines():
             entry = line.strip()
             if not entry or entry.startswith('#'):
@@ -41,7 +43,10 @@ class IPhonePrelinkTests(unittest.TestCase):
             if entry.startswith('arch:'):
                 patch = (upstream / 'profiles/arch/arm64e' / entry.removeprefix('arch:')).resolve()
             else:
-                patch = (upstream / 'profiles/os' / module.PROFILE / 'patches/xnu' / entry).resolve()
+                patch = (installed_profile / 'patches/xnu' / entry).resolve()
+                if patch.is_relative_to(installed_profile):
+                    # build-iphone-kernel.sh copies this profile into upstream.
+                    patch = local_profile / patch.relative_to(installed_profile)
             with self.subTest(entry=entry):
                 self.assertTrue(patch.is_file(), patch)
 

@@ -114,6 +114,12 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **同一供体的中断控制器入口。** 固定供体 AppleARMPlatform 虚表 `0xfffffff007efcab0` 中，已有上游类型证据的 `enableInterrupt` 槽位于 `0x568`，认证多样值为 60910。相邻 `0x560` 和 `0x570` 的目标和顺序与 `IOInterruptController.h:79–104` 一致。`getInterruptType` 检查空输出指针、调用 `getVectorType`、写回类型及返回 `IOReturn`，与 `IOInterruptController.cpp:272–293` 一致。`disableInterrupt` 置软禁用标记，执行屏障并根据中断上下文等待活动标记清零，与同文件 336–360 行一致。两项都要求编译后的 `__ZTV21IOInterruptController` 在对应偏移有匹配的认证槽。供体门禁通过 80 个函数、11 个认证导入、7 个方法槽。
 - **原生槽复验。** [macOS 48278150505](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48278150505) 对 `a63d57980b9d833a6efff9729e26c843a93a6f39` 完成源码编译、链接和入口审核。两条正确绑定均进入 `verified_function_bindings`，累计 80 个，`unavailable_function_bindings={}`。24,373,688 字节的预链接输入 SHA-256 为 `05d768b15ed3fe0ed6264b22444f342d0c5771c6d7c61ecfb7feb8d9af587cd5`，封印 XNU SHA-256 为 `27ba1a1d51bd42e463e0b2e99808dff1e40e31a47c2f34923726d8f02ce2ad8c`。严格预链接 20 → **18**，退出 1，`candidate_written=false`、`runtime_qualified=false`。本项未验证设备中断交付。
 
+#### APFS 释放与 I/O policy 查询（2026-12-09）
+
+- 以 `832cfcf` 为基线，同一 `fa07057b…` 供体上的两个 APFS `__auth_got` 槽均为 IA key、discriminator 0、地址多样化。释放入口读取 zone/view 的 `z_self`、`z_stats` 和元素大小，清零后将四参数交给释放内部函数。原生 `_zfree` 自己生成该内核的内部 size 编码，不复用供体内部 ABI。见 XNU `ac9718fb` 的 `zalloc.c:5509–5525,5699–5711`。
+- VFS 入口通过 `vfs_context_proc` 同形路径取得进程并返回 16 位 policy 的 bit 15。保留固定上游的 KPI 名称和导出，但用 iPhone Profile 补丁实际读取原生字段，不用常量、不增加 setter。bit 5 的邻近入口、固定类型释放包装和其他未识别入口不作近似绑定。
+- `check-iphone-prelink.py UNIXNU --kernelcache DONOR --verify-reviewed-donor-only` 通过 82 个函数、13 个认证导入、7 个认证方法槽；补丁应用检查通过。macOS 原生链接与严格预链接结果待复验，不视为已生成正式镜像。
+
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 
 基线 `214c4015a66842b639045432c54c38100f2693e3`，固定 UniXNU `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。README 中的 WSL 调用链已核验，未重复修改环境。
