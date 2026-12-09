@@ -3123,6 +3123,13 @@ next_action = ["Trace console enablement, I/O Kit return and BSD entry on the sa
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "f90447b63ce64b1bc4e050d29b2eac0c3a7a76fe"
+command = "Compile and compare the no-payload shims; run the initrd handoff host regressions"
+result = "2026-12-09. The legacy no-payload shim was byte-identical. The initrd guard is compiled only into the formal payload path; no new device diagnostic run."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "f2cb71c397d5c4f9bf490b9d0458a84b1d962b27"
 command = "llvm-objdump -d on the sealed Mach-O"
 result = "2026-12-06. L4. The sealed Mach-O retains the three paint sites and BSD entry acceptance code."
