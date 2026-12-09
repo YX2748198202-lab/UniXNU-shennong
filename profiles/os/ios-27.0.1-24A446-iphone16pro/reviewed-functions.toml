@@ -741,7 +741,7 @@ shape_sha256 = "1488f528552c24b77ea5ac2df7db7835137008e24448aff340f3e68130d0af66
 operands = [
     {offset = 0x24, symbol = "_zone_ro_size_params"},
     {offset = 0x34, symbol = "_zone_info", addend = 0x50},
-    {offset = 0x3c, symbol = "_mach_vm_range_contains"},
+    {offset = 0x3c, symbol = "__Z22mach_vm_range_containsPK13mach_vm_rangey"},
     {offset = 0x48, symbol = "_PAGE_SHIFT_CONST"},
     {offset = 0x80, symbol = "_zone_info", addend = 0xb0},
     {offset = 0xb8, symbol = "_zone_id_require_ro_panic"},

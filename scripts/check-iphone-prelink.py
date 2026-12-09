@@ -362,18 +362,18 @@ def reviewed_donor_functions(config, donor, donor_kernel, selected=None):
         yield entry
 
 
-def reviewed_native_body(image, address, limit, review, locations):
+def reviewed_native_body_error(image, address, limit, review, locations):
     from kc_image import scan
 
     size = review['size']
     if size <= 0 or size % 4 or address + size > limit:
-        return False
+        return 'reviewed native function body or operands differ: invalid function extent'
     code = image.read(address, size)
     if len(code) != size:
-        return False
+        return 'reviewed native function body or operands differ: invalid function extent'
     calls, refs, shape = scan(code, address)
     if hashlib.sha256(struct.pack(f'<{len(shape)}I', *shape)).hexdigest() != review['shape_sha256']:
-        return False
+        return 'reviewed native function body or operands differ: instruction shape'
 
     # The shape masks relocations. Resolve each masked operand to the
     # reviewed named code or data target, including any structure offset.
@@ -384,9 +384,11 @@ def reviewed_native_body(image, address, limit, review, locations):
     for operand in review['operands']:
         targets = locations.get(operand['symbol'], ())
         if len(targets) != 1:
-            return False
+            return f'reviewed native function body or operands differ: ambiguous or missing {operand["symbol"]}'
         expected[operand['offset']] = next(iter(targets)) + operand.get('addend', 0)
-    return actual == expected
+    if actual != expected:
+        return 'reviewed native function body or operands differ: resolved targets'
+    return None
 
 
 def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missing):
@@ -431,8 +433,9 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
             index = bisect_right(ordered_starts, target)
             if index < len(ordered_starts):
                 limit = min(limit, ordered_starts[index])
-            if not reviewed_native_body(native, target, limit, review, locations):
-                unavailable[symbol] = 'reviewed native function body or operands differ'
+            error = reviewed_native_body_error(native, target, limit, review, locations)
+            if error is not None:
+                unavailable[symbol] = error
                 continue
         companion = entry.get('requires_pair')
         if companion is not None:
