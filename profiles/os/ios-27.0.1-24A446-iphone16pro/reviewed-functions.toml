@@ -701,3 +701,14 @@ size = 16
 sha256 = "1c23dd0d199a6667df99e692549ba9ca0545d7469b1a667b5cc85ebdc21734a0"
 source = "libkern/os/log.c:965-975, libkern/firehose/chunk_private.h:163-177, osfmk/kern/thread.c:3056-3061 and config/Mach.exports:68 at ac9718fb"
 imports = [{owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d63f8, key = 0, diversity = 0, address_diversity = 1}]
+
+# The donor defaults a zero thread ID, then records argument, event ID
+# and thread ID with preemption disabled. Use the native implementation
+# and its board timebase rather than the donor's Apple counter.
+[[function]]
+symbol = "_ktriage_record"
+address = 0xfffffff00b092a0c
+size = 416
+sha256 = "5a33e0d4ee0978d9c468903f55f26a7499126aa313be871c1eb8f8ac9d85f85c"
+source = "bsd/kern/kdebug_triage.c:140-189 and config/Private.exports:774 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
+imports = [{owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d6050, key = 0, diversity = 0, address_diversity = 1}]
