@@ -2,8 +2,8 @@
 
 ## 当前接力点（2026-12-09，北京时间）
 
-- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日 21:25 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 18 → 14 → 13 → **12**（11 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。`candidate_written=false`、`runtime_qualified=false`，正式镜像尚未生成，本路线真机 0 次。 [macOS 48309277910](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48309277910)
-- **AMFI 只读分配区。** 已核对 `amfi.OSEntitlements` 的创建参数、保存的 zone ID 以及检查入口的认证导入。macOS 已确认原生三项检查及创建映射，检查基线仍余 12 项。固定供体与主机回归通过。首次绑定在原生门禁被拒绝，仍余 12 项。区间检查的原生符号拼写已修正，由 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764) 复验。 [macOS 48329515491](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48329515491)
+- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日 23:51 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 12 → **11**（10 个函数入口、一项数据目标），依赖闭包仍为 22 项，退出 1。结果为 `candidate_written=false`、`runtime_qualified=false`。正式镜像尚未生成，本路线真机 0 次。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764)
+- **AMFI 只读分配区。** 首次原生门禁拒绝了绑定。修正区间检查符号后，macOS 核验 `_zone_require_ro` 的只读范围、原生页大小对齐、zone ID 和 panic 路径，以及配套的原生 `_zone_create_ro`。AMFI 使用创建返回的 ID。经 [PR #94](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/94) 交付，验证提交为 `61af1e0c2af12dc4b680e49dcff05d97f2681812`。
 - **设备连接。** Windows ADB 已重新识别小米 14 Pro，确认 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽、已启动。普通 shell 读取内存表和 initrd 地址被拒绝。当前 ABL 内存交接及新引导包的 initrd 地址仍为 UNKNOWN。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
 - **基线与交付。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 合入记录为 `b360502ca77e484563a5e7b404be056e1ef392f9`。本轮 [PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 同时包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证连续时钟提交。[构建及同步记录](engineering-state.md#iphone-24a446-正式内核接力)
@@ -23,7 +23,7 @@
 - **APFS 交付与 AMFI 复验。** PR #91 已合入 `main` `9870a400178aaaf02d9e2101a5837b8dd940e016`，远端文件树与交付头 `3386d57` 一致。PR #92 的原生 `_zfree` 绑定通过 macOS 复验。下一项核对 `zone_require_ro` 的 AMFI zone ID 和原生 4 KiB 校验，以及 Apple IPI 与 GIC 路由的对应关系；不削弱校验。
 - **AMFI 交付。** PR #92 已合入 `main` `7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0`，已核对交付提交 `d41254f` 和文件树。严格预链接余 12 项。
 - **正式封装边界检查（L4 主机子项）。** 正式 shim 在进入板级 FD 前检查 ABL FDT 里的 initrd 起止；范围须处于已有映射窗口内，与 FDT 不重叠，且长度等于包内 FAT。旧无 Payload shim 字节不变。两次夹具封装与独立回读通过，不代表已经测得实际装载地址。
-- **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0。实际 initrd 运行范围仍为 UNKNOWN。
+- **后续。** 核对剩余 AppleARMPlatform、PMGR、watchdog 和 Image4 的板级依赖。严格 fileset 生成后，以同一内核摘要贯穿 DarwinBoot 回读、ADT、只读 FAT 和 Android v0。实际 initrd 运行范围仍为 UNKNOWN。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 
