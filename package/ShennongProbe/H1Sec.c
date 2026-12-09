@@ -41,12 +41,20 @@ Disjoint(uintptr_t a, size_t aSize, uintptr_t b, size_t bSize)
     return a + aSize <= b || b + bSize <= a;
 }
 
+#ifdef H1_HANDOFF_HOST_TEST
+static int
+FindSplashAt(const unsigned char *fdt, const unsigned char *image, uintptr_t fdtBase)
+#else
 static int
 FindSplash(const unsigned char *fdt, const unsigned char *image)
+#endif
 {
+#ifndef H1_HANDOFF_HOST_TEST
+    const uintptr_t fdtBase = (uintptr_t)fdt;
+#endif
     const uint32_t total = Be32(fdt + 4);
     if (Be32(fdt) != 0xd00dfeed || total < 40 || total > FdtLimit ||
-        Be32(fdt + 20) < 17 || !Disjoint((uintptr_t)fdt, total, DisplayBase, DisplayReservation) ||
+        Be32(fdt + 20) < 17 || !Disjoint(fdtBase, total, DisplayBase, DisplayReservation) ||
         !Disjoint((uintptr_t)image, *(const uint64_t *)(image + 16), DisplayBase, DisplayReservation)) {
         return 0;
     }
@@ -64,6 +72,19 @@ FindSplash(const unsigned char *fdt, const unsigned char *image)
     int reserved = 0;
     int splash = 0;
     int found = 0;
+#ifdef H1_PAYLOAD_BYTES
+    // DXE only maps the board's FDT window for ABL-supplied data.
+    if (fdtBase < FDT_WINDOW_BASE || fdtBase > FDT_WINDOW_END ||
+        total > FDT_WINDOW_END - fdtBase) {
+        return 0;
+    }
+    uint64_t initrdStart = 0;
+    uint64_t initrdEnd = 0;
+    unsigned initrdProperties = 0;
+    int chosen = 0;
+    int sawChosen = 0;
+    int sawRoot = 0;
+#endif
     uint32_t offset = tree;
     const uint32_t end = tree + treeSize;
     while (end - offset >= 4) {
@@ -80,6 +101,28 @@ FindSplash(const unsigned char *fdt, const unsigned char *image)
             }
             ++depth;
             const uint32_t nameBytes = offset - start + 1;
+#ifdef H1_PAYLOAD_BYTES
+            if (depth == 1) {
+                if (sawRoot || nameBytes != 1) {
+                    return 0;
+                }
+                sawRoot = 1;
+            }
+            if (depth == 2) {
+                chosen = Equal(fdt + start, nameBytes, "chosen");
+                // libfdt may also resolve a unit-address variant of the name.
+                if (nameBytes > 7 && fdt[start] == 'c' && fdt[start + 1] == 'h' &&
+                    fdt[start + 2] == 'o' && fdt[start + 3] == 's' &&
+                    fdt[start + 4] == 'e' && fdt[start + 5] == 'n' &&
+                    fdt[start + 6] == '@') {
+                    return 0;
+                }
+                if (chosen && sawChosen) {
+                    return 0;
+                }
+                sawChosen |= chosen;
+            }
+#endif
             if (depth == 2) {
                 reserved = Equal(fdt + start, nameBytes, "reserved-memory");
             } else if (depth == 3) {
@@ -105,6 +148,29 @@ FindSplash(const unsigned char *fdt, const unsigned char *image)
                 ((length + 3) & ~3u) > end - offset) {
                 return 0;
             }
+#ifdef H1_PAYLOAD_BYTES
+            if (depth == 2 && chosen) {
+                const unsigned char *key = fdt + strings + name;
+                const unsigned nameSize = stringsSize - name;
+                unsigned bit = Equal(key, nameSize, "linux,initrd-start") ? 1u :
+                               Equal(key, nameSize, "linux,initrd-end") ? 2u : 0u;
+                if (bit != 0) {
+                    if ((initrdProperties & bit) || (length != 4 && length != 8)) {
+                        return 0;
+                    }
+                    uint64_t value = Be32(fdt + offset);
+                    if (length == 8) {
+                        value = (value << 32) | Be32(fdt + offset + 4);
+                    }
+                    if (bit == 1) {
+                        initrdStart = value;
+                    } else {
+                        initrdEnd = value;
+                    }
+                    initrdProperties |= bit;
+                }
+            }
+#endif
             if (depth == 3 && splash && Equal(fdt + strings + name, stringsSize - name, "reg")) {
                 if (found || length != 16 || Be32(fdt + offset) || Be32(fdt + offset + 8) ||
                     Be32(fdt + offset + 4) != DisplayBase ||
@@ -120,6 +186,14 @@ FindSplash(const unsigned char *fdt, const unsigned char *image)
         case 4:
             break;
         case 9:
+#ifdef H1_PAYLOAD_BYTES
+            if (initrdProperties != 3 || initrdStart < FDT_WINDOW_BASE ||
+                initrdEnd > FDT_WINDOW_END || initrdEnd <= initrdStart ||
+                initrdEnd - initrdStart != H1_PAYLOAD_BYTES ||
+                !(initrdEnd <= fdtBase || fdtBase + total <= initrdStart)) {
+                return 0;
+            }
+#endif
             return depth == 0 && found;
         default:
             return 0;
@@ -128,6 +202,7 @@ FindSplash(const unsigned char *fdt, const unsigned char *image)
     return 0;
 }
 
+#ifndef H1_HANDOFF_HOST_TEST
 #if defined(H1_MEASURE) || defined(H2_BDS_STATUS) || defined(FIRMWARE_MEMORY)
 enum {
     MeasureWidth = 5,
@@ -276,3 +351,4 @@ H1FirmwareMarker(const unsigned char *fdt, const unsigned char *image, unsigned 
     return 1;
 }
 #endif
+#endif /* !H1_HANDOFF_HOST_TEST */

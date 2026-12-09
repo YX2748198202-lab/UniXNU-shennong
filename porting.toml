@@ -341,6 +341,13 @@ next_action = ["Verify the normal menu and RAM disk dispatch with the qualified 
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0"
+command = "python3 -m unittest discover -s tests -p test_iphone_bootimg.py; compile and compare legacy shim; unpack and verify the board FD FAT fixture"
+result = "2026-12-09. L4 host only, on this baseline plus the initrd guard. The formal shim refuses an out-of-window or overlapping initrd before entering the board FD. Actual OS4 initrd placement remains unknown."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "214c4015a66842b639045432c54c38100f2693e3"
 command = "Read the OS4 xbl_config Kernel memory node and run scripts/build-shennong-iphone-adt.py"
 result = "2026-12-09 Beijing time. The ADT uses the sourced 256 MiB Kernel window and a 64-slot excluded-range table. Host generation and readback passed. Actual initrd placement and device execution remain UNKNOWN."
@@ -1467,6 +1474,13 @@ next_action = ["Qualify live banks, carveouts and the new initrd placement befor
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0"
+command = "python3 -m unittest discover -s tests -p test_iphone_bootimg.py; compile and compare legacy shim; unpack and verify the board FD FAT fixture"
+result = "2026-12-09. L4 host only, on this baseline plus the initrd guard. Host cases cover disjoint, overlapping and out-of-window handoffs; no new physical ranges are assumed or mapped. Actual OS4 initrd placement remains unknown."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "214c4015a66842b639045432c54c38100f2693e3"
 command = "Read the OS4 xbl_config Kernel memory node and run scripts/build-shennong-iphone-adt.py"
 result = "2026-12-09 Beijing time. The ADT uses the sourced 256 MiB Kernel window and a 64-slot excluded-range table. Host generation and readback passed. Actual initrd placement and device execution remain UNKNOWN."
@@ -2163,6 +2177,13 @@ next_action = ["Verify native text enablement on the working framebuffer mapping
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
+revision = "7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0"
+command = "python3 -m unittest discover -s tests -p test_iphone_bootimg.py; compile and compare legacy shim; unpack and verify the board FD FAT fixture"
+result = "2026-12-09. L4 host only, on this baseline plus the initrd guard. The legacy no-payload shim was byte-identical. The formal initrd check does not change the framebuffer write range. Actual OS4 initrd placement remains unknown."
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
 revision = "f2cb71c397d5c4f9bf490b9d0458a84b1d962b27"
 command = "llvm-objdump -d on the sealed Mach-O"
 result = "2026-12-06. L4. PE_create_console at 0xfffffff007a1b778 precedes the guarded native framebuffer write."
@@ -2364,6 +2385,13 @@ findings = ["The iPhone APFS baseline now has four authenticated donor anchors f
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 covers diagnostic packages and host-only Android v0 FAT transport fixtures. The strict iPhone image, runtime initrd mapping, and normal Payload remain unqualified."]
 next_action = ["Resolve the remaining strict fileset references and read back the formal v0 image with the same kernel and ADT hashes.", "Verify the actual initrd runtime range and qualify the normal Payload."]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0"
+command = "python3 -m unittest discover -s tests -p test_iphone_bootimg.py; compile and compare legacy shim; unpack and verify the board FD FAT fixture"
+result = "2026-12-09. L4 host only, on this baseline plus the initrd guard. Two board-FD Android v0 fixtures with a 48 MiB FAT matched byte for byte and passed independent unpack and FAT member readback. Actual OS4 initrd placement remains unknown."
 
 [[area.evidence]]
 kind = "host"
