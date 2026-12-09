@@ -362,13 +362,41 @@ def reviewed_donor_functions(config, donor, donor_kernel, selected=None):
         yield entry
 
 
+def reviewed_native_body(image, address, limit, review, locations):
+    from kc_image import scan
+
+    size = review['size']
+    if size <= 0 or size % 4 or address + size > limit:
+        return False
+    code = image.read(address, size)
+    if len(code) != size:
+        return False
+    calls, refs, shape = scan(code, address)
+    if hashlib.sha256(struct.pack(f'<{len(shape)}I', *shape)).hexdigest() != review['shape_sha256']:
+        return False
+
+    # The shape masks relocations. Resolve each masked operand to the
+    # reviewed named code or data target, including any structure offset.
+    actual = {site - address: target for site, target, _ in calls
+              if not address <= target < address + size}
+    actual.update((site - address, target) for site, target, _ in refs)
+    expected = {}
+    for operand in review['operands']:
+        targets = locations.get(operand['symbol'], ())
+        if len(targets) != 1:
+            return False
+        expected[operand['offset']] = next(iter(targets)) + operand.get('addend', 0)
+    return actual == expected
+
+
 def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missing):
     from fileset_emit import validate_map
     from fileset_names import external_definitions
 
     validate_map(donor.data, native.data, pairing)
     native_fixups = None
-    native_starts = set(native.function_starts())
+    ordered_starts = sorted(set(native.function_starts()))
+    native_starts = set(ordered_starts)
     definitions = external_definitions(native)
     locations = defaultdict(set)
     for address, symbols in native.symbols().items():
@@ -396,6 +424,15 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
             if len(tables) != 1 or not authenticated_method_slot(
                     native, native_fixups, next(iter(tables)), offset, target, metadata):
                 unavailable[symbol] = 'unique native authenticated method slot was not verified'
+                continue
+        review = entry.get('native_body')
+        if review is not None:
+            limit = target_section['va'] + target_section['size']
+            index = bisect_right(ordered_starts, target)
+            if index < len(ordered_starts):
+                limit = min(limit, ordered_starts[index])
+            if not reviewed_native_body(native, target, limit, review, locations):
+                unavailable[symbol] = 'reviewed native function body or operands differ'
                 continue
         companion = entry.get('requires_pair')
         if companion is not None:
@@ -657,14 +694,6 @@ def main():
             config = tomllib.loads(config_path.read_text())
             missing = {target['donor_va'] for target in detail['unresolved_target_details']}
             native_image = Image(native.read_bytes())
-            if '0xfffffff00ac48238' in missing:
-                from fileset_names import external_definitions
-
-                create_ro = external_definitions(native_image).get('_zone_create_ro')
-                print(json.dumps({
-                    'amfi_zone_create_ro_mapping': pairing['functions'].get('0xfffffff00ac4b01c'),
-                    'amfi_zone_create_ro_native': hex(create_ro) if create_ro is not None else None,
-                }, sort_keys=True), flush=True)
             globals_config = tomllib.loads(config_path.with_name('ossymbol-globals.toml').read_text())
             smr_config = tomllib.loads(config_path.with_name('vfs-smr.toml').read_text())
             try:

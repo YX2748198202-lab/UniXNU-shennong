@@ -3,7 +3,7 @@
 ## 当前接力点（2026-12-09，北京时间）
 
 - **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日 21:25 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 18 → 14 → 13 → **12**（11 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。`candidate_written=false`、`runtime_qualified=false`，正式镜像尚未生成，本路线真机 0 次。 [macOS 48309277910](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48309277910)
-- **AMFI 只读分配区。** 已核对 `amfi.OSEntitlements` 的创建参数、保存的 zone ID 以及检查入口的认证导入。macOS 已通过源码编译和入口审核，正在采集原生分配区入口和创建映射证据。严格预链接余项以该运行的最终报告为准。 [macOS 48329515491](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48329515491)
+- **AMFI 只读分配区。** 已核对 `amfi.OSEntitlements` 的创建参数、保存的 zone ID 以及检查入口的认证导入。macOS 已确认原生三项检查及创建映射，检查基线仍余 12 项。新增绑定校验已通过固定供体与主机回归，等待 macOS 复验实际闭合数。 [macOS 48329515491](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48329515491)
 - **设备连接。** Windows ADB 已重新识别小米 14 Pro，确认 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽、已启动。普通 shell 读取内存表和 initrd 地址被拒绝。当前 ABL 内存交接及新引导包的 initrd 地址仍为 UNKNOWN。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
 - **基线与交付。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 合入记录为 `b360502ca77e484563a5e7b404be056e1ef392f9`。本轮 [PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 同时包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证连续时钟提交。[构建及同步记录](engineering-state.md#iphone-24a446-正式内核接力)

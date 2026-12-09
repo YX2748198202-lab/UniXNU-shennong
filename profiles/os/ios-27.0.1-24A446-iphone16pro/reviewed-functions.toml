@@ -722,3 +722,29 @@ size = 80
 sha256 = "8ec1eecfe1d351fd1282d894352b3657363bb72352c7a5b4fdc5b9cf1b2e7b68"
 source = "osfmk/kern/zalloc.c:5509-5525,5699-5711 and config/Private.exports:1310 at ac9718fb; exact instruction and branch-target comparison with the APFS donor zfree"
 imports = [{owner = "com.apple.driver.AppleMobileFileIntegrity", site = 0xfffffff0080c8278, key = 0, diversity = 0, address_diversity = 1}]
+
+# AMFI saves the ID returned by zone_create_ro and reloads it for this check.
+# The linked native implementation uses the allocator's runtime page shift,
+# size parameters and metadata. Check its body and resolved operands together.
+[[function]]
+symbol = "_zone_require_ro"
+address = 0xfffffff00ac48238
+size = 128
+sha256 = "8d3c95deebf0774c9957f793e211f69002884b2dfa997461ae3a61b3947d3c72"
+source = "osfmk/kern/zalloc.c:6782-6835,9444-9454 and osfmk/kern/zalloc.h:242-249 at ac9718fb, native entry readback in macOS 48329515491"
+imports = [{owner = "com.apple.driver.AppleMobileFileIntegrity", site = 0xfffffff0080c85c0, key = 0, diversity = 0, address_diversity = 1}]
+requires_pair = {address = 0xfffffff00ac4b01c, symbol = "_zone_create_ro"}
+
+[function.native_body]
+size = 212
+shape_sha256 = "1488f528552c24b77ea5ac2df7db7835137008e24448aff340f3e68130d0af66"
+operands = [
+    {offset = 0x24, symbol = "_zone_ro_size_params"},
+    {offset = 0x34, symbol = "_zone_info", addend = 0x50},
+    {offset = 0x3c, symbol = "_mach_vm_range_contains"},
+    {offset = 0x48, symbol = "_PAGE_SHIFT_CONST"},
+    {offset = 0x80, symbol = "_zone_info", addend = 0xb0},
+    {offset = 0xb8, symbol = "_zone_id_require_ro_panic"},
+    {offset = 0xc0, symbol = "___ubsan_handle_sub_overflow_minimal"},
+    {offset = 0xcc, symbol = "_PAGE_SHIFT_CONST"},
+]

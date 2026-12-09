@@ -437,6 +437,21 @@ class IPhonePrelinkTests(unittest.TestCase):
                     self.assertEqual(bind(), (['_printf'], {}))
                     del pairing['functions']['0x1000'], pairing['functions']['0x1010']
                 del entry['requires_pair']
+                native_code = struct.pack('<2I', 0x94000004, 0xd65f03c0)  # bl 0x2010, ret
+                native_shape = struct.pack('<2I', 0x94000000, 0xd65f03c0)
+                entry['native_body'] = {'size': 8,
+                                        'shape_sha256': hashlib.sha256(native_shape).hexdigest(),
+                                        'operands': [{'offset': 0, 'symbol': '_callee'}]}
+                with patch.object(native, 'symbols', return_value={0x2000: ['_printf'],
+                                                                   0x2010: ['_callee']}), \
+                        patch.object(native, 'read', return_value=native_code) as read:
+                    self.assertEqual(bind(), (['_printf'], {}))
+                    del pairing['functions']['0x1000']
+                    read.return_value = struct.pack('<2I', 0x94000005, 0xd65f03c0)
+                    self.assertIn('body or operands differ', bind()[1]['_printf'])
+                    read.return_value = struct.pack('<2I', 0xd65f03c0, 0xd503201f)
+                    self.assertIn('body or operands differ', bind()[1]['_printf'])
+                del entry['native_body']
                 entry['imports'] = [
                     {'owner': 'fixture.consumer', 'site': 0x3008, 'key': 0,
                      'diversity': 7, 'address_diversity': 1},
