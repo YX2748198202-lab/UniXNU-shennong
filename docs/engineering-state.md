@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。两条中断控制器绑定通过原生认证虚表核验，剩 **18** 处引用（17 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。APFS 四处引用已闭合，剩 **14** 处引用（13 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -113,6 +113,16 @@ python3 scripts/build-shennong-uefi-fv.py \
 
 - **同一供体的中断控制器入口。** 固定供体 AppleARMPlatform 虚表 `0xfffffff007efcab0` 中，已有上游类型证据的 `enableInterrupt` 槽位于 `0x568`，认证多样值为 60910。相邻 `0x560` 和 `0x570` 的目标和顺序与 `IOInterruptController.h:79–104` 一致。`getInterruptType` 检查空输出指针、调用 `getVectorType`、写回类型及返回 `IOReturn`，与 `IOInterruptController.cpp:272–293` 一致。`disableInterrupt` 置软禁用标记，执行屏障并根据中断上下文等待活动标记清零，与同文件 336–360 行一致。两项都要求编译后的 `__ZTV21IOInterruptController` 在对应偏移有匹配的认证槽。供体门禁通过 80 个函数、11 个认证导入、7 个方法槽。
 - **原生槽复验。** [macOS 48278150505](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48278150505) 对 `a63d57980b9d833a6efff9729e26c843a93a6f39` 完成源码编译、链接和入口审核。两条正确绑定均进入 `verified_function_bindings`，累计 80 个，`unavailable_function_bindings={}`。24,373,688 字节的预链接输入 SHA-256 为 `05d768b15ed3fe0ed6264b22444f342d0c5771c6d7c61ecfb7feb8d9af587cd5`，封印 XNU SHA-256 为 `27ba1a1d51bd42e463e0b2e99808dff1e40e31a47c2f34923726d8f02ce2ad8c`。严格预链接 20 → **18**，退出 1，`candidate_written=false`、`runtime_qualified=false`。本项未验证设备中断交付。
+
+#### APFS 释放与 I/O policy 查询（2026-12-09）
+
+- 以 `832cfcf` 为基线，同一 `fa07057b…` 供体上的两个 APFS `__auth_got` 槽均为 IA key、discriminator 0、地址多样化。释放入口读取 zone/view 的 `z_self`、`z_stats` 和元素大小，清零后将四参数交给释放内部函数。原生 `_zfree` 自己生成该内核的内部 size 编码，不复用供体内部 ABI。见 XNU `ac9718fb` 的 `zalloc.c:5509–5525,5699–5711`。
+- VFS 入口通过 `vfs_context_proc` 同形路径取得进程并返回 16 位 policy 的 bit 15。保留固定上游的 KPI 名称和导出，但用 iPhone Profile 补丁实际读取原生字段，不用常量、不增加 setter。不对 bit 5 的邻近入口和其他未识别入口作近似绑定。
+- **追加两个已识别入口。** `0xfffffff00adee60c` 与相邻分配入口通过同一 zone 全局指针操作；供体 `__BOOTDATA,__init` 记录把该指针与 `decmpfs_cnode` 名及 72 字节元素配对。见 `decmpfs.c:282–297`。只有既有分配映射指向唯一原生 `_decmpfs_cnode_alloc` 才接受释放入口。`0xfffffff00ac2534c` 接收 `current_thread()`；调用点 `0xfffffff00b41db10` 把返回值写入 firehose 记录的 `ft_thread`，同时计算时间差和长度字。对照 `log.c:965–975` 及 `chunk_private.h:163–177`，确认 `_thread_tid`，不是上下文切换计数。
+- **macOS 原生复验。** [48298267187](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48298267187) 对 `964b0a3` 闭合两处引用，18 → 16。[48300285986](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48300285986) 对 `c746f3c032e1ff60a5b1dd09267a94e0edf26dc7` 完成源码编译、链接和入口审核，16 → **14**。审核清单匹配 83 个原生函数，包括 `_zfree`、`_decmpfs_cnode_free`、`_thread_tid`；VFS bit 15 不在剩余项中，也不计入这 83 个审核匹配。预链接输入为 24,373,688 字节，SHA-256 `5eda3787562f9f03dbb0ae4c5a626f3f249d3df56fdc5040e8ee3979ab936dd0`，封印 XNU SHA-256 `de3e1c7df22e13ccce4723300311b07aba14c6ac0b240178ef5b59f8aa7c8fc2`。严格预链接退出 1，未写出候选，未验证真机。
+- **主机与交付。** 固定供体门禁通过 84 个函数、15 个认证导入、7 个认证方法槽。补丁应用、42 项回归和 14 个 Porting Record 领域通过。 [PR #90](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/90) 记录本批交付，官网目录刷新单独核验。
+- **下一项。** APFS 最后一处导入与公开 XNU `bsd/kern/kdebug_triage.c:140–189` 的 `ktriage_record` 数据流匹配。核验原生符号与板级计时路径，不复用供体的 Apple 专用计时寄存器。
+- **接力。** watchdog 数据目标由 `-panic_notify` 分支读取并作为写入目标传给同供体的原子比较交换路径，与公开 `PE_arm_debug_panic_hook` 一致；非 HWTRACE 公共实现是只读空指针，尚未找到可写且符合平台语义的等价项，不绑定。原厂 APFS 对 watchdog 有一处代码和一处数据引用，不能按只有元类引用而直接移除。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 

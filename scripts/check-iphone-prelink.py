@@ -397,6 +397,18 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
                     native, native_fixups, next(iter(tables)), offset, target, metadata):
                 unavailable[symbol] = 'unique native authenticated method slot was not verified'
                 continue
+        companion = entry.get('requires_pair')
+        if companion is not None:
+            # The release path must agree with the allocator already selected
+            # by the matcher; a different native zone could corrupt the heap.
+            companion_symbol = companion['symbol']
+            companion_target = definitions.get(companion_symbol)
+            mapped = pairing['functions'].get(hex(companion['address']))
+            if (mapped is None or companion_target not in native_starts
+                    or locations[companion_symbol] != {companion_target}
+                    or int(mapped['native'], 16) != companion_target):
+                unavailable[symbol] = 'required native companion binding was not verified'
+                continue
         if key in pairing['functions'] or key in pairing['data']:
             raise ValueError(f'Refuse to overwrite an existing binding at {key}')
         pairing['functions'][key] = {'native': hex(target), 'name': symbol, 'addend': 0,

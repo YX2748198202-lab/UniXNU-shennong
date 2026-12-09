@@ -659,3 +659,45 @@ method = {donor_owner = "com.apple.driver.AppleARMPlatform", donor_table = 0xfff
 # Do not bind _ml_cpu_signal to the donor bytes. Native XNU without HAS_IPI
 # panics there, while the donor writes Apple's fixed IPI sysregs. ArmCpu's
 # standard GIC SGI path is reached through PE_cpu_signal instead.
+
+# APFS passes a zone or zone view and the object to release. The donor
+# zeroes the element, then tail-calls its allocator with zone/stats/element/size.
+# Native zfree supplies its own allocator's internal size encoding.
+[[function]]
+symbol = "_zfree"
+address = 0xfffffff00ac475f4
+size = 80
+sha256 = "23128e7c8529c846918e9ae9f51452820bf7eb733f1ef18a81849f6145d68321"
+source = "osfmk/kern/zalloc.c:5509-5525,5699-5711, osfmk/kern/zalloc_internal.h:228-248,670-675 and config/Private.exports:1310 at ac9718fb"
+imports = [{owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d6990, key = 0, diversity = 0, address_diversity = 1}]
+
+# This query follows vfs_context_proc and loads only bit 15 of the
+# process policy. The profile keeps that read rather than assuming the bit.
+[[function]]
+symbol = "_vfs_context_iopolicy_unassigned_0x8000"
+address = 0xfffffff00add2e78
+size = 80
+sha256 = "24c05efa6b417d0560a041d37a482ef42cb3bf7fc05a9d3f50a243ca8c45fad2"
+source = "patches/xnu-12377/darwin26-kpi.patch:219-239,373 at e7bddb9; apfs-vfs-policy-bit15.patch"
+imports = [{owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d65c8, key = 0, diversity = 0, address_diversity = 1}]
+
+# The ZONE_DEFINE startup record explicitly names "decmpfs_cnode".
+# APFS imports the adjacent allocator too; require its native peer.
+[[function]]
+symbol = "_decmpfs_cnode_free"
+address = 0xfffffff00adee60c
+size = 84
+sha256 = "edd372c1874957b42e0e3929423ceebf60f4521c26f5f18d386357bf5409a085"
+source = "bsd/kern/decmpfs.c:282-297, config/Private.exports:1212-1213 and osfmk/kern/zalloc.h:1763-1770 at ac9718fb"
+imports = [{owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d5e40, key = 0, diversity = 0, address_diversity = 1}]
+requires_pair = {address = 0xfffffff00adee5f4, symbol = "_decmpfs_cnode_alloc"}
+
+# A donor caller passes current_thread() and stores the returned u64
+# into ft_thread alongside the firehose stamp-and-length word.
+[[function]]
+symbol = "_thread_tid"
+address = 0xfffffff00ac2534c
+size = 16
+sha256 = "1c23dd0d199a6667df99e692549ba9ca0545d7469b1a667b5cc85ebdc21734a0"
+source = "libkern/os/log.c:965-975, libkern/firehose/chunk_private.h:163-177, osfmk/kern/thread.c:3056-3061 and config/Mach.exports:68 at ac9718fb"
+imports = [{owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d63f8, key = 0, diversity = 0, address_diversity = 1}]

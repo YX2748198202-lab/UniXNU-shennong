@@ -1,0 +1,19 @@
+diff --git a/bsd/vfs/kpi_vfs.c b/bsd/vfs/kpi_vfs.c
+--- a/bsd/vfs/kpi_vfs.c
++++ b/bsd/vfs/kpi_vfs.c
+@@ -1458,9 +1458,10 @@
+ /*
+- * The original kernel tests policy bit 0x8000, which has no definition and
+- * no setter in this kernel, so the policy is never in effect.
++ * The 24A446 APFS import reads bit 15 of the context process's I/O policy.
++ * Read the native field directly; this profile adds no setter for the bit.
+  */
+ boolean_t
+-vfs_context_iopolicy_unassigned_0x8000(__unused vfs_context_t ctx)
+-{
+-	return false;
++vfs_context_iopolicy_unassigned_0x8000(vfs_context_t ctx)
++{
++	proc_t p = vfs_context_proc(ctx);
++	return p && (os_atomic_load(&p->p_vfs_iopolicy, relaxed) & 0x8000u);
+ }
