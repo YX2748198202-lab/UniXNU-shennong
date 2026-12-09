@@ -4,6 +4,8 @@ Xiaomi 14 Pro（23116PN5BC / shennong，SM8650）设备移植。目标供体为 
 
 2026-12-09，北京时间。**当前主线为目标 `24A446` ARM64e 内核，处于 Bring-up 第 5 阶段 Kernel Entry。** macOS 已完成 L3 源码编译与链接。ABI 复核后恢复到有 78 个原生入口匹配的配置，其上一次严格运行剩 **20** 处引用（19 个函数入口和一个数据目标）。实验中的 18 和 17 处结果涉及已驳回的绑定。正式候选尚未生成，本路线真机 0 次。板级 UEFI FD 已完成 L3 构建和二进制回读，包含正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot。OS4 `xbl_config` 的 256 MiB `Kernel` 窗口与实机 `CNTFRQ_EL0` 已接入 ADT 并通过主机回读。实际 initrd 运行位置仍为 UNKNOWN。
 
+下一批将两个供体入口分别识别为 `IOInterruptController::getInterruptType` 和 `disableInterrupt`。供体函数和认证虚表槽已通过回读，编译后原生槽仍待 macOS 复核。
+
 - [当前进度](docs/PROGRESS.md) · [官方阶段对应关系](docs/bringup.md#官方-bring-up-阶段对应关系)
 - [子系统状态与 Host/Device 证据](porting.toml)
 - [工程进度、发布与接手入口](docs/engineering-state.md)

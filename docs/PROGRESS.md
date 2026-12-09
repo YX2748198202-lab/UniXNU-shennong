@@ -15,7 +15,9 @@
 - **Runner 记录。** 旧批次的 Runner `48128095375` 在排队约 15 分钟后被取消，`runner_id=0`、无步骤，不计入验证。新分支的 `48131632470` 已完成真实构建并给出上述结果。
 - **第四批已验收。** `405bc95` 加入的 `kdp_register_callout`、`ml_stack_remaining`、`throttle_lowpri_window`、`proc_pid` 和 `proc_name` 全部通过原生入口匹配。预链接输入 SHA-256 `0b78117c…`，封印 XNU SHA-256 `b48fbae0…`。实测从 27 处降至 20 处、20 个唯一目标；Apple IPI 的 `ml_cpu_signal` 保持不绑定。
 - **ABI 复核纠正。** `98fca23` 的两个 `IOReporter` 绑定已从清单移除。供体把第三个参数当索引，公开实现把它当操作枚举。PR #87 的 `IOService::startCandidate` 同样驳回，供体读取六个参数寄存器并进行 RPC，公开接口只接收 `this` 和一个参数。18 和 17 处结果保留为实验记录。下一步按同一供体的消费方类型、参数与调用语义确认目标身份，再提交新绑定。[ABI 证据](engineering-state.md#iphone-24a446-正式内核接力)
-- **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0；实际 initrd 运行范围仍记 UNKNOWN，不把生成成功当成装载验证。
+- **同步。** ABI 纠错提交 `0720007b62f8398055e2bbce4f903ac746c02d42` 已经 PR #88 合入 `main`，远端 SHA 为 `aa3fa29c469b2f1e88c98d182080f74150073204`。已核对交付树一致，Porting Record、Ubuntu 和 macOS 主机 CI 通过。
+- **当前构建。** 两个目标重新识别为 `IOInterruptController::getInterruptType` 和 `disableInterrupt`，固定供体的函数边界、摘要和认证槽已验收。新增门禁要求同一偏移的原生认证槽指向对应函数。macOS 原生和严格预链接余量待确认。
+- **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0。实际 initrd 运行范围仍为 UNKNOWN。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 

@@ -111,6 +111,8 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **第六批机械匹配记录。** [macOS 48154616333](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48154616333) 对 `687bdcd` 完成编译、链接和入口审核。第三个条目进入 `verified_function_bindings`，报告剩 17 处引用（16 个函数入口、一项数据目标），22 项依赖闭包不变。预链接输入 24,373,688 字节，SHA-256 `ee6c6249e5951fe0ced0e886951ef4eccf26b39fdbf862f76fbd3ad61a993e6d`，封印 XNU SHA-256 `6b516760ae719d32bee9fde3dd2b7dadeaf5ebb1ad3d728fd295c7233ac093cb`。退出 1，`candidate_written=false`、`runtime_qualified=false`。
 - **2026-12-09 ABI 复核。** 针对供体摘要 `fa07057b…`，用 XnuPrelink 解析 `com.apple.kernel` 函数边界，并用 `llvm-mc --disassemble --triple=aarch64 --mattr=+pauth,+lse` 回读。PR #86 的 `0xfffffff00b351bd8` 和 `0xfffffff00b351d7c` 都以 `[x1,#128]` 为表基址、`w2` 为索引，再调用虚方法。公开 XNU `ac9718fb` 的 `IOReporter.cpp:606–744` 使用 `x1` 对应的频道列表逐项查询，并用 `w2` 对应的 action 分支。PR #87 的 `0xfffffff00b2ab224` 使用 `x0–x5` 组装 RPC 请求、检查回复并返回状态码。公开的 `IOService.cpp:4980–4982` 定义 `bool IOService::startCandidate(IOService *)`。三个供体的真实目标仍为 UNKNOWN。清单移除已合入的两个条目，第三条保持在主线之外。后续绑定须用同一供体的调用方或类型证据确认参数、返回值及行为。
 
+- **同一供体的中断控制器入口。** 固定供体 AppleARMPlatform 虚表 `0xfffffff007efcab0` 中，已有上游类型证据的 `enableInterrupt` 槽位于 `0x568`，认证多样值为 60910。相邻 `0x560` 和 `0x570` 的目标和顺序与 `IOInterruptController.h:79–104` 一致。`getInterruptType` 检查空输出指针、调用 `getVectorType`、写回类型及返回 `IOReturn`，与 `IOInterruptController.cpp:272–293` 一致。`disableInterrupt` 置软禁用标记，执行屏障并根据中断上下文等待活动标记清零，与同文件 336–360 行一致。两项都要求编译后的 `__ZTV21IOInterruptController` 在对应偏移有匹配的认证槽。供体门禁通过 80 个函数、11 个认证导入、7 个方法槽。原生槽审核及严格构建仍待 macOS，本项没有设备中断验证。
+
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 
 基线 `214c4015a66842b639045432c54c38100f2693e3`，固定 UniXNU `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。README 中的 WSL 调用链已核验，未重复修改环境。
