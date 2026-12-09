@@ -2,7 +2,7 @@
 
 ## 当前接力点（2026-12-09，北京时间）
 
-- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日 21:00 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 18 → 14 → **13**（12 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。`candidate_written=false`、`runtime_qualified=false`，正式镜像尚未生成，本路线真机 0 次。 [macOS 48304965455](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48304965455)
+- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日 21:25 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 18 → 14 → 13 → **12**（11 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。`candidate_written=false`、`runtime_qualified=false`，正式镜像尚未生成，本路线真机 0 次。 [macOS 48309277910](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48309277910)
 - **设备连接。** Windows ADB 已重新识别小米 14 Pro，确认 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽、已启动。普通 shell 读取内存表和 initrd 地址被拒绝。当前 ABL 内存交接及新引导包的 initrd 地址仍为 UNKNOWN。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
 - **基线与交付。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 合入记录为 `b360502ca77e484563a5e7b404be056e1ef392f9`。本轮 [PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 同时包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证连续时钟提交。[构建及同步记录](engineering-state.md#iphone-24a446-正式内核接力)
@@ -19,6 +19,7 @@
 - **中断控制器绑定。** `a63d579` 的两个目标经公开 XNU 实现、固定供体和原生认证虚表槽交叉核验。macOS 报告 80 个原生入口匹配，`unavailable_function_bindings={}`。下一项从剩余 APFS 引用入手核对调用方和被调函数语义。
 - **APFS 四处引用已闭合（L3 主机子项）。** 供体门禁通过 84 个函数、15 个认证导入和 7 个认证方法槽；decmpfs 释放通过原生分配入口配对检查。下一项核验剩余 APFS 诊断调用与板级计时器上的原生 `ktriage_record`。 [PR #90](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/90)
 - **APFS 引用已全部闭合（L3 主机子项）。** PR #90 已合入 `main` `62b7e6c`；[PR #91](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/91) 的 `_ktriage_record` 通过原生匹配，APFS 从未解析列表消失。下一项核验 AMFI 的原生 zone 释放入口；不改签名或认证策略。
+- **APFS 交付与 AMFI 复验。** PR #91 已合入 `main` `9870a400178aaaf02d9e2101a5837b8dd940e016`，远端文件树与交付头 `3386d57` 一致。PR #92 的原生 `_zfree` 绑定通过 macOS 复验。下一项核对 `zone_require_ro` 的 AMFI zone ID 和原生 4 KiB 校验，以及 Apple IPI 与 GIC 路由的对应关系；不削弱校验。
 - **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0。实际 initrd 运行范围仍为 UNKNOWN。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。

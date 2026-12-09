@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。APFS 已不在未解析列表，剩 **13** 处引用（12 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。APFS 已不在未解析列表，剩 **12** 处引用（11 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -123,6 +123,9 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **主机与交付。** 固定供体门禁通过 84 个函数、15 个认证导入、7 个认证方法槽。补丁应用、42 项回归和 14 个 Porting Record 领域通过。[PR #90](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/90) 已纳入远端 `main` `62b7e6c47fccbaaee9bf6858706470f94a8f9ab0`，与交付头 `7649ed7d5edfc8073e478c62532e6d4dabaf4e2f` 的文件树一致。官网目录刷新未确认。
 - **APFS 最后一条导入。** 以 `62b7e6c` 为基线，`ktriage_record` 的供体在未指定线程时读取当前线程 ID，按固定三参数约定写入诊断记录。对照 `bsd/kern/kdebug_triage.c:140–189`；原生实现使用 `mach_continuous_time`，不复用供体的 Apple 专用计时寄存器。固定供体门禁为 85 个函数、16 个认证导入和 7 个认证方法槽。
 - **APFS 原生复验。** [macOS 48304965455](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48304965455) 对提交 `faee17604b619358ad9b18598fa764d873a8dc55` 完成源码编译、链接及入口审核，`_ktriage_record` 在 84 个原生匹配中。APFS 从剩余列表移除，严格预链接 14 → **13**；22 项依赖闭包不变。严格预链接退出 1，`candidate_written=false`、`runtime_qualified=false`。24,373,688 字节仅为预链接输入，SHA-256 `8506ac83a6763b26befc89d56084350f7af12c90d5845b4e13849b8138b6cc41`。未测试真机，板级原生计时行为仍待验证。
+- **交付。** PR #91 已合入 `main` `9870a400178aaaf02d9e2101a5837b8dd940e016`。核验远端包含交付头 `3386d570d11dbb4eeb9589c0e25582379a474cad` 且文件树一致；42 项主机测试、14 个 Porting Record 领域及 Ubuntu/macOS 配置 CI 通过。
+- **AMFI 分配器释放。** 在固定 `fa07057b…` 供体中，AMFI 和 APFS 的 80 字节 `zfree` 各有 20 条指令，只有第 11、20 条的 PC 相对编码不同，两条分支的绝对目标均相同。AMFI 的 `__auth_got` 槽仍要求原 IA key（discriminator 0，地址多样化），改动仅绑定原生释放入口。不改变签名、信任检查或权限判定。固定供体门禁通过 86 个函数、17 个认证导入和 7 个方法槽；负例改 discriminator 后被拒绝。[macOS 48309277910](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48309277910) 对 `61e9316fa1e652e689b4d02704b8e103a841bb15` 通过源码和入口审核，85 个原生匹配中有两个 `_zfree`，严格预链接 13 → **12**，22 项依赖不变。严格步骤退出 1，`candidate_written=false`、`runtime_qualified=false`。24,373,688 字节的预链接输入 SHA-256 `fc7e62a6d1377493913bbf3683852be31857f5f97ffafe7d03629169acf247b2`，不是启动镜像。
+- **剩余项。** 3 个 AppleARMPlatform、2 个 ApplePMGR、5 个 Image4/AppleImage4、1 个 AMFI、1 个 Watchdog 数据目标。AMFI 余项的供体实现检查只读 zone 范围、元素对齐和 zone ID，供体按 16 KiB 算页边界，原生必须保留对应 4 KiB 检查；不绑定空实现。AppleARMPlatform 的一处入口匹配公开 XNU 的 Apple `ml_cpu_signal`，标准 GIC 的 `ArmCpu::signalCPU` 已存在但参数和初始化依赖不同，不直接替换。
 - **接力。** watchdog 数据目标由 `-panic_notify` 分支读取并作为写入目标传给同供体的原子比较交换路径，与公开 `PE_arm_debug_panic_hook` 一致；非 HWTRACE 公共实现是只读空指针，尚未找到可写且符合平台语义的等价项，不绑定。原厂 APFS 对 watchdog 有一处代码和一处数据引用，不能按只有元类引用而直接移除。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
