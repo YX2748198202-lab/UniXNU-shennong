@@ -426,6 +426,17 @@ class IPhonePrelinkTests(unittest.TestCase):
                     accepted, unavailable = bind()
                     self.assertFalse(accepted)
                     self.assertIn('unique native function entry', unavailable['_printf'])
+                entry['requires_pair'] = {'address': 0x1010, 'symbol': '_alloc'}
+                with patch('fileset_names.external_definitions',
+                           return_value={'_printf': 0x2000, '_alloc': 0x2008}), \
+                        patch.object(native, 'symbols', return_value={0x2000: ['_printf'], 0x2008: ['_alloc']}):
+                    self.assertIn('companion binding', bind()[1]['_printf'])
+                    pairing['functions']['0x1010'] = {'native': '0x2004'}
+                    self.assertIn('companion binding', bind()[1]['_printf'])
+                    pairing['functions']['0x1010'] = {'native': '0x2008'}
+                    self.assertEqual(bind(), (['_printf'], {}))
+                    del pairing['functions']['0x1000'], pairing['functions']['0x1010']
+                del entry['requires_pair']
                 entry['imports'] = [
                     {'owner': 'fixture.consumer', 'site': 0x3008, 'key': 0,
                      'diversity': 7, 'address_diversity': 1},

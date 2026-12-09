@@ -117,8 +117,10 @@ python3 scripts/build-shennong-uefi-fv.py \
 #### APFS 释放与 I/O policy 查询（2026-12-09）
 
 - 以 `832cfcf` 为基线，同一 `fa07057b…` 供体上的两个 APFS `__auth_got` 槽均为 IA key、discriminator 0、地址多样化。释放入口读取 zone/view 的 `z_self`、`z_stats` 和元素大小，清零后将四参数交给释放内部函数。原生 `_zfree` 自己生成该内核的内部 size 编码，不复用供体内部 ABI。见 XNU `ac9718fb` 的 `zalloc.c:5509–5525,5699–5711`。
-- VFS 入口通过 `vfs_context_proc` 同形路径取得进程并返回 16 位 policy 的 bit 15。保留固定上游的 KPI 名称和导出，但用 iPhone Profile 补丁实际读取原生字段，不用常量、不增加 setter。bit 5 的邻近入口、固定类型释放包装和其他未识别入口不作近似绑定。
-- `check-iphone-prelink.py UNIXNU --kernelcache DONOR --verify-reviewed-donor-only` 通过 82 个函数、13 个认证导入、7 个认证方法槽；补丁应用检查通过。macOS 原生链接与严格预链接结果待复验，不视为已生成正式镜像。
+- VFS 入口通过 `vfs_context_proc` 同形路径取得进程并返回 16 位 policy 的 bit 15。保留固定上游的 KPI 名称和导出，但用 iPhone Profile 补丁实际读取原生字段，不用常量、不增加 setter。不对 bit 5 的邻近入口和其他未识别入口作近似绑定。
+- **追加两个已识别入口。** `0xfffffff00adee60c` 与相邻分配入口通过同一 zone 全局指针操作；供体 `__BOOTDATA,__init` 记录把该指针与 `decmpfs_cnode` 名及 72 字节元素配对。见 `decmpfs.c:282–297`。只有既有分配映射指向唯一原生 `_decmpfs_cnode_alloc` 才接受释放入口。`0xfffffff00ac2534c` 接收 `current_thread()`；调用点 `0xfffffff00b41db10` 把返回值写入 firehose 记录的 `ft_thread`，同时计算时间差和长度字。对照 `log.c:965–975` 及 `chunk_private.h:163–177`，确认 `_thread_tid`，不是上下文切换计数。
+- **验证边界。** `check-iphone-prelink.py UNIXNU --kernelcache DONOR --verify-reviewed-donor-only` 通过 84 个函数、15 个认证导入、7 个认证方法槽。补丁应用和 host 回归通过。前两个绑定由 [macOS 48298267187](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48298267187) 单独复验；四个绑定的完整原生结果待验收，不能视为已生成正式镜像。
+- **接力。** watchdog 数据目标由 `-panic_notify` 分支读取并作为写入目标传给同供体的原子比较交换路径，与公开 `PE_arm_debug_panic_hook` 一致；非 HWTRACE 公共实现是只读空指针，尚未找到可写且符合平台语义的等价项，不绑定。原厂 APFS 对 watchdog 有一处代码和一处数据引用，不能按只有元类引用而直接移除。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 
