@@ -20,6 +20,8 @@
 - **APFS 四处引用已闭合（L3 主机子项）。** 供体门禁通过 84 个函数、15 个认证导入和 7 个认证方法槽；decmpfs 释放通过原生分配入口配对检查。下一项核验剩余 APFS 诊断调用与板级计时器上的原生 `ktriage_record`。 [PR #90](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/90)
 - **APFS 引用已全部闭合（L3 主机子项）。** PR #90 已合入 `main` `62b7e6c`；[PR #91](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/91) 的 `_ktriage_record` 通过原生匹配，APFS 从未解析列表消失。下一项核验 AMFI 的原生 zone 释放入口；不改签名或认证策略。
 - **APFS 交付与 AMFI 复验。** PR #91 已合入 `main` `9870a400178aaaf02d9e2101a5837b8dd940e016`，远端文件树与交付头 `3386d57` 一致。PR #92 的原生 `_zfree` 绑定通过 macOS 复验。下一项核对 `zone_require_ro` 的 AMFI zone ID 和原生 4 KiB 校验，以及 Apple IPI 与 GIC 路由的对应关系；不削弱校验。
+- **AMFI 交付。** PR #92 已合入 `main` `7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0`，已核对交付提交 `d41254f` 和文件树。严格预链接余 12 项。
+- **正式封装边界检查（L4 主机子项）。** 正式 shim 在进入板级 FD 前检查 ABL FDT 里的 initrd 起止；范围须处于已有映射窗口内，与 FDT 不重叠，且长度等于包内 FAT。旧无 Payload shim 字节不变。两次夹具封装与独立回读通过，不代表已经测得实际装载地址。
 - **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0。实际 initrd 运行范围仍为 UNKNOWN。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。

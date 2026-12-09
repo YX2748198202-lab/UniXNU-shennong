@@ -46,7 +46,7 @@ def assemble_v0(fd, report, dtb, reference, fat, header_address, scratch):
     if not fat or len(fat) % 512:
         raise ValueError("Expected a nonempty FAT payload with 512-byte sectors")
 
-    shim = transport["build_shim"](scratch, image_bytes)
+    shim = transport["build_shim"](scratch, image_bytes, payload_bytes=len(fat))
     image = (shim.ljust(fd_base - image_base, b"\0") + fd).ljust(image_bytes, b"\0")
     boot = v0["pack"](image, dtb, reference, ramdisk=fat, ramdisk_address=header_address)
     fat_offset = v0["readback_v0"](boot, image, dtb, fat, header_address)
@@ -60,6 +60,7 @@ def assemble_v0(fd, report, dtb, reference, fat, header_address, scratch):
         "boot_sha256": hashlib.sha256(boot).hexdigest(),
         "boot_v0_ramdisk_file_offset": fat_offset,
         "boot_v0_ramdisk_header_address": header_address,
+        "initrd_guard_payload_bytes": len(fat),
         "initrd_runtime_layout_verified": False,
         "hardware_tested": False,
     }

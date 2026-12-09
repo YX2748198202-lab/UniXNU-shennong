@@ -528,7 +528,15 @@ GetMemoryMap (
             "  // Load DXE Core\n")
 
 
-def build_shim(out, image_size=IMAGE_SIZE):
+def build_shim(out, image_size=IMAGE_SIZE, *, payload_bytes=None):
+    payload_flags = []
+    if payload_bytes is not None:
+        if not (0 < payload_bytes <= FDT_WINDOW_END - FDT_WINDOW_BASE - 40
+                and payload_bytes % 512 == 0 and IMAGE_BASE + image_size <= FDT_WINDOW_BASE):
+            raise ValueError("FAT payload cannot fit the mapped handoff window")
+        payload_flags = [f"-DH1_PAYLOAD_BYTES={payload_bytes}",
+                         f"-DFDT_WINDOW_BASE={FDT_WINDOW_BASE:#x}",
+                         f"-DFDT_WINDOW_END={FDT_WINDOW_END:#x}"]
     link = out / "shim.ld"
     link.write_text("ENTRY(FirmwareEntry)\n"
                     "SECTIONS { . = 0; .text : { *(.text.entry) *(.text*) *(.rodata*) } }\n")
@@ -543,7 +551,7 @@ def build_shim(out, image_size=IMAGE_SIZE):
              "-fno-vectorize", "-fno-slp-vectorize", "-mgeneral-regs-only", "-Os", "-Werror"]
     subprocess.run(["clang", *flags, *(f"-D{k}={v:#x}" for k, v in defines.items()),
                     "-c", str(PROBE / "FirmwareEntry.S"), "-o", "entry.o"], cwd=out, check=True)
-    subprocess.run(["clang", *flags, "-DH1_FIRMWARE_MARKER",
+    subprocess.run(["clang", *flags, "-DH1_FIRMWARE_MARKER", *payload_flags,
                     "-c", str(PROBE / "H1Sec.c"), "-o", "marker.o"], cwd=out, check=True)
     subprocess.run(["ld.lld", "-T", str(link), "entry.o", "marker.o", "-o", "shim.elf"], cwd=out, check=True)
     subprocess.run(["llvm-objcopy", "-O", "binary", "shim.elf", "shim.bin"], cwd=out, check=True)
