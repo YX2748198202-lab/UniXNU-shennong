@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。ABI 复核后恢复到 78 个原生入口匹配的配置。该配置的最近一次 macOS 严格运行剩 **20** 处引用（19 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。两条中断控制器绑定通过原生认证虚表核验，剩 **18** 处引用（17 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -109,7 +109,10 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **第四批已验收。** [macOS 48142148330](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48142148330) 对 `43cb80576a945f8403f9bf7ebb24f38b10ab1adc` 完成编译、链接和入口审核。`_kdp_register_callout`、`_ml_stack_remaining`、`_throttle_lowpri_window`、`_proc_pid` 和 `_proc_name` 全部进入 `verified_function_bindings`，不可用绑定为空。预链接输入 24,373,688 字节，SHA-256 `0b78117ccd17b21149f42800ce343b27ec1e16341005c2e261947e2331946db9`；封印 XNU SHA-256 `b48fbae07bc5ccd4c51e9da5ff7c3338ba52fdcb92a50570d3b0ea34488393c4`。严格预链接 27 → **20** 处，20 个唯一目标（19 个函数入口、一个数据目标），22 项依赖闭包不变；退出 1，候选未写出、运行时未验收。累计 78 个函数通过原生匹配。
 - **第五批机械匹配记录。** [macOS 48149450321](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48149450321) 对 `f17a5734` 完成编译、链接和入口审核。两个条目进入 `verified_function_bindings`，报告剩 18 处引用。预链接输入 24,373,688 字节，SHA-256 `a9c1068c7a292fae8789ab1b1f551952c16e52a83f9118745b6829f0902f509a`，封印 XNU SHA-256 `b0c0cd177317a15e4ffda3fec25349389fe01d9ce477563887ae486506036c2c`。退出 1，候选未写出。
 - **第六批机械匹配记录。** [macOS 48154616333](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48154616333) 对 `687bdcd` 完成编译、链接和入口审核。第三个条目进入 `verified_function_bindings`，报告剩 17 处引用（16 个函数入口、一项数据目标），22 项依赖闭包不变。预链接输入 24,373,688 字节，SHA-256 `ee6c6249e5951fe0ced0e886951ef4eccf26b39fdbf862f76fbd3ad61a993e6d`，封印 XNU SHA-256 `6b516760ae719d32bee9fde3dd2b7dadeaf5ebb1ad3d728fd295c7233ac093cb`。退出 1，`candidate_written=false`、`runtime_qualified=false`。
-- **2026-12-09 ABI 复核。** 针对供体摘要 `fa07057b…`，用 XnuPrelink 解析 `com.apple.kernel` 函数边界，并用 `llvm-mc --disassemble --triple=aarch64 --mattr=+pauth,+lse` 回读。PR #86 的 `0xfffffff00b351bd8` 和 `0xfffffff00b351d7c` 都以 `[x1,#128]` 为表基址、`w2` 为索引，再调用虚方法。公开 XNU `ac9718fb` 的 `IOReporter.cpp:606–744` 使用 `x1` 对应的频道列表逐项查询，并用 `w2` 对应的 action 分支。PR #87 的 `0xfffffff00b2ab224` 使用 `x0–x5` 组装 RPC 请求、检查回复并返回状态码。公开的 `IOService.cpp:4980–4982` 定义 `bool IOService::startCandidate(IOService *)`。三个供体的真实目标仍为 UNKNOWN。清单移除已合入的两个条目，第三条保持在主线之外。后续绑定须用同一供体的调用方或类型证据确认参数、返回值及行为。
+- **2026-12-09 ABI 复核。** 针对供体摘要 `fa07057b…`，用 XnuPrelink 解析 `com.apple.kernel` 函数边界，并用 `llvm-mc --disassemble --triple=aarch64 --mattr=+pauth,+lse` 回读。PR #86 的 `0xfffffff00b351bd8` 和 `0xfffffff00b351d7c` 都以 `[x1,#128]` 为表基址、`w2` 为索引，再调用虚方法。公开 XNU `ac9718fb` 的 `IOReporter.cpp:606–744` 使用 `x1` 对应的频道列表逐项查询，并用 `w2` 对应的 action 分支。PR #87 的 `0xfffffff00b2ab224` 使用 `x0–x5` 组装 RPC 请求、检查回复并返回状态码。公开的 `IOService.cpp:4980–4982` 定义 `bool IOService::startCandidate(IOService *)`，该 RPC 的目标仍为 UNKNOWN。PR #88 移除了两个错误条目。后续绑定须用同一供体的调用方或类型证据确认参数、返回值及行为。
+
+- **同一供体的中断控制器入口。** 固定供体 AppleARMPlatform 虚表 `0xfffffff007efcab0` 中，已有上游类型证据的 `enableInterrupt` 槽位于 `0x568`，认证多样值为 60910。相邻 `0x560` 和 `0x570` 的目标和顺序与 `IOInterruptController.h:79–104` 一致。`getInterruptType` 检查空输出指针、调用 `getVectorType`、写回类型及返回 `IOReturn`，与 `IOInterruptController.cpp:272–293` 一致。`disableInterrupt` 置软禁用标记，执行屏障并根据中断上下文等待活动标记清零，与同文件 336–360 行一致。两项都要求编译后的 `__ZTV21IOInterruptController` 在对应偏移有匹配的认证槽。供体门禁通过 80 个函数、11 个认证导入、7 个方法槽。
+- **原生槽复验。** [macOS 48278150505](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48278150505) 对 `a63d57980b9d833a6efff9729e26c843a93a6f39` 完成源码编译、链接和入口审核。两条正确绑定均进入 `verified_function_bindings`，累计 80 个，`unavailable_function_bindings={}`。24,373,688 字节的预链接输入 SHA-256 为 `05d768b15ed3fe0ed6264b22444f342d0c5771c6d7c61ecfb7feb8d9af587cd5`，封印 XNU SHA-256 为 `27ba1a1d51bd42e463e0b2e99808dff1e40e31a47c2f34923726d8f02ce2ad8c`。严格预链接 20 → **18**，退出 1，`candidate_written=false`、`runtime_qualified=false`。本项未验证设备中断交付。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 

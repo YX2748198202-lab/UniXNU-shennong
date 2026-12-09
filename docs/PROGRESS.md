@@ -2,7 +2,7 @@
 
 ## 当前接力点（2026-12-09，北京时间）
 
-- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日北京时间，macOS 通过源码编译、链接及入口审核。严格预链接 85 → 82 → 80 → 78 → 70 → 35 → 27 → **20**（19 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。第四批 5 个函数全部列入 `verified_function_bindings`，不可用绑定为空；当前累计 78 个已核验函数。`candidate_written=false`、`runtime_qualified=false`，正式镜像尚未生成，本路线实机 0 次。[第四批 48142148330](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48142148330)
+- **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日 18:30 北京时间结束的 macOS 构建通过源码编译、链接及入口审核。严格预链接 20 → **18**（17 个函数入口、一项数据目标），22 项依赖闭包不变，退出 1。`candidate_written=false`、`runtime_qualified=false`，正式镜像尚未生成，本路线真机 0 次。 [macOS 48278150505](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48278150505)
 - **设备连接。** Windows ADB 已重新识别小米 14 Pro，确认 Android 17 `OS4.0.2.0.XNBCNXM`、B 槽、已启动。普通 shell 读取内存表和 initrd 地址被拒绝。当前 ABL 内存交接及新引导包的 initrd 地址仍为 UNKNOWN。
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
 - **基线与交付。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 合入记录为 `b360502ca77e484563a5e7b404be056e1ef392f9`。本轮 [PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 同时包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证连续时钟提交。[构建及同步记录](engineering-state.md#iphone-24a446-正式内核接力)
@@ -15,7 +15,9 @@
 - **Runner 记录。** 旧批次的 Runner `48128095375` 在排队约 15 分钟后被取消，`runner_id=0`、无步骤，不计入验证。新分支的 `48131632470` 已完成真实构建并给出上述结果。
 - **第四批已验收。** `405bc95` 加入的 `kdp_register_callout`、`ml_stack_remaining`、`throttle_lowpri_window`、`proc_pid` 和 `proc_name` 全部通过原生入口匹配。预链接输入 SHA-256 `0b78117c…`，封印 XNU SHA-256 `b48fbae0…`。实测从 27 处降至 20 处、20 个唯一目标；Apple IPI 的 `ml_cpu_signal` 保持不绑定。
 - **ABI 复核纠正。** `98fca23` 的两个 `IOReporter` 绑定已从清单移除。供体把第三个参数当索引，公开实现把它当操作枚举。PR #87 的 `IOService::startCandidate` 同样驳回，供体读取六个参数寄存器并进行 RPC，公开接口只接收 `this` 和一个参数。18 和 17 处结果保留为实验记录。下一步按同一供体的消费方类型、参数与调用语义确认目标身份，再提交新绑定。[ABI 证据](engineering-state.md#iphone-24a446-正式内核接力)
-- **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0；实际 initrd 运行范围仍记 UNKNOWN，不把生成成功当成装载验证。
+- **同步。** ABI 纠错提交 `0720007b62f8398055e2bbce4f903ac746c02d42` 已经 PR #88 合入 `main`，远端 SHA 为 `aa3fa29c469b2f1e88c98d182080f74150073204`。已核对交付树一致，Porting Record、Ubuntu 和 macOS 主机 CI 通过。
+- **中断控制器绑定。** `a63d579` 的两个目标经公开 XNU 实现、固定供体和原生认证虚表槽交叉核验。macOS 报告 80 个原生入口匹配，`unavailable_function_bindings={}`。下一项从剩余 APFS 引用入手核对调用方和被调函数语义。
+- **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0。实际 initrd 运行范围仍为 UNKNOWN。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。
 
