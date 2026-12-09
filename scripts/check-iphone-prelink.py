@@ -657,6 +657,14 @@ def main():
             config = tomllib.loads(config_path.read_text())
             missing = {target['donor_va'] for target in detail['unresolved_target_details']}
             native_image = Image(native.read_bytes())
+            if '0xfffffff00ac48238' in missing:
+                from fileset_names import external_definitions
+
+                create_ro = external_definitions(native_image).get('_zone_create_ro')
+                print(json.dumps({
+                    'amfi_zone_create_ro_mapping': pairing['functions'].get('0xfffffff00ac4b01c'),
+                    'amfi_zone_create_ro_native': hex(create_ro) if create_ro is not None else None,
+                }, sort_keys=True), flush=True)
             globals_config = tomllib.loads(config_path.with_name('ossymbol-globals.toml').read_text())
             smr_config = tomllib.loads(config_path.with_name('vfs-smr.toml').read_text())
             try:

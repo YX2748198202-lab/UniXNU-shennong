@@ -57,6 +57,16 @@ jobs:
           python scripts/audit-iphone-xnu.py "$kernel" --ios-deployment "$version"
           python scripts/audit-iphone-xnu.py "${native%.noctf}" --ios-deployment "$version"
 
+      - name: Inspect the source-built AMFI read-only zone entries
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/iphone-kernel"
+          kernel="$(jq -er .output "$output/resolved.json")/kernel/kernel.macho"
+          xcrun lldb --batch --no-lldbinit --file "$kernel" \
+            -o 'disassemble --name zone_require_ro' \
+            -o 'disassemble --name zone_create_ro'
+
       - name: Measure strict linkage to the original iPhone KernelCache
         if: ${{ !cancelled() && steps.source-build.outcome == 'success' }}
         shell: bash
