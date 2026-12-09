@@ -123,6 +123,8 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **主机与交付。** 固定供体门禁通过 84 个函数、15 个认证导入、7 个认证方法槽。补丁应用、42 项回归和 14 个 Porting Record 领域通过。[PR #90](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/90) 已纳入远端 `main` `62b7e6c47fccbaaee9bf6858706470f94a8f9ab0`，与交付头 `7649ed7d5edfc8073e478c62532e6d4dabaf4e2f` 的文件树一致。官网目录刷新未确认。
 - **APFS 最后一条导入。** 以 `62b7e6c` 为基线，`ktriage_record` 的供体在未指定线程时读取当前线程 ID，按固定三参数约定写入诊断记录。对照 `bsd/kern/kdebug_triage.c:140–189`；原生实现使用 `mach_continuous_time`，不复用供体的 Apple 专用计时寄存器。固定供体门禁为 85 个函数、16 个认证导入和 7 个认证方法槽。
 - **APFS 原生复验。** [macOS 48304965455](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48304965455) 对提交 `faee17604b619358ad9b18598fa764d873a8dc55` 完成源码编译、链接及入口审核，`_ktriage_record` 在 84 个原生匹配中。APFS 从剩余列表移除，严格预链接 14 → **13**；22 项依赖闭包不变。严格预链接退出 1，`candidate_written=false`、`runtime_qualified=false`。24,373,688 字节仅为预链接输入，SHA-256 `8506ac83a6763b26befc89d56084350f7af12c90d5845b4e13849b8138b6cc41`。未测试真机，板级原生计时行为仍待验证。
+- **交付。** PR #91 已合入 `main` `9870a400178aaaf02d9e2101a5837b8dd940e016`。核验远端包含交付头 `3386d570d11dbb4eeb9589c0e25582379a474cad` 且文件树一致；42 项主机测试、14 个 Porting Record 领域及 Ubuntu/macOS 配置 CI 通过。
+- **下一批，AMFI 分配器释放。** 在固定 `fa07057b…` 供体中，AMFI 和 APFS 的 80 字节 `zfree` 各有 20 条指令，只有第 11、20 条的 PC 相对编码不同，两条分支的绝对目标均相同。AMFI 的 `__auth_got` 槽仍要求原 IA key（discriminator 0，地址多样化），改动仅绑定原生释放入口。不改变签名、信任检查或权限判定。固定供体门禁通过 86 个函数、17 个认证导入和 7 个方法槽；负例改 discriminator 后被拒绝。等待 macOS 原生复验，不预降剩余计数。
 - **接力。** watchdog 数据目标由 `-panic_notify` 分支读取并作为写入目标传给同供体的原子比较交换路径，与公开 `PE_arm_debug_panic_hook` 一致；非 HWTRACE 公共实现是只读空指针，尚未找到可写且符合平台语义的等价项，不绑定。原厂 APFS 对 watchdog 有一处代码和一处数据引用，不能按只有元类引用而直接移除。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）

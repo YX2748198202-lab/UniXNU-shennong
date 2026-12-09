@@ -19,6 +19,7 @@
 - **中断控制器绑定。** `a63d579` 的两个目标经公开 XNU 实现、固定供体和原生认证虚表槽交叉核验。macOS 报告 80 个原生入口匹配，`unavailable_function_bindings={}`。下一项从剩余 APFS 引用入手核对调用方和被调函数语义。
 - **APFS 四处引用已闭合（L3 主机子项）。** 供体门禁通过 84 个函数、15 个认证导入和 7 个认证方法槽；decmpfs 释放通过原生分配入口配对检查。下一项核验剩余 APFS 诊断调用与板级计时器上的原生 `ktriage_record`。 [PR #90](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/90)
 - **APFS 引用已全部闭合（L3 主机子项）。** PR #90 已合入 `main` `62b7e6c`；[PR #91](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/91) 的 `_ktriage_record` 通过原生匹配，APFS 从未解析列表消失。下一项核验 AMFI 的原生 zone 释放入口；不改签名或认证策略。
+- **交付与下一批。** PR #91 已合入 GitHub `main` `9870a400178aaaf02d9e2101a5837b8dd940e016`，远端已校验包含交付头 `3386d57` 且文件树一致。AMFI 的 `_zfree` 别名通过固定供体检查，待原生复验；已核实的余项仍为 13。
 - **后续。** 用同一严格内核摘要贯穿 ADT、只读 FAT 和最终 Android v0。实际 initrd 运行范围仍为 UNKNOWN。
 - **剩余封装边界。** 内存 ADT 阻塞已解除；仍缺严格预链接成品和实际断言的 initrd 区间。板级 FD 与 DarwinBoot 的 256 MiB excluded-ranges 路径尚未在真机组合验证。
 - **验证边界。** 新增严格发射后的 DarwinBoot 回读已通过正反主机夹具，但本轮未发射成功，未触发目标内核回读，不视为装载验证。

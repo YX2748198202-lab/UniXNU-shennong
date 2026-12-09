@@ -712,3 +712,13 @@ size = 416
 sha256 = "5a33e0d4ee0978d9c468903f55f26a7499126aa313be871c1eb8f8ac9d85f85c"
 source = "bsd/kern/kdebug_triage.c:140-189 and config/Private.exports:774 at ac9718fb; XnuPrelink fixtures/fileset-24A446-symbols.json at 440589b0"
 imports = [{owner = "com.apple.filesystems.apfs", site = 0xfffffff0083d6050, key = 0, diversity = 0, address_diversity = 1}]
+
+# The two donor zfree bodies differ only at their PC-relative branches,
+# which resolve to the same two targets. Both use the native allocator ABI.
+[[function]]
+symbol = "_zfree"
+address = 0xfffffff00abd0d50
+size = 80
+sha256 = "8ec1eecfe1d351fd1282d894352b3657363bb72352c7a5b4fdc5b9cf1b2e7b68"
+source = "osfmk/kern/zalloc.c:5509-5525,5699-5711 and config/Private.exports:1310 at ac9718fb; exact instruction and branch-target comparison with the APFS donor zfree"
+imports = [{owner = "com.apple.driver.AppleMobileFileIntegrity", site = 0xfffffff0080c8278, key = 0, diversity = 0, address_diversity = 1}]

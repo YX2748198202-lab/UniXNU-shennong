@@ -41,6 +41,13 @@ result = "2026-12-09. Native compile, link and entry audit passed. Native ktriag
 
 [[area.evidence]]
 kind = "host"
+reference = "profiles/os/ios-27.0.1-24A446-iphone16pro/reviewed-functions.toml"
+revision = "9870a400178aaaf02d9e2101a5837b8dd940e016"
+command = "check-iphone-prelink.py UNIXNU --kernelcache DONOR --verify-reviewed-donor-only"
+result = "2026-12-09. Compared with the APFS zfree anchor at this baseline, the AMFI donor entry has an identical body after decoding both branch targets. The authenticated import gate passed (86 functions, 17 imports, seven method slots); native linkage is pending. No code-signing or trust policy change."
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48278150505"
 revision = "a63d57980b9d833a6efff9729e26c843a93a6f39"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset and check-iphone-prelink.py UNIXNU OUTPUT"
@@ -2373,6 +2380,13 @@ result = "2026-12-09. Native compile, link and entry audit passed. Native ktriag
 
 [[area.evidence]]
 kind = "host"
+reference = "profiles/os/ios-27.0.1-24A446-iphone16pro/reviewed-functions.toml"
+revision = "9870a400178aaaf02d9e2101a5837b8dd940e016"
+command = "check-iphone-prelink.py UNIXNU --kernelcache DONOR --verify-reviewed-donor-only"
+result = "2026-12-09. Compared with the APFS zfree anchor at this baseline, the AMFI donor entry has an identical body after decoding both branch targets. The authenticated import gate passed (86 functions, 17 imports, seven method slots); native linkage is pending. No code-signing or trust policy change."
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48278150505"
 revision = "a63d57980b9d833a6efff9729e26c843a93a6f39"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset and check-iphone-prelink.py UNIXNU OUTPUT"
@@ -3678,6 +3692,13 @@ reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48
 revision = "faee17604b619358ad9b18598fa764d873a8dc55"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset; check-iphone-prelink.py UNIXNU OUTPUT"
 result = "2026-12-09. Native compile, link and entry audit passed. Native ktriage_record resolved the last APFS site: 14 to 13 unresolved references in the unchanged 22-member closure. Strict prelink exited 1 without a candidate. No device validation."
+
+[[area.evidence]]
+kind = "host"
+reference = "profiles/os/ios-27.0.1-24A446-iphone16pro/reviewed-functions.toml"
+revision = "9870a400178aaaf02d9e2101a5837b8dd940e016"
+command = "check-iphone-prelink.py UNIXNU --kernelcache DONOR --verify-reviewed-donor-only"
+result = "2026-12-09. Compared with the APFS zfree anchor at this baseline, the AMFI donor entry has an identical body after decoding both branch targets. The authenticated import gate passed (86 functions, 17 imports, seven method slots); native linkage is pending. No code-signing or trust policy change."
 
 [[area.evidence]]
 kind = "host"
