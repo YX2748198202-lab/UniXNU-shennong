@@ -131,6 +131,13 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **交付。** PR #92 已合入 GitHub `main` `7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0`。已核对包含交付提交 `d41254f9eb8a33e784feb39019d6e8fe0449ce96`，文件树一致；Porting Record 和 Ubuntu/macOS 配置检查通过。
 - **接力。** watchdog 数据目标由 `-panic_notify` 分支读取并作为写入目标传给同供体的原子比较交换路径，与公开 `PE_arm_debug_panic_hook` 一致；非 HWTRACE 公共实现是只读空指针，尚未找到可写且符合平台语义的等价项，不绑定。原厂 APFS 对 watchdog 有一处代码和一处数据引用，不能按只有元类引用而直接移除。
 
+#### ApplePMGR 的调度器供电请求（2026-12-12，北京时间）
+
+- **固定输入。** PR #94 已合入 `main`：`ff53f3c775732af6341a139e7695fc35cf7aa6a9` 的第二父提交为交付头 `bd4f3b7bdab597c3db3ee87591204ee4f4305b47`，两者文件树相同。Porting Record、Ubuntu 和 macOS 配置检查通过。官网设备页仍指向 `acea8aa2dd5d2d591128a572cfdc87802532728b`。
+- **两处绑定如何区分。** 固定 24A446 供体（摘要见 reviewed-functions.toml）内核的拓扑解析函数 `0xfffffff00ad456cc` 读取 /cpus；在 `0xfffffff00ad45850` 将 die-cluster-id 写入记录 +32、在 `0xfffffff00ad45894` 将该核的位并入 +16，另在 `0xfffffff00ad460c4` 写 +24。两处 PMGR 入口均按 +24/+32 匹配 w0/w1 并提取 +16 的掩码；`0xfffffff00abff934` 将掩码并入请求字段，另一入口在 `0xfffffff00abffb5c` 取反并于 `0xfffffff00abffbc0` 清位，随后可唤醒调度线程。完整函数摘要、所属认证槽、key 和 discriminator 固定在 Profile 中。
+- **源侧交叉核验。** XNU `ac9718fb` 的 `osfmk/arm64/machine_routines.c:1262–1271,1292–1300` 初始化拓扑；`osfmk/kern/sched_prim.c:7885–7993` 用 die 与 die 内 cluster 查找 CPU 掩码，enable 同步持锁置位，disable 异步清位；两者均列于 `config/Private.arm64.exports:41–42`。不向原生函数传递供体结构体，不能把供体 88 字节步长当原生布局。
+- **验收边界。** 仅绑定 XNU 调度器的这对真实入口，没有为 SM8650 注册 ApplePMGR 或启用供电。公开契约 `osfmk/kern/processor.h:843–869` 要求相应共享供电关系、调用上下文及正确 CPU 簇；板级未验证，不可据此调用。下一项为相同版本 macOS 源码重编和严格预链接，以输出为准，不预扣剩余项数。
+
 #### AMFI 只读 zone 与平台余项（2026-12-09，北京时间）
 
 - **供体 ABI。** 以 `cea4ad8` 为基线核对 `24A446` 固定 KernelCache（`fa07057b…`）。AMFI `0xfffffff00920b8d0` 用名称 `amfi.OSEntitlements`、240 字节、flags `0x02800000` 和创建 ID 4 调用 `zone_create_ro`，并把返回的 16 位 ID 写入 `0xfffffff0080c47c0`。检查调用 `0xfffffff009215c90` 从该全局取 ID。两条 IA 认证导入分别位于 `0xfffffff0080c85b8` 和 `0xfffffff0080c85c0`，均使用 discriminator 0 和地址多样化。供体的保留 ID 基数为 10，公开 XNU 的定义见 `ac9718fb` 的 `osfmk/kern/zalloc.h:242–249,1598–1621`。检查、分配和创建必须使用同一套原生 zone 元数据。
