@@ -134,9 +134,10 @@ python3 scripts/build-shennong-uefi-fv.py \
 #### ApplePMGR 的调度器供电请求（2026-12-12，北京时间）
 
 - **固定输入。** PR #94 已合入 `main`：`ff53f3c775732af6341a139e7695fc35cf7aa6a9` 的第二父提交为交付头 `bd4f3b7bdab597c3db3ee87591204ee4f4305b47`，两者文件树相同。Porting Record、Ubuntu 和 macOS 配置检查通过。官网设备页仍指向 `acea8aa2dd5d2d591128a572cfdc87802532728b`。
-- **两处绑定如何区分。** 固定 24A446 供体（摘要见 reviewed-functions.toml）内核的拓扑解析函数 `0xfffffff00ad456cc` 读取 /cpus；在 `0xfffffff00ad45850` 将 die-cluster-id 写入记录 +32、在 `0xfffffff00ad45894` 将该核的位并入 +16，另在 `0xfffffff00ad460c4` 写 +24。两处 PMGR 入口均按 +24/+32 匹配 w0/w1 并提取 +16 的掩码；`0xfffffff00abff934` 将掩码并入请求字段，另一入口在 `0xfffffff00abffb5c` 取反并于 `0xfffffff00abffbc0` 清位，随后可唤醒调度线程。完整函数摘要、所属认证槽、key 和 discriminator 固定在 Profile 中。
+- **两处绑定如何区分。** 固定 24A446 供体（摘要见 reviewed-functions.toml）内核的拓扑解析函数 `0xfffffff00ad456cc` 读取 /cpus；在 `0xfffffff00ad45854` 将 die-cluster-id 写入记录 +32、在 `0xfffffff00ad45898` 将该核的位并入 +16，另在 `0xfffffff00ad460c8` 写 +24。两处 PMGR 入口均按 +24/+32 匹配 w0/w1 并提取 +16 的掩码；`0xfffffff00abff938` 将掩码并入请求字段，另一入口在 `0xfffffff00abffb60` 取反并于 `0xfffffff00abffbc4` 清位，随后可唤醒调度线程。完整函数摘要、所属认证槽、key 和 discriminator 固定在 Profile 中。
 - **源侧交叉核验。** XNU `ac9718fb` 的 `osfmk/arm64/machine_routines.c:1262–1271,1292–1300` 初始化拓扑；`osfmk/kern/sched_prim.c:7885–7993` 用 die 与 die 内 cluster 查找 CPU 掩码，enable 同步持锁置位，disable 异步清位；两者均列于 `config/Private.arm64.exports:41–42`。不向原生函数传递供体结构体，不能把供体 88 字节步长当原生布局。
-- **验收边界。** 仅绑定 XNU 调度器的这对真实入口，没有为 SM8650 注册 ApplePMGR 或启用供电。公开契约 `osfmk/kern/processor.h:843–869` 要求相应共享供电关系、调用上下文及正确 CPU 簇；板级未验证，不可据此调用。下一项为相同版本 macOS 源码重编和严格预链接，以输出为准，不预扣剩余项数。
+- **验收边界。** 仅绑定 XNU 调度器的这对真实入口，没有为 SM8650 注册 ApplePMGR 或启用供电。公开契约 `osfmk/kern/processor.h:843–869` 要求相应共享供电关系、调用上下文及正确 CPU 簇；板级未验证，不可据此调用。[macOS 48834869272](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272)（构建提交 `7fe291c87cc917930749dd5ff028336c35551b4e`）完成源码编译、链接和入口审核，88 个显式原生绑定全部匹配。严格预链接从 11 降到 9，22 项依赖闭包不变，退出 1，`candidate_written=false`、`runtime_qualified=false`。24,373,688 字节为预链接输入，SHA-256 `12567a57a032dff37aedc77e61e60266e19d317e25faee74596a3bfac3bfbe88`。不是正式启动镜像。
+- **下一项。** 余下 AppleARMPlatform 3、watchdog 数据 1、Image4/AppleImage4 5。先追 AppleARMPlatform 六参数 RPC 在固定 DriverKit 定义及板级构建中的真正入口。不给 Apple 专用睡眠或 IPI 路径绑定同名替代；不弱化 Image4 校验。
 
 #### AMFI 只读 zone 与平台余项（2026-12-09，北京时间）
 
