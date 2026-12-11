@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。APFS 已不在未解析列表，剩 **12** 处引用（11 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。
+- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。原生 AMFI 只读 zone 绑定已通过，严格预链接剩 **11** 处引用（10 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764)
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -130,6 +130,14 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **剩余项。** 3 个 AppleARMPlatform、2 个 ApplePMGR、5 个 Image4/AppleImage4、1 个 AMFI、1 个 Watchdog 数据目标。AMFI 余项的供体实现检查只读 zone 范围、元素对齐和 zone ID，供体按 16 KiB 算页边界，原生必须保留对应 4 KiB 检查；不绑定空实现。AppleARMPlatform 的一处入口匹配公开 XNU 的 Apple `ml_cpu_signal`，标准 GIC 的 `ArmCpu::signalCPU` 已存在但参数和初始化依赖不同，不直接替换。
 - **交付。** PR #92 已合入 GitHub `main` `7bdeb4b5157a6b3ccc98a1d4bfb5666f99a75bf0`。已核对包含交付提交 `d41254f9eb8a33e784feb39019d6e8fe0449ce96`，文件树一致；Porting Record 和 Ubuntu/macOS 配置检查通过。
 - **接力。** watchdog 数据目标由 `-panic_notify` 分支读取并作为写入目标传给同供体的原子比较交换路径，与公开 `PE_arm_debug_panic_hook` 一致；非 HWTRACE 公共实现是只读空指针，尚未找到可写且符合平台语义的等价项，不绑定。原厂 APFS 对 watchdog 有一处代码和一处数据引用，不能按只有元类引用而直接移除。
+
+#### AMFI 只读 zone 与平台余项（2026-12-09，北京时间）
+
+- **供体 ABI。** 以 `cea4ad8` 为基线核对 `24A446` 固定 KernelCache（`fa07057b…`）。AMFI `0xfffffff00920b8d0` 用名称 `amfi.OSEntitlements`、240 字节、flags `0x02800000` 和创建 ID 4 调用 `zone_create_ro`，并把返回的 16 位 ID 写入 `0xfffffff0080c47c0`。检查调用 `0xfffffff009215c90` 从该全局取 ID。两条 IA 认证导入分别位于 `0xfffffff0080c85b8` 和 `0xfffffff0080c85c0`，均使用 discriminator 0 和地址多样化。供体的保留 ID 基数为 10，公开 XNU 的定义见 `ac9718fb` 的 `osfmk/kern/zalloc.h:242–249,1598–1621`。检查、分配和创建必须使用同一套原生 zone 元数据。
+- **原生验收条件。** XNU `ac9718fb` 的 `osfmk/kern/zalloc.c:6782–6835,9444–9454` 要求检查只读区间、按当前页大小核对元素对齐并匹配元数据中的 zone ID，失败走 panic。固定 UniXNU `e7bddb9` 的 `native-4k-user-abi.patch:18–39` 为非 Apple 4 KiB 构建设定 `PAGE_SHIFT_CONST`。主机回读确认原生入口 `0xfffffff007390578` 使用 `PAGE_SHIFT_CONST`、只读区间、元素对齐和 zone ID，并在检查失败时调用 `zone_id_require_ro_panic`。创建导入解析到唯一 `_zone_create_ro`，原生保留 ID 基数为 9。该轮严格预链接仍余 12 项，退出 1。验证运行对应提交为 `4f75dc3c58d00af2874c2941e9ff0979a46f535a`。 [macOS 48329515491](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48329515491)
+- **绑定复验。** 严格预链接校验 212 字节原生函数的指令形状、八个命名引用及同一原生 zone 创建映射。固定供体门禁核对 87 个函数、18 个认证导入和七个认证方法槽。主机负例更改分支目标或删除检查均被拒绝。区间检查的公开声明使用 Clang overloadable，主机 iOS ARM64e 符号测试确认其 Mach-O 拼写为 `__Z22mach_vm_range_containsPK13mach_vm_rangey`。2026-12-09 23:51 北京时间，对 `61af1e0c2af12dc4b680e49dcff05d97f2681812` 的 macOS 构建通过源码编译、链接与入口审核。86 个显式原生函数绑定全部通过，包含 `_zone_require_ro`。严格预链接 12 → **11**，退出 1，`candidate_written=false`、`runtime_qualified=false`。剩余为 AppleARMPlatform 3、PMGR 2、watchdog 数据 1、Image4/AppleImage4 5。预链接输入为 24,373,688 字节，SHA-256 `0db85644d74e3188fe4bf0dd38577a97296c540d3138274560c38b637e3348eb`。封印 XNU SHA-256 `deb870c0e3b836ce5f19dfcb86b047e64259f91c6087f9b7cdc25c734958c519`。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764) [PR #94](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/94)
+- **ApplePMGR 依赖。** 同一供体中，PMGR 的两个 IA 槽 `0xfffffff0080e3a58` 和 `0xfffffff0080e3a60` 分别指向 `0xfffffff00abffae8` 与 `0xfffffff00abff7fc`。两段代码根据 `w0/w1` 在同一组 88 字节记录中查找匹配项，然后操作共享同步状态。两条路径均涉及中断屏蔽和等待事件，其中一条还唤醒线程。首个待核验项是这组记录的初始化与调用方要求的同步语义。目标平台上的等价实现仍为 UNKNOWN。
+- **Image4 依赖。** 固定供体 `com.apple.security.Image4` 的四个认证槽 `0xfffffff0083ae8b0–0xfffffff0083ae8c8` 分别指向两条参数检查入口和两个 TXM 请求入口。前两条的正常分支也经内部函数到达同一 TXM 请求分发器 `0xfffffff00b11bfe0`。`com.apple.security.AppleImage4` 槽 `0xfffffff008074e80` 到达 `txm.c` 的 unsupported AppleImage4 interface 失败路径。公开 XNU `ac9718fb` 的 `bsd/kern/code_signing/txm.c:1630–1668` 区分 monitor 所有的存储与 nonce 操作。继续核对可用的原生 monitor 后端，保留现有校验条件。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 

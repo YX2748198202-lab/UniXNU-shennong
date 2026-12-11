@@ -362,13 +362,43 @@ def reviewed_donor_functions(config, donor, donor_kernel, selected=None):
         yield entry
 
 
+def reviewed_native_body_error(image, address, limit, review, locations):
+    from kc_image import scan
+
+    size = review['size']
+    if size <= 0 or size % 4 or address + size > limit:
+        return 'reviewed native function body or operands differ: invalid function extent'
+    code = image.read(address, size)
+    if len(code) != size:
+        return 'reviewed native function body or operands differ: invalid function extent'
+    calls, refs, shape = scan(code, address)
+    if hashlib.sha256(struct.pack(f'<{len(shape)}I', *shape)).hexdigest() != review['shape_sha256']:
+        return 'reviewed native function body or operands differ: instruction shape'
+
+    # The shape masks relocations. Resolve each masked operand to the
+    # reviewed named code or data target, including any structure offset.
+    actual = {site - address: target for site, target, _ in calls
+              if not address <= target < address + size}
+    actual.update((site - address, target) for site, target, _ in refs)
+    expected = {}
+    for operand in review['operands']:
+        targets = locations.get(operand['symbol'], ())
+        if len(targets) != 1:
+            return f'reviewed native function body or operands differ: ambiguous or missing {operand["symbol"]}'
+        expected[operand['offset']] = next(iter(targets)) + operand.get('addend', 0)
+    if actual != expected:
+        return 'reviewed native function body or operands differ: resolved targets'
+    return None
+
+
 def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missing):
     from fileset_emit import validate_map
     from fileset_names import external_definitions
 
     validate_map(donor.data, native.data, pairing)
     native_fixups = None
-    native_starts = set(native.function_starts())
+    ordered_starts = sorted(set(native.function_starts()))
+    native_starts = set(ordered_starts)
     definitions = external_definitions(native)
     locations = defaultdict(set)
     for address, symbols in native.symbols().items():
@@ -396,6 +426,16 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
             if len(tables) != 1 or not authenticated_method_slot(
                     native, native_fixups, next(iter(tables)), offset, target, metadata):
                 unavailable[symbol] = 'unique native authenticated method slot was not verified'
+                continue
+        review = entry.get('native_body')
+        if review is not None:
+            limit = target_section['va'] + target_section['size']
+            index = bisect_right(ordered_starts, target)
+            if index < len(ordered_starts):
+                limit = min(limit, ordered_starts[index])
+            error = reviewed_native_body_error(native, target, limit, review, locations)
+            if error is not None:
+                unavailable[symbol] = error
                 continue
         companion = entry.get('requires_pair')
         if companion is not None:
