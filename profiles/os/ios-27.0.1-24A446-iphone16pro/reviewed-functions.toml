@@ -748,3 +748,19 @@ operands = [
     {offset = 0xc0, symbol = "___ubsan_handle_sub_overflow_minimal"},
     {offset = 0xcc, symbol = "_PAGE_SHIFT_CONST"},
 ]
+
+[[function]]
+symbol = "_sched_enable_acc_rail"
+address = 0xfffffff00abff7fc
+size = 748
+sha256 = "eb5736547143044e94793c95a3300f7da1c728f153d22bd45793c8b4894bb207"
+source = "osfmk/kern/sched_prim.c:7885-7902,7904-7955; osfmk/kern/processor.h:843-869; config/Private.arm64.exports:41-42 at ac9718fb. See engineering-state for donor producer and mask direction. Linkage only."
+imports = [{owner = "com.apple.driver.ApplePMGR", site = 0xfffffff0080e3a60, key = 0, diversity = 0, address_diversity = 1}]
+
+[[function]]
+symbol = "_sched_disable_acc_rail"
+address = 0xfffffff00abffae8
+size = 856
+sha256 = "e0c3e9d9159c423c90b8ac5bb716871673052223f06a40dd22886f14d8d71940"
+source = "osfmk/kern/sched_prim.c:7885-7902,7957-7993; osfmk/kern/processor.h:843-869; config/Private.arm64.exports:41-42 at ac9718fb. See engineering-state for donor producer and mask direction. Linkage only."
+imports = [{owner = "com.apple.driver.ApplePMGR", site = 0xfffffff0080e3a58, key = 0, diversity = 0, address_diversity = 1}]

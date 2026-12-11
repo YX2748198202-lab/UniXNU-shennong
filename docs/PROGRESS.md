@@ -1,6 +1,8 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-12-09，北京时间）
+## 当前接力点（2026-12-12，北京时间）
+
+- **PMGR 主机复验通过，严格预链接 11 → 9。** [macOS 48834869272](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272) 完成源码编译、链接与入口审核，两个 XNU 供电请求原生入口均通过，剩余 8 个函数入口与 1 项数据引用。严格预链接退出 1，未输出正式候选；本路线真机仍为 0 次。[PR #95](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/95) 待合入；PR #94 已在 `main` 合入（`ff53f3c7`）。
 
 - **iPhone 16 Pro iOS 27.0.1 `24A446` ARM64e，Bring-up 第 5 阶段 Kernel Entry（L3 源码构建子项）。** 12 月 9 日 23:51 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 12 → **11**（10 个函数入口、一项数据目标），依赖闭包仍为 22 项，退出 1。结果为 `candidate_written=false`、`runtime_qualified=false`。正式镜像尚未生成，本路线真机 0 次。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764)
 - **AMFI 只读分配区。** 首次原生门禁拒绝了绑定。修正区间检查符号后，macOS 核验 `_zone_require_ro` 的只读范围、原生页大小对齐、zone ID 和 panic 路径，以及配套的原生 `_zone_create_ro`。AMFI 使用创建返回的 ID。经 [PR #94](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/94) 交付，验证提交为 `61af1e0c2af12dc4b680e49dcff05d97f2681812`。
