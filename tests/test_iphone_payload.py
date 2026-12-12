@@ -26,6 +26,8 @@ class IPhonePayloadTests(unittest.TestCase):
         self.kernel = b'\x00\r\n\xffstrict-fileset-byte-fixture'
         self.adt = b'\x00board-adt-byte-fixture\x1a'
         self.audit_hash = hashlib.sha256(self.kernel).hexdigest()
+        self.board_adt = self.work / 'board.adt'
+        self.board_adt.write_bytes(self.adt)
 
     def assemble(self, kernel, adt):
         files = self.work / 'stage/EFI/UniXNU/Payloads'
@@ -53,7 +55,7 @@ class IPhonePayloadTests(unittest.TestCase):
 
     def verify(self):
         return subprocess.run([sys.executable, ROOT / 'scripts/check-iphone-payload.py',
-                               self.image, self.report, self.audit_hash],
+                               self.image, self.report, self.audit_hash, self.board_adt],
                               capture_output=True, text=True, check=False)
 
     def test_reads_back_original_binary_bytes(self):
@@ -64,6 +66,16 @@ class IPhonePayloadTests(unittest.TestCase):
         self.assertEqual(checked['kernel_sha256'], self.audit_hash)
         self.assertIs(checked['payload_readback_verified'], True)
         self.assertIs(checked['runtime_qualified'], False)
+
+    def test_matching_report_and_fat_cannot_use_a_different_board_adt(self):
+        wrong_adt = b'other board ADT'
+        self.assemble(self.kernel, wrong_adt)
+        record = json.loads(self.report.read_text())
+        record['adt_sha256'] = hashlib.sha256(wrong_adt).hexdigest()
+        self.report.write_text(json.dumps(record))
+        result = self.verify()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Staged ADT hash differs from the independent board ADT', result.stderr)
 
     def test_neither_matching_report_nor_fat_hash_can_hide_swapped_member(self):
         for kernel, adt, error in (

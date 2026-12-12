@@ -97,6 +97,7 @@ def build(args):
     payload = read_object(args.payload_report)
     pack_fat = module("check-iphone-payload.py")
     fat_bytes = args.fat.read_bytes()
+    expected_adt = pack_fat["digest"](args.board_adt)
     # Validate the exact bytes recovered from the final Android package.
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix=".shennong-boot-", dir=out.parent) as directory:
@@ -104,7 +105,7 @@ def build(args):
         boot, extracted, report = assemble_v0(
             args.fd.read_bytes(), firmware, args.dtb.read_bytes(),
             args.reference_v0.read_bytes(), fat_bytes, args.ramdisk_header_address, scratch)
-        report.update(pack_fat["verify"](extracted, payload, strict["sha256"]))
+        report.update(pack_fat["verify"](extracted, payload, strict["sha256"], expected_adt))
         report["ramdisk_header_address_source"] = args.ramdisk_header_address_source
         report["darwinboot_revision"] = strict["darwinboot_revision"]
         report["payload_included"] = True
@@ -128,6 +129,8 @@ def main():
     for name in ("unixnu-source", "fd", "fv-report", "dtb", "reference-v0", "fat",
                  "payload-report", "kernel", "prelink-report", "out"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--board-adt", type=Path, required=True,
+                        help="Independent ADT from the board build, not extracted from the payload.")
     parser.add_argument("--ramdisk-header-address", type=lambda value: int(value, 0), required=True,
                         help="v0 header field only. Do not infer the physical initrd location from it.")
     parser.add_argument("--ramdisk-header-address-source", required=True,
