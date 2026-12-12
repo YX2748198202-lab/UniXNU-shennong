@@ -2423,6 +2423,13 @@ next_action = ["Resolve the remaining strict fileset references and read back th
 
 [[area.evidence]]
 kind = "host"
+reference = "docs/engineering-state.md"
+revision = "da35a193a486926eedd2d54909991beef68a0732"
+command = "Run scripts/check-host.sh; exercise independent board ADT verification with pinned mtools FAT fixtures"
+result = "2026-12-12. Final Android v0 packaging requires a separately built board ADT. Host fixtures reject a wrong board ADT even when FAT bytes agree with an updated payload report. No production image or device run."
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272"
 revision = "7fe291c87cc917930749dd5ff028336c35551b4e"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset; check-iphone-prelink.py UNIXNU OUTPUT"

@@ -31,14 +31,18 @@ def fat_digest(image, name):
     return value
 
 
-def verify(image, record, expected_kernel):
+def verify(image, record, expected_kernel, expected_adt):
     # The expected hash is from the independently verified strict fileset,
     # never from the payload report (which hashes files before FAT assembly).
     if not re.fullmatch(r'[0-9a-f]{64}', expected_kernel):
         raise ValueError('Expected the audited fileset SHA-256')
+    if not re.fullmatch(r'[0-9a-f]{64}', expected_adt):
+        raise ValueError('Expected the independent board ADT SHA-256')
     if any(record.get(field) != expected_kernel
            for field in ('kernel_sha256', 'payload_kernel_sha256')):
         raise ValueError('Staged kernel hash differs from the audited fileset')
+    if record.get('adt_sha256') != expected_adt:
+        raise ValueError('Staged ADT hash differs from the independent board ADT')
     if record.get('payload_bytes') != image.stat().st_size:
         raise ValueError('Payload byte count differs from the build report')
     image_hash = digest(image)
@@ -48,8 +52,8 @@ def verify(image, record, expected_kernel):
     if kernel != expected_kernel:
         raise ValueError('FAT kernel hash differs from the audited fileset')
     adt = fat_digest(image, 'kernel.macho.adt')
-    if record.get('adt_sha256') != adt:
-        raise ValueError('FAT ADT hash differs from the build report')
+    if adt != expected_adt:
+        raise ValueError('FAT ADT hash differs from the independent board ADT')
     return {'kernel_sha256': kernel, 'adt_sha256': adt, 'payload_sha256': image_hash,
             'payload_readback_verified': True, 'runtime_qualified': False}
 
@@ -59,12 +63,14 @@ def main():
     parser.add_argument('image', type=Path)
     parser.add_argument('report', type=Path, help='payload.json from unixnu build payload')
     parser.add_argument('kernel_sha256', help='SHA-256 from the strict fileset DarwinBoot check')
+    parser.add_argument('board_adt', type=Path, help='Independent ADT from the board build')
     args = parser.parse_args()
     try:
         record = json.loads(args.report.read_text())
         if not isinstance(record, dict):
             raise ValueError('Expected a payload build report object')
-        result = verify(args.image.resolve(strict=True), record, args.kernel_sha256)
+        result = verify(args.image.resolve(strict=True), record, args.kernel_sha256,
+                        digest(args.board_adt))
     except (OSError, ValueError) as error:
         parser.exit(1, f'{error}\n')
     print(json.dumps(result, sort_keys=True))

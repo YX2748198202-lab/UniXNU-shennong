@@ -12,7 +12,7 @@
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
 - **基线与交付。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 合入记录为 `b360502ca77e484563a5e7b404be056e1ef392f9`。本轮 [PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 同时包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证连续时钟提交。[构建及同步记录](engineering-state.md#iphone-24a446-正式内核接力)
 - **板级 FD（L3 固件构建）。** 正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot 已集成。两次隔离复建字节一致，最终 FD 的 SEC 入口、内层模块、EFI 入口及 RAM 变量配置已回读。板级 FD 字节数为 8,388,608，SHA-256 `67dad08d72a6b6d05dea321e158244680bba0d9ff612db723d91866929c401d5`。[构建与回读](engineering-state.md#板级-fd-集成与回读2026-12-08)
-- **正式封装入口（L4 主机子项）。** 板级 FD、匹配 OS4 DTB 和带 48 MiB FAT 的 Android v0 包两次回读一致。实际运行的正式入口要求严格 fileset 和固定 DarwinBoot 解析器通过。取证夹具只含测试字节。 [构建和回读](engineering-state.md#正式-android-v0-封装入口2026-12-08)
+- **正式封装入口（L4 主机子项）。** 板级 FD、匹配 OS4 DTB 和带 48 MiB FAT 的 Android v0 包两次回读一致。实际运行的正式入口要求严格 fileset 和固定 DarwinBoot 解析器通过。已加入独立板级 ADT 回读校验：即使 FAT 和构建报告同时用了错误 ADT，也会被拒绝。取证夹具只含测试字节。 [构建和回读](engineering-state.md#正式-android-v0-封装入口2026-12-08)
 - **连续时钟链接。** 首次构建因供体摘要录入错误退出 2。修正后 macOS 验证 23 个原生函数绑定，闭合三处认证导入。连续计时和休眠行为仍待实机验证。
 - **APFS/LIFS 挂载状态。** macOS 验证两个新增原生入口，审核函数总数为 25，闭合两处剩余引用。文件系统挂载待实机验证。
 - **OS4 ADT 交接（L1/L4 主机子项）。** 板级 DTS 使用 `OS4.0.2.0.XNBCNXM` `xbl_config.img` `0x1367c` 中有来源的 256 MiB `Kernel` 窗口 `[0xa8000000, 0xb8000000)`，并采用实机 `CNTFRQ_EL0=19,200,000 Hz`。iPhone Profile 启用 64 个 DarwinBoot 排除区间槽与 loader-inputs 记录。`scripts/build-shennong-iphone-adt.py` 生成 13,948 字节 ADT，DTB SHA-256 `ebc5be56…`；41 项主机测试通过。该结果不证明实际 initrd 位置或真机启动。
