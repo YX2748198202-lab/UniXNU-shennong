@@ -88,6 +88,75 @@ jobs:
           python scripts/audit-iphone-xnu.py "$stage/kernel.macho" --ios-deployment "$version" \
             --standalone-upstream "$RUNNER_TEMP/UniXNU" | tee "$stage/kernel-entry.json"
 
+      - name: Seal Kernel Entry artifact manifest
+        if: ${{ env.KERNEL_TARGET == 'kernel-entry' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/iphone-kernel-entry"
+          stage="$output/kernel-entry"
+          python3 - "$stage" "$RUNNER_TEMP/UniXNU" "$GITHUB_SHA" <<'PY'
+          import hashlib
+          import json
+          import subprocess
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          stage, upstream, repo_commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+          kernel = stage / "kernel.macho"
+          report = json.loads((stage / "kernel-entry.json").read_text())
+          profile_path = Path("profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml")
+          profile = tomllib.loads(profile_path.read_text())
+          digest = hashlib.sha256(kernel.read_bytes()).hexdigest()
+          upstream_commit = subprocess.check_output(
+              ["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip()
+          expected = {
+              "artifact_kind": "kernel-entry-source",
+              "format": "MH_EXECUTE",
+              "donor_kexts_added": False,
+              "darwinboot_parser_accepted": True,
+              "runtime_qualified": False,
+              "sha256": digest,
+              "bytes": kernel.stat().st_size,
+              "entry_va": report["entry_va"],
+              "initial_tcr": report["initial_tcr"],
+              "tg0_bytes": 4096,
+              "tg1_bytes": 4096,
+          }
+          if any(report.get(key) != value for key, value in expected.items()):
+              raise SystemExit("Kernel Entry report does not match the sealed candidate")
+          manifest = {
+              "schema": 1,
+              "artifact_kind": "kernel-entry-source",
+              "production_kernel": False,
+              "runtime_qualified": False,
+              "prelink_performed": False,
+              "donor_kexts_added": False,
+              "device_tested": False,
+              "source": {
+                  "device_repo_commit": repo_commit,
+                  "unixnu_commit": upstream_commit,
+                  "xnu_revision": profile["os"]["xnu_revision"],
+                  "os_profile": profile["os"]["name"],
+                  "ios_build": profile["ipsw"]["build"],
+                  "kernelcache_sha256": profile["ipsw"]["sha256"]["kernelcache.release.iphone17"],
+              },
+              "candidate": report,
+          }
+          (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+          PY
+
+      - name: Upload sealed Kernel Entry candidate
+        if: ${{ env.KERNEL_TARGET == 'kernel-entry' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios27-arm64e-kernel-entry-${{ github.sha }}
+          path: ${{ runner.temp }}/iphone-kernel-entry/kernel-entry/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
       - name: Measure strict linkage to the original iPhone KernelCache
         if: ${{ !cancelled() && steps.source-build.outcome == 'success' && env.KERNEL_TARGET == 'production' }}
         shell: bash
