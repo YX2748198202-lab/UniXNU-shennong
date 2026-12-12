@@ -1,6 +1,8 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-12-12，北京时间）
+## 当前接力点（2026-12-13，北京时间）
+
+- **Kernel Entry 工件可追溯性已补齐。** PR #100 分支提交 `8ac5b30c47ddd45d05af06724ab4fcd464121a45` 为 macOS `kernel-entry` 模式生成 `manifest.json` 并上传工件，记录 XNU、UniXNU、OS Profile、KernelCache 来源、候选 SHA-256、入口、初始 TCR、页表粒度及 `runtime_qualified=false`、`device_tested=false`。Python 标准库单元测试 11 项中 5 项通过、6 项因本机没有固定上游夹具而跳过，差异检查通过。该提交只改善构建追溯，不生成正式生产内核，不改变严格预链接阻塞，也没有新增真机验收。远端分支 SHA 已核对。
 
 - **PMGR 主机复验通过，严格预链接 11 → 9。** [macOS 48834869272](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272) 完成源码编译、链接与入口审核，两个 XNU 供电请求原生入口均通过，剩余 8 个函数入口与 1 项数据引用。严格预链接退出 1，未输出正式候选；本路线真机仍为 0 次。预链接与 watchdog 证据已连续合入 `main`。PR #96 的远端合并提交为 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb`，PR #98 的远端合并提交为 `f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，两次均已核对父提交和文件树。
 

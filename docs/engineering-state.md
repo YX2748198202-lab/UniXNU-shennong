@@ -2,6 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
+- **当前接力点（2026-12-13，北京时间）。** PR #100 分支提交 `8ac5b30c47ddd45d05af06724ab4fcd464121a45` 已将独立 `kernel-entry` 构建的血缘清单和 GitHub Actions 工件上传纳入 macOS 工作流。该候选仍标记为源代码入口、未严格预链接、未通过运行时资格检查、未做真机测试。正式生产路径仍有 9 个未解析目标，`candidate_written=false`、`runtime_qualified=false`。`main` 保持 `7c5ac4660c2bf180706c77db6de15956e33b08f5`，本提交尚未合入 `main`。
 - **当前（2026-12-12，北京时间）。** Bring-up 第 5 阶段 Kernel Entry。PMGR 两处原生入口已由 macOS Runner 48834869272 复验，严格预链接从 11 降到 9，仍未生成正式镜像，当前路线真机测试次数为 0。预链接清单 `88c01ffe3014c0d7b694a290d1a47c768108d554` 与 watchdog 证据提交 `1137519b24aee2b070cbb879ea0a5c77000595c9` 已合入 `main`。PR #96 的远端合并提交为 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb`，PR #98 的远端合并提交为 `f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，父提交和文件树均已核对。
 - **验证级别。** L3 源码构建子项通过。首个正式候选仍等严格 fileset 发射，详情见 [预链接阻塞](#24a446-严格预链接阻塞2026-12-12)。
 
