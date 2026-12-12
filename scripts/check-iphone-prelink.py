@@ -564,6 +564,12 @@ def verify_darwinboot_candidate(upstream, path, report):
     if sha256 != report.get('candidate_sha256'):
         raise ValueError('Prelinked fileset SHA-256 disagrees with emitter report')
 
+    revision = verify_darwinboot_parser(upstream, path)
+    return {'darwinboot_parser_accepted': True, 'darwinboot_revision': revision,
+            'sha256': sha256, 'bytes': report['candidate_bytes'], 'runtime_qualified': False}
+
+
+def verify_darwinboot_parser(upstream, path):
     darwinboot = upstream / 'drivers/DarwinBoot'
     revision = subprocess.check_output(
         ['git', '-C', upstream, 'rev-parse', 'HEAD:drivers/DarwinBoot'], text=True).strip()
@@ -576,8 +582,7 @@ def verify_darwinboot_candidate(upstream, path, report):
                        check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     except subprocess.CalledProcessError as error:
         raise ValueError(f'Pinned DarwinBoot parser exited {error.returncode}: {error.stdout.strip()}') from error
-    return {'darwinboot_parser_accepted': True, 'darwinboot_revision': revision,
-            'sha256': sha256, 'bytes': report['candidate_bytes'], 'runtime_qualified': False}
+    return revision
 
 
 def main():

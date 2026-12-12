@@ -2,6 +2,12 @@ name: iPhone arm64e source build
 
 on:
   workflow_dispatch:
+    inputs:
+      kernel_target:
+        description: Build the production prelink input or a separate source-only Kernel Entry candidate
+        type: choice
+        default: production
+        options: [production, kernel-entry]
   push:
     branches: [codex/shennong-host-bringup]
     paths:
@@ -20,6 +26,8 @@ jobs:
   native-kernel:
     runs-on: macos-26
     timeout-minutes: 55
+    env:
+      KERNEL_TARGET: ${{ inputs.kernel_target || 'production' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -45,9 +53,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/build-iphone-kernel.sh "$RUNNER_TEMP/UniXNU" "$RUNNER_TEMP/iphone-kernel" fileset
+          case "$KERNEL_TARGET" in
+            production) bash scripts/build-iphone-kernel.sh "$RUNNER_TEMP/UniXNU" "$RUNNER_TEMP/iphone-kernel" fileset ;;
+            kernel-entry) bash scripts/build-iphone-kernel.sh "$RUNNER_TEMP/UniXNU" "$RUNNER_TEMP/iphone-kernel-entry" standalone ;;
+            *) exit 2 ;;
+          esac
 
       - name: Audit the exact native iPhone entry and initial TCR
+        if: ${{ env.KERNEL_TARGET == 'production' }}
         shell: bash
         run: |
           output="$RUNNER_TEMP/iphone-kernel"
@@ -57,8 +70,26 @@ jobs:
           python scripts/audit-iphone-xnu.py "$kernel" --ios-deployment "$version"
           python scripts/audit-iphone-xnu.py "${native%.noctf}" --ios-deployment "$version"
 
+      - name: Verify the sealed standalone Kernel Entry candidate
+        if: ${{ env.KERNEL_TARGET == 'kernel-entry' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/iphone-kernel-entry"
+          version=$(jq -er '.board.os.ios_version' "$output/resolved.json")
+          kernel="$(jq -er .output "$output/resolved.json")/kernel/kernel.macho"
+          jq -e '.mode == "native-only" and .format == "MH_EXECUTE" and .kernelcache_kexts_added == false' "${kernel%.macho}.json" >/dev/null
+          native=$(jq -er .native "${kernel%.macho}.json")
+          sealed=${native%.noctf}
+          stage="$output/kernel-entry"
+          mkdir "$stage"
+          cp "$sealed" "$stage/kernel.macho"
+          test "$(shasum -a 256 "$stage/kernel.macho" | cut -d' ' -f1)" = "$(jq -er .kernel_sha256 "$sealed.crypto-hmac.json")"
+          python scripts/audit-iphone-xnu.py "$stage/kernel.macho" --ios-deployment "$version" \
+            --standalone-upstream "$RUNNER_TEMP/UniXNU" | tee "$stage/kernel-entry.json"
+
       - name: Measure strict linkage to the original iPhone KernelCache
-        if: ${{ !cancelled() && steps.source-build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.source-build.outcome == 'success' && env.KERNEL_TARGET == 'production' }}
         shell: bash
         run: |
           python scripts/check-iphone-prelink.py "$RUNNER_TEMP/UniXNU" "$RUNNER_TEMP/iphone-kernel"
