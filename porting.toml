@@ -2424,8 +2424,8 @@ next_action = ["Resolve the remaining strict fileset references and read back th
 [[area.evidence]]
 kind = "host"
 reference = "docs/engineering-state.md"
-revision = "da35a193a486926eedd2d54909991beef68a0732"
-command = "Run scripts/check-host.sh; exercise independent board ADT verification with pinned mtools FAT fixtures"
+revision = "1af9f16379cc3e631aaa5443572a3d49340a71b8"
+command = "Run scripts/check-host.sh with the PR base and exercise independent board ADT verification with pinned mtools FAT fixtures"
 result = "2026-12-12. Final Android v0 packaging requires a separately built board ADT. Host fixtures reject a wrong board ADT even when FAT bytes agree with an updated payload report. No production image or device run."
 
 [[area.evidence]]
@@ -3777,6 +3777,13 @@ findings = ["macOS run 48834869272 verified both native ApplePMGR scheduler impo
 completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
 limits = ["Status applies to host profile and source-kernel checks only. No packaged 24A446 candidate from the current strict-prelink route has been tested on shennong. Historical mixed-kernel boot attempts are recorded separately. No iPhone userland execution has been observed."]
 next_action = ["Verify the remaining AppleARMPlatform, PMGR, watchdog and Image4 dependencies while preserving authentication and trust semantics.", "Resolve strict prelink, check the exact fileset against the pinned loader, then qualify the normal payload and arm64e hardware prerequisites."]
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/engineering-state.md"
+revision = "1af9f16379cc3e631aaa5443572a3d49340a71b8"
+command = "Run scripts/check-host.sh with the PR base and exercise independent board ADT verification with pinned mtools FAT fixtures"
+result = "2026-12-12 Beijing time. The iPhone Payload verifier checks the separately generated board ADT against both the FAT member and the report. The FAT fixture rejects a substituted ADT even when the report matches that substitution. The strict 24A446 build still awaits prelink closure."
 
 [[area.evidence]]
 kind = "host"
