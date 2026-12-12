@@ -2,7 +2,8 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-09，北京时间）。** Bring-up 第 5 阶段 Kernel Entry，已完成 L3 源码构建子项。原生 AMFI 只读 zone 绑定已通过，严格预链接剩 **11** 处引用（10 个函数入口、一项数据目标），依赖闭包为 22 项。正式镜像尚未生成，本路线真机 0 次。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764)
+- **当前（2026-12-12，北京时间）。** Bring-up 第 5 阶段 Kernel Entry。PMGR 两处原生入口已由 macOS Runner 48834869272 复验，严格预链接从 11 降到 9，仍未生成正式镜像，当前路线真机测试次数为 0。远端 `main` 已包含提交 `130486bc37e7abb8d1d73e5f04f0ddc7ad74da52`。
+- **验证级别。** L3 源码构建子项通过。首个正式候选仍等严格 fileset 发射，详情见 [预链接阻塞](#24a446-严格预链接阻塞2026-12-12)。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
 
@@ -138,6 +139,21 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **源侧交叉核验。** XNU `ac9718fb` 的 `osfmk/arm64/machine_routines.c:1262–1271,1292–1300` 初始化拓扑；`osfmk/kern/sched_prim.c:7885–7993` 用 die 与 die 内 cluster 查找 CPU 掩码，enable 同步持锁置位，disable 异步清位；两者均列于 `config/Private.arm64.exports:41–42`。不向原生函数传递供体结构体，不能把供体 88 字节步长当原生布局。
 - **验收边界。** 仅绑定 XNU 调度器的这对真实入口，没有为 SM8650 注册 ApplePMGR 或启用供电。公开契约 `osfmk/kern/processor.h:843–869` 要求相应共享供电关系、调用上下文及正确 CPU 簇；板级未验证，不可据此调用。[macOS 48834869272](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272)（构建提交 `7fe291c87cc917930749dd5ff028336c35551b4e`）完成源码编译、链接和入口审核，88 个显式原生绑定全部匹配。严格预链接从 11 降到 9，22 项依赖闭包不变，退出 1，`candidate_written=false`、`runtime_qualified=false`。24,373,688 字节为预链接输入，SHA-256 `12567a57a032dff37aedc77e61e60266e19d317e25faee74596a3bfac3bfbe88`。不是正式启动镜像。
 - **下一项。** 余下 AppleARMPlatform 3、watchdog 数据 1、Image4/AppleImage4 5。先追 AppleARMPlatform 六参数 RPC 在固定 DriverKit 定义及板级构建中的真正入口。不给 Apple 专用睡眠或 IPI 路径绑定同名替代；不弱化 Image4 校验。
+
+#### 24A446 严格预链接阻塞（2026-12-12）
+
+基线 `130486bc37e7abb8d1d73e5f04f0ddc7ad74da52`，XNU `ac9718fb1af618d5ce8678d0dc6e8a58f252216f`，XnuPrelink `440589b0c31625f17edf363e24b3c82c51c70bb9`。macOS Job `150158796785` 第 7 步的 `reviewed_remaining_targets` 为下表来源。日志与供体文件在仓库外，供体 SHA-256 按 Profile 固定为 `fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95`。
+
+| 使用方 | 供体目标 | 当前证据 |
+| --- | --- | --- |
+| AppleARMPlatform | `0xfffffff00ad3c5b8` | 休眠入口读取 Apple 计数器。对照 XNU `osfmk/arm64/cpu.c:1022–1087` 的 `ml_arm_sleep`。板级休眠契约待验证。 |
+| AppleARMPlatform | `0xfffffff00ad45084` | Apple 快速 IPI 专用寄存器写入。对照 `osfmk/arm64/machine_routines.c:253–263` 和 `iokit/Kernel/IOCPU.cpp:119–125`，原生 GIC 路径使用不同的目标和初始化契约。 |
+| AppleARMPlatform | `0xfffffff00b2ab224` | 认证导入位于 `0xfffffff007f0c090`。供体中找到同一 RPC ID 的请求与回复，消息长度分别为 140 和 84。两个调用点处理包含 `AppleARMFunctionData` 键的对象。固定版本的 18 份现有 DriverKit `.iig.cpp` 未匹配该 ID。方法名与板级等价接口仍为 UNKNOWN。 |
+| AppleARMWatchdogTimer | `0xfffffff007044478` | `-panic_notify` 路径尝试原子更新该目标。固定源 `pexpert/pexpert/pexpert.h:460–468` 与 `pexpert/arm/hwtrace/hwtrace.c:475–479` 表明当前非 HWTRACE 路径的声明为只读回调。缺少可写且语义一致的目标。 |
+| Image4 | `0xfffffff00b11beac`、`0xfffffff00b11bf24`、`0xfffffff00b11bf90`、`0xfffffff00b11bfb0` | 两个入口调用同一分派例程，另两个检查指针参数后分别转发。固定 XNU `bsd/kern/kern_codesigning.c:1460–1540` 确认这些服务依赖监视器抽象。具体入口和本板 provider 待核验。 |
+| AppleImage4 | `0xfffffff00b4182c8` | 已有供体分析指向 `bsd/kern/code_signing/txm.c:1628–1640` 的不支持分支。仍需要实证 AppleImage4 所选 provider 的接口与行为。 |
+
+用固定 XnuPrelink 的 `prelink_info` 和 `dependency_closure` 复核原始 `OSBundleLibraries`。22 项闭包中，APFS 声明依赖 watchdog 与 Image4，AMFI 声明依赖 PMGR、AppleImage4 和 Image4，watchdog 与 PMGR 又依赖 AppleARMPlatform。此前 APFS 对 watchdog 的代码和数据引用已记录。下一轮按实际消费者区分板级替代接口和需要原生提供方的安全服务，保持严格发射条件。主机回归 `scripts/check-host.sh` 退出 0，45 项测试和 14 个 Porting Record 领域通过。真机证据为 0。
 
 #### AMFI 只读 zone 与平台余项（2026-12-09，北京时间）
 

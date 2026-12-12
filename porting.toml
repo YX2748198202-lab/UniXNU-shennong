@@ -21,6 +21,13 @@ next_action = ["Trace native console enablement after PE_create_console. Review 
 
 [[area.evidence]]
 kind = "host"
+reference = "docs/engineering-state.md"
+revision = "130486bc37e7abb8d1d73e5f04f0ddc7ad74da52"
+command = "Inspect reviewed_remaining_targets from macOS job 150158796785 and compare with the pinned donor and XNU source"
+result = "2026-12-12 Beijing time. Nine distinct targets confirmed. Three AppleARMPlatform functions, one watchdog data target and five Image4-family functions remain. Donor dependency metadata confirms APFS links to the watchdog and Image4. Native platform and monitor compatibility remain unverified."
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272"
 revision = "7fe291c87cc917930749dd5ff028336c35551b4e"
 command = "build-iphone-kernel.sh UNIXNU OUTPUT fileset; check-iphone-prelink.py UNIXNU OUTPUT"
