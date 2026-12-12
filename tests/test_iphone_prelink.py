@@ -30,6 +30,23 @@ class OriginalKernelFixture:
 
 
 class IPhonePrelinkTests(unittest.TestCase):
+    def test_image4_inventory_only_reports_exact_defined_entries(self):
+        fixture = OriginalKernelFixture()
+        with patch.object(fixture, 'symbols', create=True, return_value={
+            4: ['_kernel_image4_monitor_trap', '_txm_image4_monitor_trap.extra'],
+            8: ['_xnu_image4_storage_data'],
+            12: ['_xnu_image4_monitor_trap'],
+            16: ['__kernel_image4_monitor_trap'],
+            20: ['_ppl_image4_storage_data'],
+        }):
+            self.assertEqual(module.image4_provider_symbols(fixture), {
+                'kernel': ['monitor_trap'],
+                'xnu': ['storage_data', 'monitor_trap'],
+                'ppl': ['storage_data'],
+            })
+        with patch.object(fixture, 'symbols', create=True, return_value={}):
+            self.assertEqual(module.image4_provider_symbols(fixture), {})
+
     @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires the pinned upstream profiles')
     def test_profile_patch_series_resolves_in_the_isolated_upstream(self):
         upstream = Path(os.environ['UNIXNU_SOURCE']).resolve()

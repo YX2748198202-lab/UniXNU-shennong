@@ -44,6 +44,18 @@ def fetched_cache_path(stdout, output):
     return path
 
 
+def image4_provider_symbols(kernel):
+    """Report linked Image4 storage and trap entry definitions without inferring equivalence."""
+    definitions = {name for names in kernel.symbols().values() for name in names}
+    providers = {}
+    for name in ('kernel', 'xnu', 'ppl', 'txm'):
+        services = [service for service in ('storage_data', 'monitor_trap')
+                    if f'_{name}_image4_{service}' in definitions]
+        if services:
+            providers[name] = services
+    return providers
+
+
 def require_fileset_input(upstream, path):
     # Use the pinned emitter's readers so preflight accepts the same format.
     sys.path.insert(0, str(upstream / 'kits/XnuPrelink'))
@@ -57,7 +69,8 @@ def require_fileset_input(upstream, path):
     fixup_sites = len(kernel.fixups())
     if not fixup_sites:
         raise ValueError('Expected nonempty native chained fixups')
-    return {'split_segment_sites': split_sites, 'chained_fixup_sites': fixup_sites}
+    return {'split_segment_sites': split_sites, 'chained_fixup_sites': fixup_sites,
+            'native_image4_linked_symbols': image4_provider_symbols(kernel)}
 
 
 def unresolved_targets(report, pairing, original_kernel):
