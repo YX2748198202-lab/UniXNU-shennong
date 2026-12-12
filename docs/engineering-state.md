@@ -158,6 +158,7 @@ python3 scripts/build-shennong-uefi-fv.py \
 2026-12-12，北京时间，基线 `72d2641d`。使用固定供体、XnuPrelink `kc_image.Image` / `scan` 与 `llvm-mc` 回读。
 
 - **AppleARMPlatform RPC。** 内核函数 `0xfffffff00b37ff40` 在 `0xfffffff00b37ff8c` 将第六参数置零后尾调用 `0xfffffff00b2ab224`，其另一分支记录用户态平台函数调用被拒绝。RPC 路径校验回复大小、消息 ID 与对象数，验证回复对象的元类链后经输出指针发布结果。固定 XNU `iokit/Kernel/IOService.cpp:1500–1562` 与 `iokit/IOKit/IOService.h:1268–1282` 的公开方法接收名称、等待标志和四个不透明参数，经 provider 转发。现有 `.iig.cpp` 搜索与调用链复核后，公开等价方法仍为 UNKNOWN。
+- **watchdog 数据目标。** 供体 `0xfffffff007044478` 位于内核 `__const`，固定 XNU `pexpert/pexpert.h:460–468` 与 `pexpert/arm/hwtrace/hwtrace.c:475–479` 表明非 HWTRACE 构建中的 `PE_arm_debug_panic_hook` 是只读空指针。固定供体的两个链式引用落在 `0xfffffff007f0dec0` 的 WatchdogTimer `__got` 与 `0xfffffff008111b48` 的 ProcessorTrace `__got`。当前没有可写且语义一致的目标，不能绑定到普通回调。
 - **Image4 后端。** 两个直接入口及两个检查参数后再转发的入口均到达 `0xfffffff00b11bfe0`。AppleImage4 的唯一余项落入供体不支持的存储接口路径。固定 XNU `bsd/kern/code_signing/txm.c:1628–1640` 描述 TXM 对存储所有权的要求。`bsd/kern/code_signing/xnu.c:179–189` 的另一后端返回内核存储。板级后端及供体兼容性待核验。
 - **下一项。** 复核 `ArmCpu` 的中断控制器、CPU 目标映射与初始化顺序。严格预链接仍有九项，正式镜像与真机证据待取得。
 
