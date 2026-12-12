@@ -24,7 +24,7 @@ kind = "host"
 reference = "docs/engineering-state.md"
 revision = "72d2641d1994ebad9eec371c7d9f1af87b8e1adb"
 command = "Read pinned donor function boundaries and branches with XnuPrelink kc_image.scan and llvm-mc, then compare the pinned public XNU implementations"
-result = "2026-12-12 Beijing time. A direct kernel tail call and the caller diagnostic identify a user platform function RPC path. The public IOService platform function uses a different contract. The four Image4 imports reach one monitor dispatcher. Native equivalent providers remain unverified and all nine strict targets remain open."
+result = "2026-12-12 Beijing time. A direct kernel tail call and the caller diagnostic identify a user platform function RPC path. The public IOService platform function uses a different contract. The four Image4 imports reach one monitor dispatcher. The watchdog data target is a read-only __const hook with two __got consumers and no writable equivalent. Native equivalent providers remain unverified and all nine strict targets remain open."
 
 [[area.evidence]]
 kind = "host"
