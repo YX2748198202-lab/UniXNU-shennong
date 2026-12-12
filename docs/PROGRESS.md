@@ -2,9 +2,9 @@
 
 ## 当前接力点（2026-12-12，北京时间）
 
-- **PMGR 主机复验通过，严格预链接 11 → 9。** [macOS 48834869272](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272) 完成源码编译、链接与入口审核，两个 XNU 供电请求原生入口均通过，剩余 8 个函数入口与 1 项数据引用。严格预链接退出 1，未输出正式候选；本路线真机仍为 0 次。预链接清单提交 `88c01ffe3014c0d7b694a290d1a47c768108d554` 已合入 `main`。已核对远端合并提交 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb` 包含交付提交，且文件树一致。 [PR #96](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/96)
+- **PMGR 主机复验通过，严格预链接 11 → 9。** [macOS 48834869272](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272) 完成源码编译、链接与入口审核，两个 XNU 供电请求原生入口均通过，剩余 8 个函数入口与 1 项数据引用。严格预链接退出 1，未输出正式候选；本路线真机仍为 0 次。预链接与 watchdog 证据已连续合入 `main`。PR #96 的远端合并提交为 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb`，PR #98 的远端合并提交为 `f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，两次均已核对父提交和文件树。
 
-- **严格预链接阻塞。** AppleARMPlatform 3 处、watchdog 数据 1 处、Image4/AppleImage4 5 处。固定供体的直接分支及诊断字符串将 AppleARMPlatform RPC 范围缩小到用户态平台函数分派。公开 XNU 的普通平台函数采用不同参数和转发规则。Image4 的四个目标均到达供体监视器分派，原生后端等价性仍待核验。watchdog 数据目标回读为只读 `__const` 符号，两个链式引用落入 WatchdogTimer 与 ProcessorTrace 的 `__got`，没有可写等价对象。下一项核对 Shennong GIC 的 CPU 目标映射、初始化与发送契约。[清单与验证边界](engineering-state.md#24a446-严格预链接阻塞2026-12-12)
+- **严格预链接阻塞。** AppleARMPlatform 3 处、watchdog 数据 1 处、Image4/AppleImage4 5 处。固定供体的直接分支及诊断字符串将 AppleARMPlatform RPC 范围缩小到用户态平台函数分派。公开 XNU 的普通平台函数采用不同参数和转发规则。Image4 的四个目标均到达供体监视器分派，原生后端等价性仍待核验。watchdog 数据目标回读为只读 `__const` 符号，两个链式引用落入 WatchdogTimer 与 ProcessorTrace 的 `__got`，没有可写等价对象。GIC/Apple IPI 回读确认 ArmCpu 使用 DT affinity 生成 GICv3 SGI1R，供体使用 Apple 专用 IPI 系统寄存器，未绑定同名入口。Image4 四个入口归并到供体监视器分派，AppleImage4 存储入口落入 TXM 不支持分支，仍无板级安全后端证据。下一项继续核对剩余真实消费者和监视器依赖。[清单与验证边界](engineering-state.md#24a446-严格预链接阻塞2026-12-12)
 
 - **上一轮 AMFI 构建。** 12 月 9 日 23:51 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 12 → **11**（10 个函数入口、一项数据目标），依赖闭包仍为 22 项，退出 1。结果为 `candidate_written=false`、`runtime_qualified=false`。正式镜像尚未生成，本路线真机 0 次。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764)
 - **AMFI 只读分配区。** 首次原生门禁拒绝了绑定。修正区间检查符号后，macOS 核验 `_zone_require_ro` 的只读范围、原生页大小对齐、zone ID 和 panic 路径，以及配套的原生 `_zone_create_ro`。AMFI 使用创建返回的 ID。经 [PR #94](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/94) 交付，验证提交为 `61af1e0c2af12dc4b680e49dcff05d97f2681812`。

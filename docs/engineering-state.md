@@ -2,7 +2,7 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **当前（2026-12-12，北京时间）。** Bring-up 第 5 阶段 Kernel Entry。PMGR 两处原生入口已由 macOS Runner 48834869272 复验，严格预链接从 11 降到 9，仍未生成正式镜像，当前路线真机测试次数为 0。预链接清单 `88c01ffe3014c0d7b694a290d1a47c768108d554` 已合入 `main`。已核对远端合并提交 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb` 的父提交与文件树。 [PR #96](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/96)
+- **当前（2026-12-12，北京时间）。** Bring-up 第 5 阶段 Kernel Entry。PMGR 两处原生入口已由 macOS Runner 48834869272 复验，严格预链接从 11 降到 9，仍未生成正式镜像，当前路线真机测试次数为 0。预链接清单 `88c01ffe3014c0d7b694a290d1a47c768108d554` 与 watchdog 证据提交 `1137519b24aee2b070cbb879ea0a5c77000595c` 已合入 `main`。PR #96 的远端合并提交为 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb`，PR #98 的远端合并提交为 `f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，父提交和文件树均已核对。
 - **验证级别。** L3 源码构建子项通过。首个正式候选仍等严格 fileset 发射，详情见 [预链接阻塞](#24a446-严格预链接阻塞2026-12-12)。
 
 2026-12-07，北京时间；基线 `b1e8421edf3063fb89a4f4f5316bcc4d16d255cd`，上游由 `upstream.rev` 固定。
@@ -160,7 +160,9 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **AppleARMPlatform RPC。** 内核函数 `0xfffffff00b37ff40` 在 `0xfffffff00b37ff8c` 将第六参数置零后尾调用 `0xfffffff00b2ab224`，其另一分支记录用户态平台函数调用被拒绝。RPC 路径校验回复大小、消息 ID 与对象数，验证回复对象的元类链后经输出指针发布结果。固定 XNU `iokit/Kernel/IOService.cpp:1500–1562` 与 `iokit/IOKit/IOService.h:1268–1282` 的公开方法接收名称、等待标志和四个不透明参数，经 provider 转发。现有 `.iig.cpp` 搜索与调用链复核后，公开等价方法仍为 UNKNOWN。
 - **watchdog 数据目标。** 供体 `0xfffffff007044478` 位于内核 `__const`，固定 XNU `pexpert/pexpert.h:460–468` 与 `pexpert/arm/hwtrace/hwtrace.c:475–479` 表明非 HWTRACE 构建中的 `PE_arm_debug_panic_hook` 是只读空指针。固定供体的两个链式引用落在 `0xfffffff007f0dec0` 的 WatchdogTimer `__got` 与 `0xfffffff008111b48` 的 ProcessorTrace `__got`。当前没有可写且语义一致的目标，不能绑定到普通回调。
 - **Image4 后端。** 两个直接入口及两个检查参数后再转发的入口均到达 `0xfffffff00b11bfe0`。AppleImage4 的唯一余项落入供体不支持的存储接口路径。固定 XNU `bsd/kern/code_signing/txm.c:1628–1640` 描述 TXM 对存储所有权的要求。`bsd/kern/code_signing/xnu.c:179–189` 的另一后端返回内核存储。板级后端及供体兼容性待核验。
-- **下一项。** 复核 `ArmCpu` 的中断控制器、CPU 目标映射与初始化顺序。严格预链接仍有九项，正式镜像与真机证据待取得。
+- **GIC/Apple IPI 回读。** 固定供体 `0xfffffff00ad45084` 读取 `MPIDR_EL1` 并写 Apple 专用 `S3_5_C15_C0_0/1`。UniXNU `drivers/ArmCpu/ArmCpu.cpp:888–915` 依据 DT affinity 生成 GICv3 `ICC_SGI1R_EL1`，并执行 `dsb ishst`/`isb`。公开 XNU `osfmk/arm64/machine_routines.c:221–263` 说明 Apple 快速 IPI 与普通 `PE_cpu_signal` 是不同路径。没有同 ABI 证据，保持 `_ml_cpu_signal` 未绑定。
+- **Image4/AppleImage4 回读。** 固定供体 `0xfffffff00b11beac`、`0xfffffff00b11bf24`、`0xfffffff00b11bf90`、`0xfffffff00b11bfb0` 均归并到 `0xfffffff00b11bfe0`。AppleImage4 `0xfffffff00b4182c8` 落入供体 `txm_image4_storage_data` 不支持路径。固定 XNU `bsd/kern/code_signing/txm.c:1630–1640` 与 `bsd/kern/code_signing/xnu.c:179–189` 展示两种不同存储后端，当前没有 Shennong monitor/provider 证据。
+- **下一项。** 继续核对 Image4 真实消费者和可用监视器依赖。严格预链接仍有九项，正式镜像与真机证据待取得。
 
 #### AMFI 只读 zone 与平台余项（2026-12-09，北京时间）
 
