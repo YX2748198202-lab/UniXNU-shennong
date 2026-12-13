@@ -4,17 +4,17 @@ schema_version = 1
 name = "shennong"
 soc = "SM8650"
 os_profile = "ipados-17.7.11-21H461"
-summary = "Xiaomi 14 Pro 23116PN5BC. Target iPhone17,1 iOS 27.0.1 (24A446), ARM64e, Stage 5 Kernel Entry. The default 21H461 control has on-device UEFI, DarwinBoot and early XNU evidence. The iPhone source kernel has linked on macOS. Strict prelink remains blocked. No qualified iPhone Payload, device boot, root mount or userland result."
+summary = "Xiaomi 14 Pro 23116PN5BC. Target iPhone17,1 iOS 27.0.1 (24A446), ARM64e, Stage 5 Kernel Entry. The default 21H461 control has on-device UEFI, DarwinBoot and early XNU evidence. The iPhone source kernel has linked on macOS. Strict prelink on 2026-12-14 reduced the unresolved set from nine to five (sleep and four Image4_V2 services). No qualified iPhone Payload, device boot, root mount or userland result."
 
 [[area]]
 id = "configuration"
 status = "host-verified"
 components = []
-paths = ["scripts/check-shennong-source-xnu.py", "board.toml", "configs/*", "feeds.toml", "local.toml.example", "upstream.rev", "unixnu.lock", "soc/sm8650/soc.toml", "soc/sm8650/configs/*", "soc/sm8650/patches/xnu/*", "patches/xnu/*", "scripts/check-host.sh", ".github/workflows/*", "scripts/build-iphone-kernel.sh", "scripts/check-iphone-prelink.py", "patches/armcpu/no-platform-sleep-provider.patch", "profiles/os/*", "donors/*", "scripts/audit-iphone-donor.py", "scripts/audit-iphone-xnu.py", "tests/test_iphone_xnu_audit.py", "tests/test_iphone_prelink.py", "scripts/probe-xnu-entry.py"]
+paths = ["tests/test_platform_adapters.py", "tests/platform_rpc.cpp", "scripts/check-shennong-source-xnu.py", "board.toml", "configs/*", "feeds.toml", "local.toml.example", "upstream.rev", "unixnu.lock", "soc/sm8650/soc.toml", "soc/sm8650/configs/*", "soc/sm8650/patches/xnu/*", "patches/xnu/*", "scripts/check-host.sh", ".github/workflows/*", "scripts/build-iphone-kernel.sh", "scripts/check-iphone-prelink.py", "patches/armcpu/no-platform-sleep-provider.patch", "profiles/os/*", "donors/*", "scripts/audit-iphone-donor.py", "scripts/audit-iphone-xnu.py", "tests/test_iphone_xnu_audit.py", "tests/test_iphone_prelink.py", "scripts/probe-xnu-entry.py"]
 inputs = ["Pinned UniXNU, its submodules, and the local SM8650 profile"]
 configuration = ["Format 2; arch → SoC → OS → device patch layers; inherited arm64 archive list"]
 procedure = ["Run pinned defconfig, fetch, status and tree; run check-host.sh for offline regression"]
-findings = ["The 24A446 series builds a board RPC client with the native IORPC layout and compile-time wire size checks.", "Run 49136371152 verified the DEVELOPMENT panic slot and reduced strict unresolved sites from 9 to 8. The AppleImage4 storage consumer now requires the linked public storage API to dispatch directly to the XNU provider.", "The isolated iPhone patch series now builds a physical CPU ID adapter in cpu_common.c for the 24A446 immediate IPI import.", "The iPhone builder now resolves status again with the patched local ArmCpu, checks the XNU refer pin (not the default patch pin), source crypto bootstrap and production prelink values before compilation.",
+findings = ["The host suite compiles both patch bodies with CPU and IORPC test doubles. RPC tests cover normal and superclass dispatch, transport errors, malformed replies and unexpected object types.", "The 24A446 series builds a board RPC client with the native IORPC layout and compile-time wire size checks.", "Run 49136371152 verified the DEVELOPMENT panic slot and reduced strict unresolved sites from 9 to 8. The AppleImage4 storage consumer now requires the linked public storage API to dispatch directly to the XNU provider.", "The isolated iPhone patch series now builds a physical CPU ID adapter in cpu_common.c for the 24A446 immediate IPI import.", "The iPhone builder now resolves status again with the patched local ArmCpu, checks the XNU refer pin (not the default patch pin), source crypto bootstrap and production prelink values before compilation.",
 "2026-12-13: The 24A446 production prelink roots are declared in the fixed OS profile at profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml and loaded by scripts/check-iphone-prelink.py. Duplicate or empty roots are rejected and the strict zero-unresolved gate remains unchanged. Host evidence is the focused prelink unit suite and git diff --check; no production candidate or device test resulted.",
 "2026-12-13: macOS Run 49090983778 used commit 62b3c129 and loaded the four profile roots. The strict report had a 22-component closure, 146 initial unresolved sites, and 9 remaining after existing reviewed bindings. Native SHA-256 was 7b8862d7d368c25196d29323b6e9d1263e0242a7b9c376ebe2cde273149e7596. candidate_written=false and no device candidate was produced.",
 "2026-12-13: macOS Run 49093003902 used commit 2da65a23 and uploaded strict-prelink diagnostic artifact 16668031826. The downloaded ZIP contains two reports and two maps. The reviewed report keeps the same nine final targets (three AppleARMPlatform functions, one AppleARMWatchdogTimer data target, four Image4 functions and one AppleImage4 function). CI now selects named JSON reports and manifests for publication. Neither run emitted a production kernel or device candidate.",
@@ -22,6 +22,13 @@ findings = ["The 24A446 series builds a board RPC client with the native IORPC l
 completion = ["Resolve the pinned graph and validate the board and complete record"]
 limits = ["Host resolution is not a board-specific XNU build"]
 next_action = ["Trace native console enablement after PE_create_console for the separate 21H461 control.", "Review Image4 consumers and monitor/provider dependencies without binding unsupported TXM paths."]
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135"
+revision = "c85e8b99e06e4a45f0641525ee49ffea1d5e6fba"
+command = "workflow_dispatch kernel_target=production"
+result = "2026-12-14 Beijing. macOS source XNU and entry checks passed. The reviewed 22-bundle closure has five unresolved sites after watchdog, immediate IPI, storage and platform RPC linkage. Strict prelink exited 1. No Fileset or device candidate."
 
 [[area.evidence]]
 kind = "host"
@@ -1418,11 +1425,11 @@ result = "2026-12-04 23:14:51 Beijing time. Candidate 0d1c4b69 downloaded and bo
 id = "cpu"
 status = "host-verified"
 components = ["ArmCpu", "ArmDTPlatform"]
-paths = ["dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py"]
+paths = ["tests/physical_ipi.c", "dts/*", "soc/sm8650/dts/*", "tests/test_devicetree.py"]
 inputs = ["Mainline SM8650 DTSI, MiCode pineapple DTSI, Android sysfs and kernel features"]
 configuration = ["8 affinities, PSCI SMC, GICv3 and a source-only timer declaration"]
 procedure = ["Compile the DTS and test ADT affinity, PSCI, register pairs and redistributor stride in fixtures"]
-findings = ["The 60-byte donor entry and authenticated import were verified from 24A446. The adapter checks XNU registration and exact affinity before PE_cpu_signal. No GIC delivery or SMP claim.", "GIC location and stride agree across sources; the fourth timer PPI differs between source trees", "XNU EL1 measured a 19.2 MHz counter and verified native WFE setup on the boot core"]
+findings = ["Run 49137833043 confirmed the patched immediate IPI entry linked. Host exercises cover prior interrupt state, missing CPU objects, high-bit affinity aliases and incomplete CPU startup.", "The 60-byte donor entry and authenticated import were verified from 24A446. The adapter checks XNU registration and exact affinity before PE_cpu_signal. No GIC delivery or SMP claim.", "GIC location and stride agree across sources; the fourth timer PPI differs between source trees", "XNU EL1 measured a 19.2 MHz counter and verified native WFE setup on the boot core"]
 completion = ["Measure timer frequency and IRQs at UEFI handoff; prove PSCI and GIC operation"]
 limits = ["Android CPU capability and source constants do not establish firmware or XNU behavior"]
 next_action = ["Verify memory initialization next. Measure timer IRQ delivery and PSCI separately."]
@@ -2431,6 +2438,13 @@ findings = ["The 480-byte AppleARMPlatform dictionary RPC target and its authent
 completion = ["Build and verify XNU, prelink, Payload and an offline image layout for shennong"]
 limits = ["L4 covers diagnostic packages and host-only Android v0 FAT transport fixtures. The strict iPhone image, runtime initrd mapping, and normal Payload remain unqualified."]
 next_action = ["Resolve the remaining strict fileset references and read back the formal v0 image with the same kernel and ADT hashes.", "Verify the actual initrd runtime range and qualify the normal Payload."]
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135"
+revision = "c85e8b99e06e4a45f0641525ee49ffea1d5e6fba"
+command = "workflow_dispatch kernel_target=production"
+result = "2026-12-14 Beijing. macOS source XNU and entry checks passed. The reviewed 22-bundle closure has five unresolved sites after watchdog, immediate IPI, storage and platform RPC linkage. Strict prelink exited 1. No Fileset or device candidate."
 
 [[area.evidence]]
 kind = "host"
@@ -3788,6 +3802,13 @@ findings = ["The six-argument platform RPC client uses OSDispatchMethod or Invok
 completion = ["Execute the native iPhone userland on-device with measured arm64e requirements and an authenticated root volume. Observe launchd and the system UI."]
 limits = ["Status applies to host profile and source-kernel checks only. No packaged 24A446 candidate from the current strict-prelink route has been tested on shennong. Historical mixed-kernel boot attempts are recorded separately. No iPhone userland execution has been observed."]
 next_action = ["Verify the remaining AppleARMPlatform and Image4 dependencies while preserving authentication and trust semantics.", "Resolve strict prelink, check the exact fileset against the pinned loader, then qualify the normal payload and arm64e hardware prerequisites."]
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135"
+revision = "c85e8b99e06e4a45f0641525ee49ffea1d5e6fba"
+command = "workflow_dispatch kernel_target=production"
+result = "2026-12-14 Beijing. macOS source XNU and entry checks passed. The reviewed 22-bundle closure has five unresolved sites after watchdog, immediate IPI, storage and platform RPC linkage. Strict prelink exited 1. No Fileset or device candidate."
 
 [[area.evidence]]
 kind = "host"
