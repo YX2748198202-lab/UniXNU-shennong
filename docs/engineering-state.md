@@ -2,7 +2,7 @@
 
 ## 2026-12-14 可信基线（北京时间）
 
-设备 `main` 为 PR #101 合并提交 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`；PR #102 仍为草稿，未合并。其最后一次已验证的源码实现为 `089bc2e9d05f372fd488adb3a540eab4a87ee3e9`，记录与回归测试更新 `39b10b06b4f6a939f9e24a6da2717d3852c1b99b` 的自动检查通过。PR #101 合入后的 [Host verification](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039033) 和 [Porting record](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039027) 均通过。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
+设备 `main` 为 PR #101 合并提交 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`；PR #102 仍为草稿，未合并。最后一次已验证的源码实现为 `089bc2e9d05f372fd488adb3a540eab4a87ee3e9`；记录与回归测试提交 `39b10b06b4f6a939f9e24a6da2717d3852c1b99b` 的 GitHub Porting/macOS/Ubuntu 检查通过。记录更正提交 `b7c731044b544883010c1abe2c2efeadac51723e` 已推送；其内容在固定 UniXNU 上通过本地 Porting Record 与 59 项 Host 测试，后续 GitHub 检查状态尚未核验。PR #101 合入后的 [Host verification](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039033) 和 [Porting record](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039027) 均通过。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
 
 ### 历史证据的范围
 
@@ -69,6 +69,7 @@ Run `49145825755`（Artifact `16690675684`，源码提交 `089bc2e9d05f372fd488a
 - 供体注册点 `0xfffffff00a8697fc` 传入 `0xfffffff0083ac7f8` 的六个认证回调。第一个回调检查 1,168 字节缓冲区及监控器类型 1。两项 nonce 回调依赖 PPL 上下文和可变缓冲区，缺失时进入错误路径。`bsd/sys/code_signing.h:37–39` 区分 NONE、PPL 和 TXM。不能将注册表直接当作四项服务。
 - 固定 UniXNU `patches/xnu-12377/darwin26-kpi.patch:438–458` 仅保留接口表。XNU `bsd/kern/code_signing/xnu.c:360–387` 的传输、回收和 trap 在没有监控器时会 panic。`EXTERNAL_HEADERS/image4/cs/traps.h:115–146` 描述的旧版设置操作使用 nonce 及其加密形式。旧接口与摘要请求的等价性未证实。上游 `46e73313` 的 macOS 27 Profile `macos-darwin26-kpi.patch:319–365` 对有效请求也返回失败码，未采用。
 - 后续需要能执行真实策略验证的后端，确认受保护存储的初始化、缓冲区转交和回收、失败码传播。屏幕输出、正式 Fileset、根卷认证及用户态仍无本路线验收证据。
+- **SM8650 secure-call 源码核对（2026-12-14）。** MiCode `Xiaomi_Kernel_OpenSource` 的 shennong 分支固定于 `317e609aa4fb956c3aff565b62215e5a8041ca0c`。`drivers/firmware/qcom_scm.c:241–260` 与 `qcom_scm-smc.c:210–282` 实现通用 Qualcomm SCM/SMC 命令与参数传递；`qtee_shmbridge.c:107–143` 控制 QTEE shared-memory bridge。对这些相关路径的定向检索未发现 `Image4_V2`、`txm_image4` 或 `SPTM` 合约。此证据说明该公开 Linux 源码没有提供可直接绑定的 Apple TXM 接口；不证明二进制安全固件中不存在未公开服务。保持四项 unresolved，不以 SMC 形状相似作为语义等价。 [固定源码](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/tree/317e609aa4fb956c3aff565b62215e5a8041ca0c/)。
 - 官网参考设备 houji 的 `58363cf3` 符号表对 AppleImage4 使用了诊断探针。当前分支只接受上述公开存储 API，未导入其他设备的探针、绑定或硬件参数。
 
 ### 空间回收
