@@ -1,0 +1,44 @@
+--- a/osfmk/arm/machine_routines_common.c
++++ b/osfmk/arm/machine_routines_common.c
+@@ -62,5 +62,6 @@
+ extern uint64_t wake_abstime;
++#endif
++/* Shennong uses the software continuous clock across a timed WFI. */
+ static uint64_t wake_conttime = UINT64_MAX;
+-#endif
+-
++
+ extern volatile uint32_t debug_enabled;
+@@ -1303,20 +1304,14 @@
+ {
+-#if HAS_CONTINUOUS_HWCLOCK
+-	if (wake_conttime == UINT64_MAX) {
++	uint64_t reset = os_atomic_load(&wake_conttime, relaxed);
++	if (reset == UINT64_MAX) {
+-		return UINT64_MAX;
++		return UINT64_MAX;
+-	} else {
+-		return mach_continuous_time() - wake_conttime;
+-	}
+-#else
+-	/* The timebase resets across S2R, so just return the raw value. */
+-	return ml_get_hwclock();
+-#endif
+-}
+-
+-void
+-ml_set_reset_time(__unused uint64_t wake_time)
+-{
+-#if HAS_CONTINUOUS_HWCLOCK
+-	wake_conttime = wake_time;
+-#endif
++	}
++	uint64_t now = mach_continuous_time();
++	return now < reset ? UINT64_MAX : now - reset;
++}
++
++void
++ml_set_reset_time(uint64_t wake_time)
++{
++	os_atomic_store(&wake_conttime, wake_time, relaxed);
+ }

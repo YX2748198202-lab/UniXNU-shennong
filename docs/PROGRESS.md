@@ -2,9 +2,13 @@
 
 ## 当前接力点（2026-12-14，北京时间）
 
-- **阶段 5，L3 子项。** [PR #101](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/101) 从已核验的 `main` 合并提交 `99202edd4434b2a6d20d55c1ee0fc618a92ecd14` 开发。正式 24A446 在 `576f7d1`、`b547fe1`、`c8ef5d6`、`c85e8b9` 依次核验 watchdog 数据槽、立即 IPI、AppleImage4 存储及平台 RPC，严格预链接剩余项为 8、7、6、5。55 项主机测试和 14 个结构化领域通过。[哈希与构建记录](engineering-state.md#正式-arm64e-构建与验收)
-- **失败边界。** [macOS 运行 49139843135](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135) 严格预链接退出 1，源码输入 `62d7fa00caac7c7b3a3ca74286c742aa6ea790e7f5815fb353faa41492f6ff20`。闭包 22 项。正式 Fileset、完整 Payload、24A446 真机启动、认证根卷、BSD 和原生用户态均未验收。未操作手机。旧 21H461 记录单列，双窗口发布和认证失败的原始材料不完整。
-- **下一步。** 查证 SM8650 平台休眠回调和唤醒恢复契约，并核实 Image4_V2 四个 TXM 请求的类型、错误语义及可用后端。已排除直接映射到普通 XNU 的 panic 路径。[具体证据](engineering-state.md#实现和未验证部分)
+- **当前位置：iOS 27 L3 严格预链接。** 远端 `main` 仍为 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`。PR #102 的源码实现提交为 `089bc2e9d05f372fd488adb3a540eab4a87ee3e9`，记录与回归测试提交为 `39b10b06b4f6a939f9e24a6da2717d3852c1b99b`；PR 仍是草稿，尚未合并。
+- **最新正式路线构建：** macOS Run `49145825755` / Artifact `16690675684`，绑定源码提交 `089bc2e`。ARM64e 源码编译、链接和入口检查通过；严格预链接在 22 项闭包中由 146 项降至 4 项后失败。最后四个未解析地址均属 `com.apple.security.Image4`：`0xfffffff00b11beac`、`0xfffffff00b11bf24`、`0xfffffff00b11bf90`、`0xfffffff00b11bfb0`。摘要为 `candidate_written=false`、`runtime_qualified=false`，没有正式内核候选、Fileset、Payload 或本路线实机测试。详情及输入哈希见[最新构建记录](engineering-state.md#最新-ios-27-严格预链接)。
+- **当前代码验证：** `scripts/check-host.sh` 在固定上游 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2` 上通过 14 个结构化领域、59 项测试；Porting Record checker 通过。PR #102 在 `39b10b0` 的 Porting record、macOS 与 Ubuntu 配置检查通过；记录更正 `b7c7310` 内容对应的固定上游本地 `check-host.sh` 通过 Porting Record 与 59 项测试。`b7c7310` 后的 GitHub 检查状态尚未核验。最近一次正式 production 内核检查仍是 Run `49145825755` / 源码 `089bc2e`，严格预链接因四项 Image4_V2 安全接口失败；后续 `39b10b0` 仅加回归测试和记录，未重跑或改变该生产结果。
+- **已实现但未实测：** 24A446 `ml_arm_sleep` 接入定时 ArmCpu suspend 与恢复入口；次核 PSCI 关闭失败会显式报错，休眠默认关闭。连续时间 reset epoch 与严格自动匹配检查已补齐。Host 测试不是 GIC/PSCI/唤醒的设备证据；不要在没有完整候选时临时启动探针替代正式测试。
+- **空间回收：** 已逐字节哈希比对并移除 71 份重复 QEMU 变量盘、12 份 FAT fixture、3 份 boot fixture，保留 10 份原件；仓库外可读产物目录 `du` 从 91,935,985,664 降至 86,411,710,464 字节，实际少占 5,524,410,368 分配字节（约 5.15 GiB）。8 个无权限的历史构建子目录未触碰；明细在仓库外 `baseline-20261214.X5XrCNvE/removed.jsonl`。
+- **官网设备目录同步阻塞：** 设备仓库 `unixnu` topic 已存在，`e975ab4` 记录通过 UniXNU 当前 `46e73313` 的 validator；但上游 `devices.toml` / 官网快照仍引用设备仓库 `acea8aa2`。上游同步 Run `49065231013` 在“Discover repositories and render records”失败，错误为 `device catalog: 'evidence'`，publish 被跳过。已证明上游 validator 对计划领域允许省略 `evidence`，renderer 却直接索引该键；现以 PR #370（`860e364`）提交通用修复和双语回归测试。其 workflow 等待上游维护者批准，故官网记录尚未刷新。
+- **明确阻塞与下一步：** 需要取得四个 TXM 请求的精确 ABI/失败语义，并找到能执行等价真实策略验证的 SM8650 安全后端证据。MiCode shennong kernel commit `317e609` 的已审查 SCM/QTEE 源码路径只显示通用 secure-call 与共享内存机制，没有 `Image4_V2`/TXM 合约；这不排除未公开的固件服务，但不能据此绑定。旧 nonce API、普通 XNU panic 路径和 macOS 失败 stub 均不等价。正式上机测试须等严格预链接成功、Fileset/Payload 和镜像行为检查完成。
 
 ## 2026-12-13 及此前的主机构建记录
 

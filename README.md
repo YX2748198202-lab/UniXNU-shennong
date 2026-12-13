@@ -2,7 +2,7 @@
 
 Xiaomi 14 Pro（23116PN5BC / shennong，SM8650）设备移植。目标供体为 iPhone 16 Pro（iPhone17,1）的 iOS 27.0.1（24A446，ARM64e）原生用户态。当前启动链以 iPadOS 17.7.11（21H461，ARM64）为对照。
 
-**2026-12-14 · 第 5 阶段 Kernel Entry。** iPhone 24A446 的 ARM64e 源码已在 macOS 上编译、链接并通过入口审核。四轮严格预链接将未解析项从 **9 降至 5**，仍缺 AppleARMPlatform 休眠和四个 Image4_V2 服务。[最新生产构建](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135) 在预链接退出 1。完整 Fileset 和正式 Payload 尚未生成，正式路线真机测试 0 次。
+**2026-12-14 · iOS 27 L3（严格预链接阻塞）。** iPhone 16 Pro `24A446` ARM64e 源码已在 macOS 26.7.3 / Xcode 26.6 / iPhoneOS SDK 26.5 编译、链接并通过入口审核。Run `49145825755` 的严格预链接闭包为 22 个组件，未解析项 **146 → 4**；剩余四项均为 Image4_V2 监控器接口。门禁退出 1，`candidate_written=false`、`runtime_qualified=false`，没有正式 Fileset、Payload 或可上机的 iOS 27 内核。本路线 iOS 27 真机测试仍为 0 次。[构建与哈希](docs/engineering-state.md#最新-iOS-27-严格预链接) · [PR #102](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/102) 仍为草稿，未合入 `main`。
 
 21H461 对照路线曾在真机验证 UEFI 菜单、DarwinBoot 交接和早期 XNU。历史根窗口的 IOMedia 发布及挂载后认证失败记录见[基线核对](docs/engineering-state.md#历史证据的范围)。本设备仍保留原厂 Android。上游设备目录本次核对仍指向旧提交 `acea8aa2`。
 

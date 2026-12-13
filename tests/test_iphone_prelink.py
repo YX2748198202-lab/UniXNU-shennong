@@ -47,6 +47,68 @@ class IPhonePrelinkTests(unittest.TestCase):
                 module.load_prelink_roots(profile)
 
     @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires pinned Mach-O scanner')
+    def test_reset_time_requires_writable_epoch_and_timestamp_store(self):
+        kit = str(Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink')
+        image = OriginalKernelFixture()
+        section = {'segment': '__DATA', 'name': '__data'}
+        def check():
+            return module.reset_time_error(image, 0x1000, {'_wake_conttime': {0x1010}}, [0x1000, 0x100c])
+        with patch.object(sys, 'path', [kit, *sys.path]), patch.object(image, 'section', return_value=section), \
+                patch.object(image, 'read', create=True) as read:
+            # ADRP X8, page; STR X0, [X8, #16]; RET.
+            read.return_value = struct.pack('<III', 0x90000008, 0xf9000900, 0xd65f03c0)
+            self.assertIsNone(check())
+            section['segment'] = '__DATA_CONST'
+            self.assertIsNotNone(check())
+            section['segment'] = '__DATA'
+            for word in (0xd65f03c0, 0xf9000901, 0xf9400900, 0xf9000500):
+                read.return_value = struct.pack('<III', 0x90000008, word, 0xd65f03c0)
+                self.assertIsNotNone(check())
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires pinned Mach-O scanner')
+    def test_image4_monitor_selector_and_loader_buffer_calls(self):
+        kit = str(Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink')
+        body = 0xfffffff00b120000
+        transfer, dispatch, reclaim = 0xfffffff00b11c810, 0xfffffff00b11bfe0, 0xfffffff00b11c8f4
+
+        def fixture(selector, calls):
+            # Synthetic MOVZ and BL instructions. No donor bytes are included.
+            words = [0x52800000 | (selector << 5)]
+            for target in calls:
+                pc = body + len(words) * 4
+                words.append(0x94000000 | (((target - pc) // 4) & 0x3ffffff))
+            return struct.pack(f'<{len(words)}I', *words)
+
+        with patch.object(sys, 'path', [kit, *sys.path]):
+            verify = module.verify_image4_dispatch
+            for selector, count in ((0x34, 0), (0x35, 0), (0x36, 2), (0x37, 1)):
+                calls = [transfer] * count + [dispatch] + [reclaim] * count
+                verify(selector, body, fixture(selector, calls))
+                with self.assertRaisesRegex(ValueError, 'selector'):
+                    verify(selector, body, fixture(selector ^ 1, calls))
+            for calls in ([transfer, dispatch], [dispatch, transfer, reclaim], [transfer, reclaim],
+                          [transfer, dispatch, dispatch, reclaim], [reclaim, dispatch, transfer]):
+                with self.assertRaises(ValueError):
+                    verify(0x37, body, fixture(0x37, calls))
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires pinned Mach-O scanner')
+    def test_sleep_requires_distinct_provider_and_resume_calls(self):
+        kit = str(Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink')
+        image = OriginalKernelFixture()
+        starts = [0x1000, 0x100c, 0x1020, 0x1030, 0x1040]
+        deps = {'_shennong_platform_sleep': {0x1020}, '_arm_init_cpu': {0x1030},
+                '_arm64_prepare_for_sleep': {0x1040}}
+        with patch.object(sys, 'path', [kit, *sys.path]), patch.object(
+                image, 'read', create=True, return_value=struct.pack('<III', 0x94000008, 0x9400000b, 0xd503201f)) as read:
+            verify = module.sleep_provider_error
+            self.assertIsNone(verify(image, 0x1000, deps, starts))
+            for bad in ({}, deps | {'_arm_init_cpu': {0x1020}}, deps | {'_arm_init_cpu': {0x1030, 0x1040}}):
+                self.assertIsNotNone(verify(image, 0x1000, bad, starts))
+            for words in ((0x94000008, 0xd503201f, 0xd503201f), (0x94000008, 0x9400000b, 0x1400000e)):
+                read.return_value = struct.pack('<III', *words)
+                self.assertIsNotNone(verify(image, 0x1000, deps, starts))
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires pinned Mach-O scanner')
     def test_image4_storage_requires_direct_native_provider(self):
         kit = str(Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink')
         image = OriginalKernelFixture()
@@ -525,6 +587,27 @@ class IPhonePrelinkTests(unittest.TestCase):
 
         def bind():
             return module.bind_reviewed_functions(config, donor, donor, native, pairing, {'0x1000'})
+
+        # A changed layout can move the same required entry from missing to matched.
+        # Neither an unexpected automatic target nor an empty provider is acceptable.
+        clock = '_ml_set_reset_time'
+        checked = dict(config, function=[dict(entry, symbol=clock)])
+        def verify_auto(mapped):
+            auto = dict(pairing, functions={'0x1000': mapped})
+            return module.bind_reviewed_functions(checked, donor, donor, native, auto, set())
+
+        with patch.object(sys, 'path', [str(kit), *sys.path]), \
+                patch('fileset_names.external_definitions', return_value={clock: 0x2000}), \
+                patch.object(native, 'symbols', return_value={0x2000: [clock]}), \
+                patch.object(module, 'reset_time_error', return_value=None) as check:
+            self.assertEqual(verify_auto({'native': '0x2000', 'addend': 0}), ([clock], {}))
+            check.assert_called_once()
+            for mapped in ({}, {'native': '0x2004'}, {'native': '0x2000', 'addend': 4}):
+                with self.assertRaisesRegex(ValueError, 'unexpected automatic binding'):
+                    verify_auto(mapped)
+            check.return_value = 'empty provider'
+            with self.assertRaisesRegex(ValueError, 'empty provider'):
+                verify_auto({'native': '0x2000'})
 
         with patch.object(sys, 'path', [str(kit), *sys.path]):
             with patch('fileset_names.external_definitions', return_value={'_printf': 0x2000}):

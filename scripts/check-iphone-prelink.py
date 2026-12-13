@@ -351,6 +351,127 @@ def verify_image4_storage_caller(consumer, entry):
         raise ValueError('AppleImage4 storage call does not use the reviewed import')
 
 
+def verify_image4_dispatch(selector, body, code):
+    """Check call sites, not an execution trace or a successful policy decision."""
+    from kc_image import scan
+
+    branches, _, _ = scan(code, body)
+    dispatch = [pc for pc, target, linked in branches if target == 0xfffffff00b11bfe0 and linked]
+    if len(dispatch) != 1:
+        raise ValueError(f'Image4_V2 dispatcher changed at {body:#x}')
+    words = struct.iter_unpack('<I', code[:dispatch[0] - body])
+    if sum((word & ~31) == (0x52800000 | (selector << 5)) for word, in words) != 1:
+        raise ValueError(f'Image4_V2 selector changed at {body:#x}')
+    if selector >= 0x36:
+        count = 2 if selector == 0x36 else 1
+        transfers = [pc for pc, target, linked in branches if linked and target == 0xfffffff00b11c810]
+        reclaims = [pc for pc, target, linked in branches if linked and target == 0xfffffff00b11c8f4]
+        if (len(transfers) != count or len(reclaims) != count
+                or not max(transfers) < dispatch[0] < min(reclaims)):
+            raise ValueError(f'Image4_V2 buffer handoff changed at {body:#x}')
+
+
+def image4_v2_contract(donor, kernel):
+    """Read the pinned 24A446 Image4 imports. Never turn monitor calls into local bindings."""
+    from kc_image import Image, scan
+
+    consumer = Image(donor.data, donor.entries['com.apple.security.Image4'][1])
+    fixups = donor.fixups()
+    starts = sorted(kernel.function_starts())
+
+    def imported(call):
+        branches, _, _ = scan(consumer.read(call, 4), call)
+        if len(branches) != 1 or not branches[0][2]:
+            raise ValueError(f'Image4 expected a call at {call:#x}')
+        stub = branches[0][1]
+        _, refs, _ = scan(consumer.read(stub, 16), stub)
+        slots = [value for pc, value, kind in refs if pc == stub + 4 and kind == 'add']
+        if (len(slots) != 1 or (consumer.section(stub) or {}).get('name') != '__auth_stubs'
+                or (consumer.section(slots[0]) or {}).get('name') != '__auth_got'
+                or fixups.get(slots[0], ())[1:] != (1, 0, 0, 1)):
+            raise ValueError(f'Image4 import authentication differs at {call:#x}')
+        return fixups[slots[0]][0]
+
+    def function(entry):
+        index = bisect_right(starts, entry)
+        if not 0 < index < len(starts) or starts[index - 1] != entry:
+            raise ValueError(f'Image4 entry not in function starts at {entry:#x}')
+        return kernel.read(entry, starts[index] - entry)
+
+    # The registered interface is distinct from the TXM command entry points.
+    register = 0xfffffff00a8697fc
+    table = 0xfffffff0083ac7f8
+    _, refs, _ = scan(consumer.read(register - 16, 16), register - 16)
+    if imported(register) != 0xfffffff00b2a425c or (register - 4, table, 'add') not in refs:
+        raise ValueError('Image4_V2 registration changed')
+    methods = set(consumer.function_starts())
+    callbacks = []
+    for i, tag in enumerate((0xd507, 0xeed9, 0x0a98, 0x629a, 0x50c7, 0xaa38)):
+        pointer = fixups.get(table + i * 8, ())
+        if pointer[1:] != (1, 0, tag, 0) or pointer[0] not in methods:
+            raise ValueError(f'Image4_V2 callback {i} changed')
+        callbacks.append(hex(pointer[0]))
+
+    services = {}
+    for selector, caller in enumerate((0xfffffff00a869a44, 0xfffffff00a869f1c,
+                                        0xfffffff00a86a180, 0xfffffff00a86a1b0), 0x34):
+        entry = body = imported(caller)
+        if selector >= 0x36:
+            # Two policy loaders reject empty buffers before tail-calling the transfer helper.
+            branches, _, _ = scan(function(entry), entry)
+            if len(branches) != 1 or branches[0][2]:
+                raise ValueError(f'Image4_V2 loader changed at {entry:#x}')
+            body = branches[0][1]
+        verify_image4_dispatch(selector, body, function(body))
+        services[hex(selector)] = hex(entry)
+    return {'registered_callbacks': callbacks, 'monitor_entries': services}
+
+
+def reset_time_error(native, entry, locations, starts):
+    """The unpatched non-Apple setter may compile to a bare return."""
+    from kc_image import scan
+
+    epochs = locations.get('_wake_conttime', ())
+    index = bisect_right(starts, entry)
+    if len(epochs) != 1 or index >= len(starts):
+        return 'missing reset epoch or setter extent'
+    epoch, = epochs
+    section = native.section(epoch) or {}
+    if epoch % 8 or section.get('segment') != '__DATA' or section.get('name') != '__data':
+        return 'expected an aligned writable reset epoch'
+    code = native.read(entry, starts[index] - entry)
+    _, refs, _ = scan(code, entry)
+    # STR X0, [Xn, #imm] stores the incoming 64-bit timestamp.
+    if not any(target == epoch and kind == 'ldst' and
+               struct.unpack_from('<I', code, pc - entry)[0] & 0xffc0001f == 0xf9000000
+               for pc, target, kind in refs):
+        return 'ml_set_reset_time does not store the incoming epoch'
+    return None
+
+
+def sleep_provider_error(native, entry, locations, starts):
+    """Reject the stock non-Apple WFI loop and a provider without boot CPU resume."""
+    from kc_image import scan
+
+    index = bisect_right(starts, entry)
+    if index == len(starts):
+        return 'missing ml_arm_sleep extent'
+    calls, _, _ = scan(native.read(entry, starts[index] - entry), entry)
+    edges = [target for _, target, linked in calls if linked]
+    expected = set()
+    for name in ('_shennong_platform_sleep', '_arm_init_cpu'):
+        candidates = locations.get(name, ())
+        if len(candidates) != 1:
+            return f'missing or ambiguous sleep dependency {name}'
+        target, = candidates
+        if target not in starts or target not in edges or target == entry or target in expected:
+            return f'unverified ml_arm_sleep edge to {name}'
+        expected.add(target)
+    if any(target in locations.get('_arm64_prepare_for_sleep', ()) for _, target, _ in calls):
+        return 'ml_arm_sleep still reaches the unsupported low-power path'
+    return None
+
+
 def image4_storage_error(native, wrapper, locations, starts):
     """Check the public storage API forwards to the pinned XNU backend."""
     from kc_image import scan
@@ -466,7 +587,11 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
         for symbol in symbols:
             locations[symbol].add(address)
     accepted, unavailable = [], {}
-    for entry in reviewed_donor_functions(config, donor, donor_kernel, missing):
+    # The matcher can select the sleep entry on its own after a layout change.
+    # Check these two board-specific implementations even on an automatic match.
+    required = {'_ml_arm_sleep': sleep_provider_error, '_ml_set_reset_time': reset_time_error}
+    selected = missing | {hex(e['address']) for e in config['function'] if e['symbol'] in required}
+    for entry in reviewed_donor_functions(config, donor, donor_kernel, selected):
         key = hex(entry['address'])
         symbol = entry['symbol']
         method = entry.get('method')
@@ -478,6 +603,8 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
         if (locations[symbol] != {target} or target not in native_starts or target_section is None
                 or target_section['segment'] not in ('__TEXT_EXEC', '__TEXT')
                 or target_section['name'] != '__text'):
+            if symbol in required and key not in missing:
+                raise ValueError(f'{symbol}: missing native entry for automatic binding')
             unavailable[symbol] = 'unique native function entry was not found'
             continue
         if method is not None:
@@ -490,6 +617,17 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
                 continue
         if symbol == '_kernel_image4_storage_data':
             error = image4_storage_error(native, target, locations, ordered_starts)
+            if error:
+                unavailable[symbol] = error
+                continue
+        if symbol in required:
+            error = required[symbol](native, target, locations, ordered_starts)
+            if key not in missing:
+                mapped = pairing['functions'].get(key, {})
+                if error or int(mapped.get('native', '0'), 16) != target or mapped.get('addend', 0):
+                    raise ValueError(f'{symbol}: {error or "unexpected automatic binding"}')
+                accepted.append(symbol)
+                continue
             if error:
                 unavailable[symbol] = error
                 continue
@@ -738,9 +876,10 @@ def main():
             kernel = Image(donor.data, offset)
             verify_watchdog_import(hook_config, donor, kernel)
             entries = list(reviewed_donor_functions(functions_config, donor, kernel))
+            v2 = image4_v2_contract(donor, kernel)
         except (KeyError, OSError, ValueError, struct.error) as error:
             parser.error(str(error))
-        print(json.dumps({'reviewed_watchdog_import': True, 'reviewed_donor_functions': len(entries),
+        print(json.dumps({'image4_v2': v2, 'reviewed_watchdog_import': True, 'reviewed_donor_functions': len(entries),
                           'authenticated_imports': sum(len(entry.get('imports', ())) for entry in entries),
                           'authenticated_method_slots': sum('method' in entry for entry in entries)}))
         return 0
