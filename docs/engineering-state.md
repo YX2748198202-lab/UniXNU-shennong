@@ -2,9 +2,11 @@
 
 ## iPhone 24A446 正式内核接力
 
-- **预链接输入配置化（当前工作树）。** 四个 production roots 已从脚本常量迁入固定 24A446 Profile 的 `[kernel.prelink].roots`，严格门禁保持不变。该改动不解除 unresolved，不生成 production kernel，也未进行真机测试。
+- **预链接输入配置化（`62b3c129`）。** 四个 production roots 已从脚本常量迁入固定 24A446 Profile 的 `[kernel.prelink].roots`，严格门禁保持不变。该改动不解除 unresolved，不生成 production kernel，也未进行真机测试。
 
 - **正式 production 预链接复验（Run `49090983778`）。** 提交 `62b3c129d2849789c90b6112f5fa3b744445b366` 的 macOS Runner 在严格步骤确认 roots 配置已生效。闭包为 22 项，初始未解析 146 项，已有审核映射后剩余 9 项，报告为 `candidate_written=false`、`runtime_qualified=false`，退出码 1。源码输入 SHA-256 为 `7b8862d7d368c25196d29323b6e9d1263e0242a7b9c376ebe2cde273149e7596`，reference SHA-256 为 `311f032e973ec06908a45e37b38735afee6d233574be485d8258795584326e4c`。这次仍未生成正式内核、Payload 或真机候选。
+
+- **严格预链接诊断工件（Run `49093003902`）。** 提交 `2da65a23e19e07a0a9056be69dc320f97fb15d82` 的 macOS Runner 完成源码构建和入口审核，预链接退出 1，工件 `16668031826` 已成功上传。`kernel.reviewed.json` 的 9 个最终目标是 AppleARMPlatform 的 `0xfffffff00ad3c5b8`、`0xfffffff00ad45084`、`0xfffffff00b2ab224`，AppleARMWatchdogTimer 的 `0xfffffff007044478`，Image4 的 `0xfffffff00b11beac`、`0xfffffff00b11bf24`、`0xfffffff00b11bf90`、`0xfffffff00b11bfb0`，以及 AppleImage4 的 `0xfffffff00b4182c8`。`candidate_written=false`、`runtime_qualified=false`，没有正式内核或真机候选。
 
 - **当前接力点（2026-12-13，北京时间）。** PR #100 源分支提交 `bb9cb803fe43fa8360d342a740f02a16a77b7551` 已由 macOS Runner `49079630773` 验证独立 `kernel-entry` 构建的血缘清单和 GitHub Actions 工件上传。工件中的源代码 Kernel Entry 为 25,724,808 字节，SHA-256 `45cb5f9112ae82048e280d7ce51b85aa7592876737a6f0ddc8f4f2dfd23318f7`。该候选仍标记为源代码入口、未严格预链接、未通过运行时资格检查、未做真机测试。正式生产路径仍有 9 个未解析目标，`candidate_written=false`、`runtime_qualified=false`。`main` 保持 `7c5ac4660c2bf180706c77db6de15956e33b08f5`，本提交尚未合入 `main`。
 - **当前（2026-12-12，北京时间）。** Bring-up 第 5 阶段 Kernel Entry。PMGR 两处原生入口已由 macOS Runner 48834869272 复验，严格预链接从 11 降到 9，仍未生成正式镜像，当前路线真机测试次数为 0。预链接清单 `88c01ffe3014c0d7b694a290d1a47c768108d554` 与 watchdog 证据提交 `1137519b24aee2b070cbb879ea0a5c77000595c9` 已合入 `main`。PR #96 的远端合并提交为 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb`，PR #98 的远端合并提交为 `f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，父提交和文件树均已核对。

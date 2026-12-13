@@ -147,12 +147,14 @@ jobs:
           (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
           PY
 
-      - name: Upload sealed Kernel Entry candidate
+      - name: Upload sealed Kernel Entry build records
         if: ${{ env.KERNEL_TARGET == 'kernel-entry' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios27-arm64e-kernel-entry-${{ github.sha }}
-          path: ${{ runner.temp }}/iphone-kernel-entry/kernel-entry/
+          path: |
+            ${{ runner.temp }}/iphone-kernel-entry/kernel-entry/kernel-entry.json
+            ${{ runner.temp }}/iphone-kernel-entry/kernel-entry/manifest.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -168,7 +170,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios27-arm64e-strict-prelink-${{ github.sha }}
-          path: ${{ runner.temp }}/iphone-kernel/strict-prelink/
+          path: |
+            ${{ runner.temp }}/iphone-kernel/strict-prelink/kernel.json
+            ${{ runner.temp }}/iphone-kernel/strict-prelink/kernel.reviewed.json
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 14
