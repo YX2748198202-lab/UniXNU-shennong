@@ -588,6 +588,27 @@ class IPhonePrelinkTests(unittest.TestCase):
         def bind():
             return module.bind_reviewed_functions(config, donor, donor, native, pairing, {'0x1000'})
 
+        # A changed layout can move the same required entry from missing to matched.
+        # Neither an unexpected automatic target nor an empty provider is acceptable.
+        clock = '_ml_set_reset_time'
+        checked = dict(config, function=[dict(entry, symbol=clock)])
+        def verify_auto(mapped):
+            auto = dict(pairing, functions={'0x1000': mapped})
+            return module.bind_reviewed_functions(checked, donor, donor, native, auto, set())
+
+        with patch.object(sys, 'path', [str(kit), *sys.path]), \
+                patch('fileset_names.external_definitions', return_value={clock: 0x2000}), \
+                patch.object(native, 'symbols', return_value={0x2000: [clock]}), \
+                patch.object(module, 'reset_time_error', return_value=None) as check:
+            self.assertEqual(verify_auto({'native': '0x2000', 'addend': 0}), ([clock], {}))
+            check.assert_called_once()
+            for mapped in ({}, {'native': '0x2004'}, {'native': '0x2000', 'addend': 4}):
+                with self.assertRaisesRegex(ValueError, 'unexpected automatic binding'):
+                    verify_auto(mapped)
+            check.return_value = 'empty provider'
+            with self.assertRaisesRegex(ValueError, 'empty provider'):
+                verify_auto({'native': '0x2000'})
+
         with patch.object(sys, 'path', [str(kit), *sys.path]):
             with patch('fileset_names.external_definitions', return_value={'_printf': 0x2000}):
                 with patch.object(donor, 'read', return_value=bytes(len(body))):

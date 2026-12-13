@@ -2,7 +2,7 @@
 
 ## 2026-12-14 可信基线（北京时间）
 
-设备主线 `99202edd4434b2a6d20d55c1ee0fc618a92ecd14` 已合入 PR #100。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
+设备 `main` 为 PR #101 合并提交 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`；PR #102 当前草稿分支 HEAD `089bc2e9d05f372fd488adb3a540eab4a87ee3e9` 尚未合并。PR #101 合入后的 [Host verification](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039033) 和 [Porting record](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039027) 均通过。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
 
 ### 历史证据的范围
 
@@ -33,13 +33,36 @@
 | [`b547fe1`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/b547fe197cfc16108047a5ca585ad7b1fe46c1f8) | [49137833043](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49137833043) · `16686698582` | 26.7.3 / 26.6 / 26.5 | `64750fb3fb3677c28a1af88643827426bf292990a3dda27dbf2578d9de65ab29` | 146 → 7 | 立即 IPI |
 | [`c8ef5d6`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/c8ef5d6b73cafcd97d9bbf5c89ff4dab52f9141c) | [49138991277](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49138991277) · `16687350969` | 26.7.3 / 26.6 / 26.5 | `ffc57affac1d2ed5cc85a745abb67d46f8e08af074076fadd2faaf7c5c1007b4` | 146 → 6 | AppleImage4 存储 |
 | [`c85e8b9`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/c85e8b99e06e4a45f0641525ee49ffea1d5e6fba) | [49139843135](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135) · `16687718045` | 26.7.3 / 26.6 / 26.5 | `62d7fa00caac7c7b3a3ca74286c742aa6ea790e7f5815fb353faa41492f6ff20` | 146 → 5 | 平台字典 RPC |
+| [`dcdbbcc`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/dcdbbcc0672d35c0994b8db4c5fe364b601e9781) | [49143146861](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49143146861) · `16689441524` | 26.7.3 / 26.6 / 26.5 | `78000f6e6f89d776c7724a34b220a733bce658e1064a8298a93daed75564f261` | 146 → 5 | 休眠引用消失，新增 PMGR 复位时间 |
+| [`089bc2e`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/089bc2e9d05f372fd488adb3a540eab4a87ee3e9) | [49145825755](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49145825755) · `16690675684` | 26.7.3 / 26.6 / 26.5 | `85dd178dfffb52a995ddeb5cdac593bfd4ef136cb7c51c1bb55e1422f4c38f8e` | 146 → 4 | 休眠/复位 Host 路径；四个 Image4_V2 未解析 |
+
+
+### 最新 iOS 27 严格预链接
+
+Run `49145825755`（Artifact `16690675684`，源码提交 `089bc2e9d05f372fd488adb3a540eab4a87ee3e9`）在 macOS 26.7.3 / Xcode 26.6 / iPhoneOS SDK 26.5 完成源码编译、链接及入口审核。闭包 22 项，初始未解析 146 项，审核后剩 4 项；`kernel.json` 输入 SHA-256 `85dd178dfffb52a995ddeb5cdac593bfd4ef136cb7c51c1bb55e1422f4c38f8e`，reference SHA-256 `7d65de39c31ae4ad19b20f9f5ceb715757ba9b262e6e60998643c07bdc7da18c`，`kernel.reviewed.json` SHA-256 `cc6a7027c834813699aedbffc433a0fa3897d56a46cdc007293d73172e00d184`。剩余地址 `0xfffffff00b11beac`、`0xfffffff00b11bf24`、`0xfffffff00b11bf90`、`0xfffffff00b11bfb0` 均为 Image4_V2；门禁退出 1，`candidate_written=false`、`runtime_qualified=false`。因此没有正式 Fileset、Payload 或可用于 Xiaomi 14 Pro 的 iOS 27 镜像，未进行该路线真机测试。PR #102 的 Porting record 与 macOS/Ubuntu 配置检查通过，`native-kernel` 检查因同一严格预链接阻塞而失败；远端 `main` 未改变。
 
 ### 实现和未验证部分
 
 - `c8ef5d6` 校验 AppleImage4 的唯一调用点 `0xfffffff008fd648c`。供体向函数传递长度指针，返回后检查长度至少为 912、地址按 8 字节对齐。XNU `bsd/sys/code_signing.h` 第 404–412 行定义跨后端接口，`bsd/kern/code_signing/xnu.c` 第 178–189 行和 `EXTERNAL_HEADERS/img4/object.h` 第 82 行提供 5,120 字节存储。只在原生 `_kernel_image4_storage_data` 直接调用唯一的 `_xnu_image4_storage_data` 时映射。没有改变认证、信任或监视器配置。
 - `c85e8b9` 根据供体 `__LINKEDIT` 中 `SymbolsSets` 的 `com.apple.kpi.iokit` 导出名、`0xfffffff00b2ab224` 的指令和 `0xfffffff00700ffa0` 的消息常量识别 `IOService::CallPlatformFunction`。该接口传输字符串、等待标志、输入及输出字典，支持 `OSDispatchMethod`。按固定 XNU `iokit/IOKit/IORPC.h` 第 176–235 行及 IIG 的 `SetProperties`、`CopyProperties` 规则实现客户端，检查 140 字节请求、84 字节回复、描述符计数与对象类型。远端服务、标志 `0x100` 在目标接收端的语义、实际字典往返均未验证。
-- **休眠依赖。** `ml_arm_sleep` 需要非返回的休眠与唤醒交接。`osfmk/arm64/cpu.c` 第 1022–1159 行和 `ArmCpu.cpp` 第 1039–1060、1199–1219 行分别展示 XNU 与平台侧的契约。`patches/armcpu/no-platform-sleep-provider.patch` 禁用了没有提供方的可选回调。尚缺板级唤醒来源、复位向量、次核关停和恢复验证，不绑定同名入口。
-- **Image4_V2。** 24A446 的四个调用点均落入 TXM，选择号为 `0x34`、`0x35`、`0x36`、`0x37`。后两个调用点 `0xfffffff00a86a180` 和 `0xfffffff00a86a1b0` 分别邻接 Diavlo Root CA 及本地策略加载日志。`com.apple.kpi.private` 的导出表给出候选名称，但不含地址映射。固定 UniXNU `patches/xnu-12377/darwin26-kpi.patch` 第 438–458 行仅注册接口表。macOS 日志仅见 kernel / xnu 两组存储及 trap 符号，`bsd/kern/code_signing/xnu.c` 第 381–387 行的普通 trap 会 panic。需要有来源的接口契约和能执行真实校验的后端。
+- **休眠与复位时间。** 24A446 `AppleARMPlatform` 通过 `0xfffffff007f0c188` 调入 `0xfffffff00ad3c5b8`，使用 `osfmk/arm/cpu_data_internal.h:233` 的同一休眠标记。`dcdbbcc` 保留 `osfmk/arm64/cpu.c:1022–1160` 中的同步和时钟处理，在非虚拟平台接入 ArmCpu `5f370269` 的定时等待和次核 PSCI CPU_OFF。启动核通过 `osfmk/arm/arm_init.c:710` 的 `arm_init_cpu` 恢复。iPhone 构建改用 `shennong-timed-sleep.patch`。默认不启用休眠，要求显式 `platform-sleep=1` 和非零 `platform-sleep-wake-after`，还需要 GIC、计数器和 PSCI。定时中断、次核 CPU_ON、复位向量与唤醒均未实测。
+- **自动匹配变化。** `dcdbbcc` 的初始报告没有休眠目标，自定义绑定检查只处理了未解析项。ApplePMGR `0xfffffff0080e3a40` 新增一处未解析，数量仍为 5。`0xfffffff0092bf6ac–0xfffffff0092bf6b4` 读取连续时钟，减去经过时间再调用 setter。目标 `0xfffffff00ad44a38` 和休眠路径 `0xfffffff00ad3c630` 写同一时间戳。`osfmk/arm/machine_routines.h:763–771` 说明了这个契约。无法仅由两份报告判断上一次自动匹配的原生地址。
+- `089bc2e` 让 `ml_set_reset_time` 在不声明硬件持续计时的配置下原子保存时间戳，读取端沿用 `kern/clock.c:1726–1745` 的 `mach_continuous_time()`。未知或未来时间返回 `UINT64_MAX`。初始值和休眠时失效分别由 `arm64/cpu.c:1008,1051` 设置。对存在未解析项的复核流程，即便自动匹配成功也要核对休眠和复位入口、原生调用及写入。只对 Host 链接负责，尚无实机计时证据。
+
+### 24A446 Image4 依赖
+
+`089bc2e` 的 `--verify-reviewed-donor-only` 在上述固定供体上检查 94 个函数、25 个认证导入、7 个方法槽、watchdog 和独立的 Image4 调用链。`com.apple.security.Image4` 的四个导入均经 `__auth_stubs` 和 `__auth_got` 指向供体内核，共用 `0xfffffff00b11bfe0`。下表为供体静态证据，运行时接口及认证结果仍未验证。
+
+| 选择号 | 调用点 | 供体入口 | 参数和行为 |
+| --- | --- | --- | --- |
+| `0x34` | `0xfffffff00a869a44` | `0xfffffff00b11beac` | 域、摘要、长度 |
+| `0x35` | `0xfffffff00a869f1c` | `0xfffffff00b11bf24` | 单个域，更新 nonce |
+| `0x36` | `0xfffffff00a86a180` | `0xfffffff00b11bf90` | Diavlo Root CA，两个缓冲区，经 `0xfffffff00b11e068` |
+| `0x37` | `0xfffffff00a86a1b0` | `0xfffffff00b11bfb0` | 本地策略，一个缓冲区，经 `0xfffffff00b11e1a0` |
+
+- 供体注册点 `0xfffffff00a8697fc` 传入 `0xfffffff0083ac7f8` 的六个认证回调。第一个回调检查 1,168 字节缓冲区及监控器类型 1。两项 nonce 回调依赖 PPL 上下文和可变缓冲区，缺失时进入错误路径。`bsd/sys/code_signing.h:37–39` 区分 NONE、PPL 和 TXM。不能将注册表直接当作四项服务。
+- 固定 UniXNU `patches/xnu-12377/darwin26-kpi.patch:438–458` 仅保留接口表。XNU `bsd/kern/code_signing/xnu.c:360–387` 的传输、回收和 trap 在没有监控器时会 panic。`EXTERNAL_HEADERS/image4/cs/traps.h:115–146` 描述的旧版设置操作使用 nonce 及其加密形式。旧接口与摘要请求的等价性未证实。上游 `46e73313` 的 macOS 27 Profile `macos-darwin26-kpi.patch:319–365` 对有效请求也返回失败码，未采用。
+- 后续需要能执行真实策略验证的后端，确认受保护存储的初始化、缓冲区转交和回收、失败码传播。屏幕输出、正式 Fileset、根卷认证及用户态仍无本路线验收证据。
 - 官网参考设备 houji 的 `58363cf3` 符号表对 AppleImage4 使用了诊断探针。当前分支只接受上述公开存储 API，未导入其他设备的探针、绑定或硬件参数。
 
 ### 空间回收
