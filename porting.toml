@@ -378,6 +378,13 @@ revision = "014d236a0d927faa840d564c60aedc3d81b3e555"
 command = "Run probe-xnu-entry.py on the 21H461 control with and without the machine startup trace"
 result = "2026-11-29. Both QEMU controls used identical inputs and reached the same expected panic caller. The harness captured its saved return addresses in both cases. Run 46171481775 independently identified the iPhone timeout reporter before BSD. The iPhone comparison awaits CI."
 
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/UniXNU/UniXNU/actions/runs/49065231013"
+revision = "e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be"
+command = "Validate the device main record using UniXNU 46e73313 scripts/porting-record.py; inspect catalog sync Run 49065231013"
+result = "2026-12-14 Beijing time. Current upstream validator accepted the shennong main record (14 structured areas). Catalog generation then failed with KeyError('evidence'); the run log does not identify which discovered repository triggered it. The device record has evidence fields for all 14 areas."
+
 [[area]]
 id = "firmware"
 status = "host-verified"

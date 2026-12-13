@@ -2,7 +2,7 @@
 
 ## 2026-12-14 可信基线（北京时间）
 
-设备 `main` 为 PR #101 合并提交 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`；PR #102 当前草稿分支 HEAD `089bc2e9d05f372fd488adb3a540eab4a87ee3e9` 尚未合并。PR #101 合入后的 [Host verification](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039033) 和 [Porting record](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039027) 均通过。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
+设备 `main` 为 PR #101 合并提交 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`；PR #102 仍为草稿，未合并。其最后一次已验证的源码实现为 `089bc2e9d05f372fd488adb3a540eab4a87ee3e9`，记录与回归测试更新 `39b10b06b4f6a939f9e24a6da2717d3852c1b99b` 的自动检查通过。PR #101 合入后的 [Host verification](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039033) 和 [Porting record](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49142039027) 均通过。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
 
 ### 历史证据的范围
 
@@ -37,9 +37,15 @@
 | [`089bc2e`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/089bc2e9d05f372fd488adb3a540eab4a87ee3e9) | [49145825755](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49145825755) · `16690675684` | 26.7.3 / 26.6 / 26.5 | `85dd178dfffb52a995ddeb5cdac593bfd4ef136cb7c51c1bb55e1422f4c38f8e` | 146 → 4 | 休眠/复位 Host 路径；四个 Image4_V2 未解析 |
 
 
+### 官网设备目录同步状态
+
+设备仓库 `main=e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be` 的 `porting.toml` 已用 UniXNU 当前 `46e733132a52b16fb92f12802cfbe244814e6f2b` 的正式 `porting-record.py` 验证通过，14 个领域均有证据字段；仓库 `unixnu` topic 存在。上游 `devices.toml` 与已生成 shennong 页面目前仍固定于旧设备提交 `acea8aa2dd5d2d591128a572cfdc87802532728b`，旧组件/profile 摘要不代表当前 `main`。
+
+上游同步 Run `49065231013` 在 `Discover repositories and render records` 失败：`device catalog: 'evidence'`，发布阶段跳过。上游 validator 对未要求证据的状态允许 `evidence` 字段省略，但 `render()` 曾直接索引该键；最小有效记录已复现相同 KeyError。提交到 fork 的 [UniXNU PR #370](https://github.com/UniXNU/UniXNU/pull/370) 修正为空列表并加入英文/中文回归测试。PR branch commit `860e3641d70bc88fa558acae8c5eafa2eb084282`；检查工作流处于等待上游批准状态。因同步失败尚未被修复并运行，不能声称官网已更新。合并后需重跑/等待目录同步，并核对生成页引用的设备 commit、profile 与 components。
+
 ### 最新 iOS 27 严格预链接
 
-Run `49145825755`（Artifact `16690675684`，源码提交 `089bc2e9d05f372fd488adb3a540eab4a87ee3e9`）在 macOS 26.7.3 / Xcode 26.6 / iPhoneOS SDK 26.5 完成源码编译、链接及入口审核。闭包 22 项，初始未解析 146 项，审核后剩 4 项；`kernel.json` 输入 SHA-256 `85dd178dfffb52a995ddeb5cdac593bfd4ef136cb7c51c1bb55e1422f4c38f8e`，reference SHA-256 `7d65de39c31ae4ad19b20f9f5ceb715757ba9b262e6e60998643c07bdc7da18c`，`kernel.reviewed.json` SHA-256 `cc6a7027c834813699aedbffc433a0fa3897d56a46cdc007293d73172e00d184`。剩余地址 `0xfffffff00b11beac`、`0xfffffff00b11bf24`、`0xfffffff00b11bf90`、`0xfffffff00b11bfb0` 均为 Image4_V2；门禁退出 1，`candidate_written=false`、`runtime_qualified=false`。因此没有正式 Fileset、Payload 或可用于 Xiaomi 14 Pro 的 iOS 27 镜像，未进行该路线真机测试。PR #102 的 Porting record 与 macOS/Ubuntu 配置检查通过，`native-kernel` 检查因同一严格预链接阻塞而失败；远端 `main` 未改变。
+Run `49145825755`（Artifact `16690675684`，源码提交 `089bc2e9d05f372fd488adb3a540eab4a87ee3e9`）在 macOS 26.7.3 / Xcode 26.6 / iPhoneOS SDK 26.5 完成源码编译、链接及入口审核。闭包 22 项，初始未解析 146 项，审核后剩 4 项；`kernel.json` 输入 SHA-256 `85dd178dfffb52a995ddeb5cdac593bfd4ef136cb7c51c1bb55e1422f4c38f8e`，reference SHA-256 `7d65de39c31ae4ad19b20f9f5ceb715757ba9b262e6e60998643c07bdc7da18c`，`kernel.reviewed.json` SHA-256 `cc6a7027c834813699aedbffc433a0fa3897d56a46cdc007293d73172e00d184`。剩余地址 `0xfffffff00b11beac`、`0xfffffff00b11bf24`、`0xfffffff00b11bf90`、`0xfffffff00b11bfb0` 均为 Image4_V2；门禁退出 1，`candidate_written=false`、`runtime_qualified=false`。因此没有正式 Fileset、Payload 或可用于 Xiaomi 14 Pro 的 iOS 27 镜像，未进行该路线真机测试。PR #102 在 `39b10b0` 的 Porting record 与 macOS/Ubuntu 配置自动检查通过。最近一次正式 production 构建是源码提交 `089bc2e` 的 Run `49145825755`，严格预链接因同一四项 Image4_V2 阻塞而失败；后续记录/测试更新不改变此结果。远端 `main` 未改变。
 
 ### 实现和未验证部分
 
