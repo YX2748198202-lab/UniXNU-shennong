@@ -1,5 +1,8 @@
 # UniXNU-shennong 工程状态
 
+- **PR #100 记录检查修复（628accb，2026-12-13，北京时间）。** profile.toml 的 production prelink roots 变更已补入 packaging 领域 findings。远端源分支 codex/shennong-image4-provider 已核对为 628accbf4ef2b1ac0c1744e2f22069d93872cc42，PR #100 的 Ubuntu/macOS 配置和 Porting record 检查全部成功，PR 仍为 Open Draft，main 仍为 7c5ac4660c2bf180706c77db6de15956e33b08f5。本修复不改变严格预链接门槛，也没有生成正式内核或进行真机测试。
+
+
 ## iPhone 24A446 正式内核接力
 
 - **预链接输入配置化（`62b3c129`）。** 四个 production roots 已从脚本常量迁入固定 24A446 Profile 的 `[kernel.prelink].roots`，严格门禁保持不变。该改动不解除 unresolved，不生成 production kernel，也未进行真机测试。

@@ -1,5 +1,8 @@
 # UniXNU-shennong 进度
 
+- **PR #100 记录检查修复（628accb，2026-12-13，北京时间）。** porting.toml 的 production prelink roots 变更已同步到 packaging 领域，避免把 profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml 的记录改动漏记。本地 porting-record、scripts/check-host.sh 和 50 项测试通过，远端 PR #100 的 Ubuntu/macOS 配置与 Porting record 检查全部成功。源分支已核对为 628accbf4ef2b1ac0c1744e2f22069d93872cc42，main 仍为 7c5ac4660c2bf180706c77db6de15956e33b08f5。这是记录与 CI 修复，不生成正式 production kernel、Payload 或真机候选。
+
+
 ## 当前接力点（2026-12-13，北京时间）
 
 - **预链接 roots 已配置化（`62b3c129`，L3 主机构建复验）。** `scripts/check-iphone-prelink.py` 不再维护独立的 roots 常量，四个 production roots 现在来自固定 `profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml` 的 `[kernel.prelink].roots`，预链接摘要也记录实际 roots。重复或空 roots 会被拒绝。该改动改善构建血缘和审计，不减少 unresolved，不生成候选，也没有进行真机测试。`scripts/check-host.sh` 在固定 UniXNU commit `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2` 上通过 14 个 Porting Record 领域和 50 项测试；本轮 roots 单测均通过，`git diff --check` 通过。
