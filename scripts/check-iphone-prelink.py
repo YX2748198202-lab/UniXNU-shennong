@@ -17,12 +17,21 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "ios-27.0.1-24A446-iphone16pro"
-ROOTS = (
-    "com.apple.filesystems.apfs",
-    "com.apple.driver.AppleMobileFileIntegrity",
-    "com.apple.security.AppleImage4",
-    "com.apple.kext.CoreTrust",
-)
+
+
+def load_prelink_roots(profile_path):
+    """Load the audited production root components from the OS profile."""
+    with profile_path.open("rb") as stream:
+        profile = tomllib.load(stream)
+    try:
+        roots = profile["kernel"]["prelink"]["roots"]
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{profile_path}: missing [kernel.prelink].roots") from error
+    if (not isinstance(roots, list) or not roots
+            or any(not isinstance(root, str) or not root for root in roots)
+            or len(set(roots)) != len(roots)):
+        raise ValueError(f"{profile_path}: roots must be a non-empty list of unique names")
+    return tuple(roots)
 
 
 def digest(path):
@@ -681,7 +690,8 @@ def main():
     output_dir = out / "strict-prelink"
     output_dir.mkdir()
     output = output_dir / "kernel.macho"
-    roots = [arg for root in ROOTS for arg in ("--root", root)]
+    roots = [arg for root in load_prelink_roots(ROOT / "profiles/os" / PROFILE / "profile.toml")
+             for arg in ("--root", root)]
     command = [
         sys.executable, upstream / "kits/XnuPrelink/emit_prelink.py",
         "--kernel", native, "--prelinked", cache, "--fileset-reference", reference,
@@ -696,6 +706,7 @@ def main():
             "build": build,
             "inputs": report["inputs"],
             "reference_sha256": report["reference_sha256"],
+            "roots": list(load_prelink_roots(ROOT / "profiles/os" / PROFILE / "profile.toml")),
             "closure_size": len(report["closure"]),
             "unresolved_sites": {name: sum(sites.values()) for name, sites in report["missing"].items()},
             "mapping_complete": report["mapping_complete"],

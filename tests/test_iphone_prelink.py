@@ -30,6 +30,22 @@ class OriginalKernelFixture:
 
 
 class IPhonePrelinkTests(unittest.TestCase):
+    def test_prelink_roots_are_loaded_from_profile(self):
+        profile = module.ROOT / "profiles/os" / module.PROFILE / "profile.toml"
+        self.assertEqual(module.load_prelink_roots(profile), (
+            "com.apple.filesystems.apfs",
+            "com.apple.driver.AppleMobileFileIntegrity",
+            "com.apple.security.AppleImage4",
+            "com.apple.kext.CoreTrust",
+        ))
+
+    def test_prelink_roots_reject_duplicates_and_empty_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "profile.toml"
+            profile.write_text("[kernel.prelink]\nroots = [\"a\", \"a\"]\n")
+            with self.assertRaisesRegex(ValueError, "unique"):
+                module.load_prelink_roots(profile)
+
     def test_image4_inventory_only_reports_exact_defined_entries(self):
         fixture = OriginalKernelFixture()
         with patch.object(fixture, 'symbols', create=True, return_value={
