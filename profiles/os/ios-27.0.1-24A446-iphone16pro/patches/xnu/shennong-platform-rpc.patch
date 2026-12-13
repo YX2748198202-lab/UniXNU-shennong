@@ -1,0 +1,93 @@
+--- a/iokit/Kernel/IOUserServer.cpp
++++ b/iokit/Kernel/IOUserServer.cpp
+@@ -228,4 +228,89 @@
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+-
++
++// 24A446 AppleARMPlatform calls the DriverKit dictionary RPC. The legacy
++// IOService::callPlatformFunction has a different ABI and provider semantics.
++extern "C" kern_return_t shennong_call_platform_function(IOService *, OSString *,
++    bool, OSDictionary *, OSDictionary **, OSDispatchMethod);
++
++extern "C" __attribute__((used, noinline)) kern_return_t
++shennong_call_platform_function(IOService *service, OSString *name, bool wait,
++    OSDictionary *input, OSDictionary **output, OSDispatchMethod supermethod)
++{
++	if (!service || !output) {
++		return kIOReturnBadArgument;
++	}
++	// 24A446 com.apple.kernel 0xfffffff00b2ab224, literals at
++	// 0xfffffff00700ffa0 and 0xfffffff00700e700. Preserve the wire flags.
++	constexpr uint64_t msgid = 0xbf66f4287c60ef85ULL;
++	struct Content {
++		IORPCMessage header;
++		OSObjectRef target;
++		OSString *name;
++		OSDictionary *input;
++		bool wait;
++	};
++#pragma pack(push, 4)
++	struct Request {
++		IORPCMessageMach mach;
++		mach_msg_port_descriptor_t target;
++		mach_msg_ool_descriptor_t name;
++		mach_msg_ool_descriptor_t input;
++		Content content;
++	};
++	struct Reply {
++		IORPCMessageMach mach;
++		mach_msg_ool_descriptor_t result;
++		IORPCMessage header;
++		OSObject *object;
++	};
++#pragma pack(pop)
++	union {
++		Request request;
++		struct {
++			Reply reply;
++			mach_msg_max_trailer_t trailer;
++		} response;
++	} buffer = {};
++	static_assert(sizeof(Request) == 140 && sizeof(Reply) == 84, "24A446 IORPC size");
++	static_assert(__builtin_offsetof(Request, content) == 84 &&
++	    __builtin_offsetof(Content, name) == 32 && __builtin_offsetof(Content, input) == 40 &&
++	    __builtin_offsetof(Content, wait) == 48, "24A446 IORPC offsets");
++	Request &req = buffer.request;
++	Reply &reply = buffer.response.reply;
++	req.mach.msgh.msgh_id = kIORPCVersion190615;
++	req.mach.msgh.msgh_size = sizeof(req);
++	req.mach.msgh_body.msgh_descriptor_count = 3;
++	req.target.type = MACH_MSG_PORT_DESCRIPTOR;
++	req.name.type = MACH_MSG_OOL_DESCRIPTOR;
++	req.name.copy = MACH_MSG_VIRTUAL_COPY;
++	req.name.address = (void *)__builtin_offsetof(Content, name);
++	req.input.type = MACH_MSG_OOL_DESCRIPTOR;
++	req.input.copy = MACH_MSG_VIRTUAL_COPY;
++	req.input.address = (void *)__builtin_offsetof(Content, input);
++	req.content.header.msgid = msgid;
++	req.content.header.flags = 0x100;
++	req.content.header.objectRefs = 3;
++	req.content.target = (OSObjectRef)service;
++	req.content.name = name;
++	req.content.input = input;
++	req.content.wait = wait;
++	IORPC rpc = { &req.mach, &reply.mach, sizeof(req), sizeof(buffer.response), &req.content.header };
++	kern_return_t ret = supermethod ? supermethod(service, rpc) : service->Invoke(rpc);
++	if (ret != kIOReturnSuccess) {
++		return ret;
++	}
++	if (reply.mach.msgh.msgh_size != sizeof(reply) || reply.header.msgid != msgid ||
++	    reply.mach.msgh_body.msgh_descriptor_count != 1 || reply.header.objectRefs != 1) {
++		return kIOReturnIPCError;
++	}
++	OSDictionary *result = OSDynamicCast(OSDictionary, reply.object);
++	if (reply.object && !result) {
++		reply.object->release();
++		return kIOReturnBadArgument;
++	}
++	*output = result;
++	return ret;
++}
++
+ kern_return_t
+ IOService::GetRegistryEntryID_Impl(

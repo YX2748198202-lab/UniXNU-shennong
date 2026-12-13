@@ -783,3 +783,13 @@ sha256 = "270e3f8691f72932d5b54c15ba75782fa0a900b4afe6ad4133552961da730434"
 source = "ac9718fb bsd/sys/code_signing.h:404-412, bsd/kern/kern_codesigning.c:1484-1498, bsd/kern/code_signing/{txm.c:1630-1640,xnu.c:178-189}. AppleImage4 checks returned bytes and pointer at 0xfffffff008fd6490."
 imports = [{owner = "com.apple.security.AppleImage4", site = 0xfffffff008074e80, key = 0, diversity = 0, address_diversity = 1}]
 consumer = {call = 0xfffffff008fd648c, context_sha256 = "8026b94071f80d6bddbbb1d7974173d08a490bc9b35c1802e9592e281376fdcb"}
+
+# 24A446 __LINKEDIT SymbolsSets com.apple.kpi.iokit exports the six-argument
+# IOService::CallPlatformFunction(OSString*,bool,OSDictionary*,OSDictionary**,OSDispatchMethod).
+[[function]]
+symbol = "_shennong_call_platform_function"
+address = 0xfffffff00b2ab224
+size = 480
+sha256 = "3f21607e62db53e169f450e71e5709d99c453f12a5b7660017fe5b0217d36d94"
+source = "AppleARMPlatform authenticated import, request/reply constants and type checks at 0xfffffff00b2ab224. XNU ac9718fb iokit/IOKit/IORPC.h:176-235, IOUserServer.cpp and DriverKit IOService.iig CopyProperties/SetProperties."
+imports = [{owner = "com.apple.driver.AppleARMPlatform", site = 0xfffffff007f0c090, key = 0, diversity = 0, address_diversity = 1}]
