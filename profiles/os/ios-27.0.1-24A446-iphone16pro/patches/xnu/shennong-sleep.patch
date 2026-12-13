@@ -1,0 +1,23 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -1020,3 +1020,6 @@
+ }
+-
++
++/* The shennong ArmCpu provider returns only on a boot CPU wake. */
++extern void shennong_platform_sleep(boolean_t boot_cpu);
++
+ __attribute__((noreturn))
+@@ -1123,3 +1126,5 @@
+ #else /* APPLEVIRTUALPLATFORM */
+-		arm64_prepare_for_sleep(true);
++		shennong_platform_sleep(TRUE);
++		arm_init_cpu(cpu_data_ptr, 0);
++		panic("shennong: arm_init_cpu returned from resume");
+ #endif /* APPLEVIRTUALPLATFORM */
+@@ -1157,3 +1162,4 @@
+ #else /* APPLEVIRTUALPLATFORM */
+-		arm64_prepare_for_sleep(true);
++		shennong_platform_sleep(FALSE);
++		panic("shennong: secondary returned from CPU_OFF");
+ #endif /* APPLEVIRTUALPLATFORM */

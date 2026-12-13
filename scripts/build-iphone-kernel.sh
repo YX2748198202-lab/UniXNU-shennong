@@ -51,13 +51,15 @@ if not selected:
     sys.exit(f"{setting} is missing")
 lines[selected[-1]] = setting + '="source"'
 config.write_text("\n".join(lines) + "\n")
+if [Path(x).name for x in resolved["patch_order"] if b"shennong_platform_sleep" in Path(x).read_bytes()] != ["shennong-sleep.patch"]:
+    sys.exit("Expected exactly one board sleep integration in the iPhone patch series")
 for patch in resolved["patch_order"]:
     if b"arm64_platform_sleep_hook" in Path(patch).read_bytes():
         sys.exit(f"Review the optional ArmCpu sleep hook in {patch}")
 PY
 mkdir "$out/ArmCpu"
 git -C "$armcpu" archive "$armcpu_pin" | tar -x -C "$out/ArmCpu"
-git -C "$out/ArmCpu" apply "$repo/patches/armcpu/no-platform-sleep-provider.patch"
+git -C "$out/ArmCpu" apply "$repo/patches/armcpu/shennong-timed-sleep.patch"
 
 # Use the final config and the very same patched module for status and build.
 common+=(--local-module "driver:ArmCpu=$out/ArmCpu")

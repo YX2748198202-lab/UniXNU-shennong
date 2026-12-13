@@ -1,0 +1,92 @@
+--- a/ArmCpu.cpp
++++ b/ArmCpu.cpp
+@@ -63,4 +63,4 @@
+ }
+-// The board XNU patch's hook in ml_arm_sleep (osfmk/arm64/cpu.c): called on each core on its way to sleep, the boot core last.
+-extern "C" void (*arm64_platform_sleep_hook) (boolean_t boot_cpu) __attribute__((weak_import));
++// This static iPhone build pairs a required C entry with the board ml_arm_sleep.
++extern "C" void shennong_platform_sleep (boolean_t bootCpu);
+ extern "C" void ml_arm_sleep (void) __attribute__ ((noreturn));
+@@ -111,4 +111,3 @@
+ static bool psciConduit (bool *hvc);
+-static void armcpuPlatformSleep (boolean_t bootCpu);
+-
++
+ class ArmCpu : public IOCPU {
+@@ -592,4 +591,3 @@
+     if ((!skipGic && !prepareGic ()) || !IOCPU::start (provider)) { return false; }
+-    // Platform sleep: the hook goes in only with the switch on and a PSCI conduit to turn cores off; otherwise ml_arm_sleep keeps its
+-    // own path and the system keeps its sleep-disabled default.
++    // No verified external wake SPI yet. Require a finite virtual timer deadline.
+     unsigned sleep = 0;
+@@ -599,6 +597,4 @@
+     gSleepWakeAfterS = wakeAfter;
+-    if (sleep == 1 && &arm64_platform_sleep_hook && !skipGic && psciConduit (&gSleepHvc)) {
+-      gSleepEnabled = true;
+-      arm64_platform_sleep_hook = &armcpuPlatformSleep;
+-    }
++    gSleepEnabled = sleep == 1 && wakeAfter != 0 && gCounterHz != 0 && !skipGic &&
++                    gDist != 0 && psciConduit (&gSleepHvc);
+   }
+@@ -1039,6 +1035,3 @@
+ // ---- Platform sleep (boot-arg platform-sleep=1; ArmCpuSleep.h) ----
+-// XNU's sleep ends in ml_arm_sleep, whose non-Apple arm64_prepare_for_sleep is a WFI loop with no way back. The board XNU patch calls
+-// arm64_platform_sleep_hook there instead: a core other than the boot core goes off with PSCI CPU_OFF (it comes back through CPU_ON
+-// and the reset vector when the system wakes, as at boot); the boot core waits here with interrupts masked for one of the board's
+-// wake sources, then returns, and the patch resumes it through arm_init_cpu's wake path.
++// Boot CPU waits on the GIC with a timer deadline. Secondaries restart via CPU_ON.
+ extern "C" int armcpu_sleep_register (const struct armcpu_sleep_board *board)
+@@ -1049,4 +1042,4 @@
+ }
+-
++
+-static void sleepCoreOff (void)
++static void __attribute__((noreturn)) sleepCoreOff (void)
+ {
+@@ -1056,3 +1049,3 @@
+   __asm__ volatile ("msr icc_igrpen1_el1, %0\n\tdsb sy\n\tisb" :: "r" (value) : "memory");
+-  // PSCI 0.2 CPU_OFF. It returns only when it fails; the core then waits as XNU's own loop would.
++  // CPU_OFF has no successful return. Do not leave a failed core parked silently.
+   const int64_t rc = psciCall (gSleepHvc, 0x84000002ULL, 0, 0, 0);
+@@ -1060,4 +1053,3 @@
+   armcpu_sleep_stats.cpu_off_failures = armcpu_sleep_stats.cpu_off_failures + 1;
+-  __asm__ volatile ("msr daifset, #15" ::: "memory");
+-  for (;;) { __asm__ volatile ("dsb sy\n\twfi" ::: "memory"); }
++  panic ("ArmCpu: PSCI CPU_OFF returned %d", static_cast<int32_t> (rc));
+ }
+@@ -1097,4 +1089,3 @@
+ // row, each within a millisecond) is turned off for the rest of the sleep. The virtual timer carries the wake-after deadline and the
+-// board's ticks; when it fires, a wake source pending behind it (its PPI outranks device SPIs) is asked about first. With no wake
+-// source enabled and no wake-after deadline, nothing could end the wait, so it returns at once.
++// board's ticks. A nonzero timer deadline is required even when the board has other wake sources.
+ static void sleepBootWait (void)
+@@ -1117,8 +1108,6 @@
+   const uint64_t start = counter ();
+-  const uint64_t wakeAt = armcpu_sleep_deadline (start, gSleepWakeAfterS, gCounterHz);
+-  if (!armcpu_sleep_armed (keep) && wakeAt == ARMCPU_SLEEP_NEVER) {
+-    st.unarmed = st.unarmed + 1;
+-    st.last_reason = ArmcpuWakeNone;
+-    st.phase = 5;
+-    return;
++  uint64_t delta, wakeAt;
++  if (__builtin_mul_overflow (gCounterHz, uint64_t (gSleepWakeAfterS), &delta) ||
++      __builtin_add_overflow (start, delta, &wakeAt) || wakeAt == ARMCPU_SLEEP_NEVER) {
++    panic ("ArmCpu: invalid virtual timer wake deadline");
+   }
+@@ -1197,5 +1186,8 @@
+ }
+-
++
+-static void armcpuPlatformSleep (boolean_t bootCpu)
+-{
++extern "C" void shennong_platform_sleep (boolean_t bootCpu)
++{
++  if (!gSleepEnabled || !ml_is_quiescing () || !armcpu_gic_ready) {
++    panic ("ArmCpu: platform sleep unavailable outside timed system suspend");
++  }
+   if (!bootCpu) { sleepCoreOff (); }
+@@ -1215,3 +1207,3 @@
+   // System sleep: XNU's cpu_sleep (no USE_APPLEARMSMP on this kernel) only calls this, and a return is a "zombie processor" panic.
+-  // ml_arm_sleep takes the core to the platform hook above; the boot core comes back through arm_init_cpu, never here.
++  // ml_arm_sleep takes the core to the board provider above; the boot core comes back through arm_init_cpu, never here.
+   if (gSleepEnabled && ml_is_quiescing ()) {

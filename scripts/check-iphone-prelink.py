@@ -351,6 +351,29 @@ def verify_image4_storage_caller(consumer, entry):
         raise ValueError('AppleImage4 storage call does not use the reviewed import')
 
 
+def sleep_provider_error(native, entry, locations, starts):
+    """Reject the stock non-Apple WFI loop and a provider without boot CPU resume."""
+    from kc_image import scan
+
+    index = bisect_right(starts, entry)
+    if index == len(starts):
+        return 'missing ml_arm_sleep extent'
+    calls, _, _ = scan(native.read(entry, starts[index] - entry), entry)
+    edges = [target for _, target, linked in calls if linked]
+    expected = set()
+    for name in ('_shennong_platform_sleep', '_arm_init_cpu'):
+        candidates = locations.get(name, ())
+        if len(candidates) != 1:
+            return f'missing or ambiguous sleep dependency {name}'
+        target, = candidates
+        if target not in starts or target not in edges or target == entry or target in expected:
+            return f'unverified ml_arm_sleep edge to {name}'
+        expected.add(target)
+    if any(target in locations.get('_arm64_prepare_for_sleep', ()) for _, target, _ in calls):
+        return 'ml_arm_sleep still reaches the unsupported low-power path'
+    return None
+
+
 def image4_storage_error(native, wrapper, locations, starts):
     """Check the public storage API forwards to the pinned XNU backend."""
     from kc_image import scan
@@ -490,6 +513,11 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
                 continue
         if symbol == '_kernel_image4_storage_data':
             error = image4_storage_error(native, target, locations, ordered_starts)
+            if error:
+                unavailable[symbol] = error
+                continue
+        if symbol == '_ml_arm_sleep':
+            error = sleep_provider_error(native, target, locations, ordered_starts)
             if error:
                 unavailable[symbol] = error
                 continue

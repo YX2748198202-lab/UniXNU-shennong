@@ -47,6 +47,23 @@ class IPhonePrelinkTests(unittest.TestCase):
                 module.load_prelink_roots(profile)
 
     @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires pinned Mach-O scanner')
+    def test_sleep_requires_distinct_provider_and_resume_calls(self):
+        kit = str(Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink')
+        image = OriginalKernelFixture()
+        starts = [0x1000, 0x100c, 0x1020, 0x1030, 0x1040]
+        deps = {'_shennong_platform_sleep': {0x1020}, '_arm_init_cpu': {0x1030},
+                '_arm64_prepare_for_sleep': {0x1040}}
+        with patch.object(sys, 'path', [kit, *sys.path]), patch.object(
+                image, 'read', create=True, return_value=struct.pack('<III', 0x94000008, 0x9400000b, 0xd503201f)) as read:
+            verify = module.sleep_provider_error
+            self.assertIsNone(verify(image, 0x1000, deps, starts))
+            for bad in ({}, deps | {'_arm_init_cpu': {0x1020}}, deps | {'_arm_init_cpu': {0x1030, 0x1040}}):
+                self.assertIsNotNone(verify(image, 0x1000, bad, starts))
+            for words in ((0x94000008, 0xd503201f, 0xd503201f), (0x94000008, 0x9400000b, 0x1400000e)):
+                read.return_value = struct.pack('<III', *words)
+                self.assertIsNotNone(verify(image, 0x1000, deps, starts))
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires pinned Mach-O scanner')
     def test_image4_storage_requires_direct_native_provider(self):
         kit = str(Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink')
         image = OriginalKernelFixture()
