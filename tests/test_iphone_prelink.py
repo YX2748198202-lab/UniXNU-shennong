@@ -46,6 +46,25 @@ class IPhonePrelinkTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unique"):
                 module.load_prelink_roots(profile)
 
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires pinned Mach-O scanner')
+    def test_image4_storage_requires_direct_native_provider(self):
+        kit = str(Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink')
+        image = OriginalKernelFixture()
+        starts = [0x1000, 0x1004, 0x1020]
+        providers = {'_xnu_image4_storage_data': {0x1020}}
+        # b 0x1020 from 0x1000. A same-named provider without that edge is insufficient.
+        with patch.object(sys, 'path', [kit, *sys.path]), patch.object(
+                image, 'read', create=True, return_value=struct.pack('<I', 0x14000008)) as read:
+            verify = module.image4_storage_error
+            self.assertIsNone(verify(image, 0x1000, providers, starts))
+            for bad in ({}, {'_xnu_image4_storage_data': {0x1004, 0x1020}},
+                        providers | {'_ppl_image4_storage_data': {0x1030}},
+                        providers | {'_txm_image4_storage_data': {0x1030}}):
+                self.assertIsNotNone(verify(image, 0x1000, bad, starts))
+            self.assertIsNotNone(verify(image, 0x1000, providers, starts[:-1]))
+            read.return_value = struct.pack('<I', 0x14000001)
+            self.assertIsNotNone(verify(image, 0x1000, providers, starts))
+
     def test_image4_inventory_only_reports_exact_defined_entries(self):
         fixture = OriginalKernelFixture()
         with patch.object(fixture, 'symbols', create=True, return_value={

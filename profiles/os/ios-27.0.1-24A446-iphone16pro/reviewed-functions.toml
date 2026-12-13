@@ -771,3 +771,15 @@ size = 856
 sha256 = "e0c3e9d9159c423c90b8ac5bb716871673052223f06a40dd22886f14d8d71940"
 source = "osfmk/kern/sched_prim.c:7885-7902,7957-7993; osfmk/kern/processor.h:843-869; config/Private.arm64.exports:41-42 at ac9718fb. See engineering-state for donor producer and mask direction. Linkage only."
 imports = [{owner = "com.apple.driver.ApplePMGR", site = 0xfffffff0080e3a58, key = 0, diversity = 0, address_diversity = 1}]
+
+# AppleImage4's one caller passes &size and validates >=912 bytes and 8-byte
+# alignment. Use XNU's public abstraction only with its native storage backend.
+# This does not provide the four Image4_V2 monitor services.
+[[function]]
+symbol = "_kernel_image4_storage_data"
+address = 0xfffffff00b4182c8
+size = 16
+sha256 = "270e3f8691f72932d5b54c15ba75782fa0a900b4afe6ad4133552961da730434"
+source = "ac9718fb bsd/sys/code_signing.h:404-412, bsd/kern/kern_codesigning.c:1484-1498, bsd/kern/code_signing/{txm.c:1630-1640,xnu.c:178-189}. AppleImage4 checks returned bytes and pointer at 0xfffffff008fd6490."
+imports = [{owner = "com.apple.security.AppleImage4", site = 0xfffffff008074e80, key = 0, diversity = 0, address_diversity = 1}]
+consumer = {call = 0xfffffff008fd648c, context_sha256 = "8026b94071f80d6bddbbb1d7974173d08a490bc9b35c1802e9592e281376fdcb"}
