@@ -17,12 +17,21 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "ios-27.0.1-24A446-iphone16pro"
-ROOTS = (
-    "com.apple.filesystems.apfs",
-    "com.apple.driver.AppleMobileFileIntegrity",
-    "com.apple.security.AppleImage4",
-    "com.apple.kext.CoreTrust",
-)
+
+
+def load_prelink_roots(profile_path):
+    """Load the audited production root components from the OS profile."""
+    with profile_path.open("rb") as stream:
+        profile = tomllib.load(stream)
+    try:
+        roots = profile["kernel"]["prelink"]["roots"]
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{profile_path}: missing [kernel.prelink].roots") from error
+    if (not isinstance(roots, list) or not roots
+            or any(not isinstance(root, str) or not root for root in roots)
+            or len(set(roots)) != len(roots)):
+        raise ValueError(f"{profile_path}: roots must be a non-empty list of unique names")
+    return tuple(roots)
 
 
 def digest(path):
@@ -44,6 +53,18 @@ def fetched_cache_path(stdout, output):
     return path
 
 
+def image4_provider_symbols(kernel):
+    """Report linked Image4 storage and trap entry definitions without inferring equivalence."""
+    definitions = {name for names in kernel.symbols().values() for name in names}
+    providers = {}
+    for name in ('kernel', 'xnu', 'ppl', 'txm'):
+        services = [service for service in ('storage_data', 'monitor_trap')
+                    if f'_{name}_image4_{service}' in definitions]
+        if services:
+            providers[name] = services
+    return providers
+
+
 def require_fileset_input(upstream, path):
     # Use the pinned emitter's readers so preflight accepts the same format.
     sys.path.insert(0, str(upstream / 'kits/XnuPrelink'))
@@ -57,7 +78,8 @@ def require_fileset_input(upstream, path):
     fixup_sites = len(kernel.fixups())
     if not fixup_sites:
         raise ValueError('Expected nonempty native chained fixups')
-    return {'split_segment_sites': split_sites, 'chained_fixup_sites': fixup_sites}
+    return {'split_segment_sites': split_sites, 'chained_fixup_sites': fixup_sites,
+            'native_image4_linked_symbols': image4_provider_symbols(kernel)}
 
 
 def unresolved_targets(report, pairing, original_kernel):
@@ -551,6 +573,12 @@ def verify_darwinboot_candidate(upstream, path, report):
     if sha256 != report.get('candidate_sha256'):
         raise ValueError('Prelinked fileset SHA-256 disagrees with emitter report')
 
+    revision = verify_darwinboot_parser(upstream, path)
+    return {'darwinboot_parser_accepted': True, 'darwinboot_revision': revision,
+            'sha256': sha256, 'bytes': report['candidate_bytes'], 'runtime_qualified': False}
+
+
+def verify_darwinboot_parser(upstream, path):
     darwinboot = upstream / 'drivers/DarwinBoot'
     revision = subprocess.check_output(
         ['git', '-C', upstream, 'rev-parse', 'HEAD:drivers/DarwinBoot'], text=True).strip()
@@ -563,8 +591,7 @@ def verify_darwinboot_candidate(upstream, path, report):
                        check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     except subprocess.CalledProcessError as error:
         raise ValueError(f'Pinned DarwinBoot parser exited {error.returncode}: {error.stdout.strip()}') from error
-    return {'darwinboot_parser_accepted': True, 'darwinboot_revision': revision,
-            'sha256': sha256, 'bytes': report['candidate_bytes'], 'runtime_qualified': False}
+    return revision
 
 
 def main():
@@ -663,7 +690,8 @@ def main():
     output_dir = out / "strict-prelink"
     output_dir.mkdir()
     output = output_dir / "kernel.macho"
-    roots = [arg for root in ROOTS for arg in ("--root", root)]
+    roots = [arg for root in load_prelink_roots(ROOT / "profiles/os" / PROFILE / "profile.toml")
+             for arg in ("--root", root)]
     command = [
         sys.executable, upstream / "kits/XnuPrelink/emit_prelink.py",
         "--kernel", native, "--prelinked", cache, "--fileset-reference", reference,
@@ -678,6 +706,7 @@ def main():
             "build": build,
             "inputs": report["inputs"],
             "reference_sha256": report["reference_sha256"],
+            "roots": list(load_prelink_roots(ROOT / "profiles/os" / PROFILE / "profile.toml")),
             "closure_size": len(report["closure"]),
             "unresolved_sites": {name: sum(sites.values()) for name, sites in report["missing"].items()},
             "mapping_complete": report["mapping_complete"],

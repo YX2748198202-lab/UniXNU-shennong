@@ -39,6 +39,13 @@ archives = [
 [kernel.prelink]
 kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
 kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+# Production roots are part of the audited OS-profile input, not script defaults.
+roots = [
+    "com.apple.filesystems.apfs",
+    "com.apple.driver.AppleMobileFileIntegrity",
+    "com.apple.security.AppleImage4",
+    "com.apple.kext.CoreTrust",
+]
 
 [payload]
 # The original static and SystemOS v2 trust modules, preserved byte for byte.

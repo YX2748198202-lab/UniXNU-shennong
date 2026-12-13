@@ -1,10 +1,21 @@
 # UniXNU-shennong 进度
 
-## 当前接力点（2026-12-12，北京时间）
+- **PR #100 记录检查修复（628accb，2026-12-13，北京时间）。** porting.toml 的 production prelink roots 变更已同步到 packaging 领域，避免把 profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml 的记录改动漏记。本地 porting-record、scripts/check-host.sh 和 50 项测试通过，远端 PR #100 的 Ubuntu/macOS 配置与 Porting record 检查全部成功。源分支已核对为 628accbf4ef2b1ac0c1744e2f22069d93872cc42，main 仍为 7c5ac4660c2bf180706c77db6de15956e33b08f5。这是记录与 CI 修复，不生成正式 production kernel、Payload 或真机候选。
+
+
+## 当前接力点（2026-12-13，北京时间）
+
+- **预链接 roots 已配置化（`62b3c129`，L3 主机构建复验）。** `scripts/check-iphone-prelink.py` 不再维护独立的 roots 常量，四个 production roots 现在来自固定 `profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml` 的 `[kernel.prelink].roots`，预链接摘要也记录实际 roots。重复或空 roots 会被拒绝。该改动改善构建血缘和审计，不减少 unresolved，不生成候选，也没有进行真机测试。`scripts/check-host.sh` 在固定 UniXNU commit `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2` 上通过 14 个 Porting Record 领域和 50 项测试；本轮 roots 单测均通过，`git diff --check` 通过。
+
+- **正式 production 预链接复验（Run `49090983778`，2026-12-13，北京时间）。** 提交 `62b3c129d2849789c90b6112f5fa3b744445b366` 的 macOS Runner 完成 ARM64e 源码构建和入口审核。预链接摘要确认四个 roots 来自 Profile，闭包 22 项，初始未解析 146 项，经过已有安全映射后仍为 9 项，`candidate_written=false`、`runtime_qualified=false`。源码输入 SHA-256 为 `7b8862d7d368c25196d29323b6e9d1263e0242a7b9c376ebe2cde273149e7596`，reference SHA-256 为 `311f032e973ec06908a45e37b38735afee6d233574be485d8258795584326e4c`。失败退出码为 1，正式 `kernel.macho`、Payload 和真机测试仍不存在。
+
+- **严格预链接诊断工件已留存（Run `49093003902`，2026-12-13，北京时间）。** 提交 `2da65a23e19e07a0a9056be69dc320f97fb15d82` 的 macOS Runner 完成源码构建和入口审核，严格预链接退出 1，诊断工件 `16668031826` 已上传。Runner 日志中列出四个 Profile roots。下载回读确认 `kernel.json` 有 146 处未解析引用，`kernel.reviewed.json` 剩 9 处，两份报告的闭包均为 22 项且 `candidate_written=false`、`runtime_qualified=false`。审核后的目标为 AppleARMPlatform 3 个函数、AppleARMWatchdogTimer 1 个数据目标、Image4 4 个函数和 AppleImage4 1 个函数。已核对 ZIP 只有两份报告和两份映射表。后续公开 CI 仅上传指定报告和清单。两轮构建的最终未解析集合相同。下一次 production 构建须有经证据验证的新实现或输入变化。
+
+- **Kernel Entry 工件可追溯性已补齐。** PR #100 源分支提交 `bb9cb803fe43fa8360d342a740f02a16a77b7551` 已由 macOS Runner `49079630773` 验证 `kernel-entry` 模式生成 `manifest.json` 并上传工件，记录 XNU、UniXNU、OS Profile、KernelCache 来源、候选 SHA-256、入口、初始 TCR、页表粒度及 `runtime_qualified=false`、`device_tested=false`。Python 标准库单元测试 11 项中 5 项通过、6 项因本机没有固定上游夹具而跳过，差异检查通过。工件中的源代码 Kernel Entry 为 25,724,808 字节，SHA-256 `45cb5f9112ae82048e280d7ce51b85aa7592876737a6f0ddc8f4f2dfd23318f7`。Runner 的封存清单和上传步骤均通过。该成果只改善构建追溯，不生成正式生产内核，不改变严格预链接阻塞，也没有新增真机验收。
 
 - **PMGR 主机复验通过，严格预链接 11 → 9。** [macOS 48834869272](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272) 完成源码编译、链接与入口审核，两个 XNU 供电请求原生入口均通过，剩余 8 个函数入口与 1 项数据引用。严格预链接退出 1，未输出正式候选；本路线真机仍为 0 次。预链接与 watchdog 证据已连续合入 `main`。PR #96 的远端合并提交为 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb`，PR #98 的远端合并提交为 `f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，两次均已核对父提交和文件树。
 
-- **严格预链接阻塞。** AppleARMPlatform 3 处、watchdog 数据 1 处、Image4/AppleImage4 5 处。固定供体的直接分支及诊断字符串将 AppleARMPlatform RPC 范围缩小到用户态平台函数分派。公开 XNU 的普通平台函数采用不同参数和转发规则。Image4 的四个目标均到达供体监视器分派，原生后端等价性仍待核验。watchdog 数据目标回读为只读 `__const` 符号，两个链式引用落入 WatchdogTimer 与 ProcessorTrace 的 `__got`，没有可写等价对象。GIC/Apple IPI 回读确认 ArmCpu 使用 DT affinity 生成 GICv3 SGI1R，供体使用 Apple 专用 IPI 系统寄存器，未绑定同名入口。Image4 四个入口归并到供体监视器分派，AppleImage4 存储入口落入 TXM 不支持分支，仍无板级安全后端证据。下一项继续核对剩余真实消费者和监视器依赖。[清单与验证边界](engineering-state.md#24a446-严格预链接阻塞2026-12-12)
+- **严格预链接阻塞。** AppleARMPlatform 3 处、watchdog 数据 1 处、Image4/AppleImage4 5 处。固定供体的直接分支及诊断字符串将 AppleARMPlatform RPC 范围缩小到用户态平台函数分派。公开 XNU 的普通平台函数采用不同参数和转发规则。Image4 的四个目标均到达供体监视器分派，原生后端等价性仍待核验。watchdog 数据目标回读为只读 `__const` 符号，两个链式引用落入 WatchdogTimer 与 ProcessorTrace 的 `__got`，没有可写等价对象。GIC/Apple IPI 回读确认 ArmCpu 使用 DT affinity 生成 GICv3 SGI1R，供体使用 Apple 专用 IPI 系统寄存器，未绑定同名入口。Image4 四个入口归并到供体监视器分派，AppleImage4 存储入口落入 TXM 不支持分支，仍无板级安全后端证据。macOS 48985132410 已完成 ARM64e 原生重编、链接与入口核验，严格预链接仍有 9 项。原生输入只链接普通 XNU 的 Image4 路径，没有 TXM/PPL 符号；普通 XNU trap 会 panic。生产保留四个根，另用独立 `kernel-entry` 构建验证完整源码内核的早期入口。阶段目标不导入供体 Kext，也不验证根卷或用户态。[清单与验证边界](engineering-state.md#24a446-严格预链接阻塞2026-12-12)
 
 - **上一轮 AMFI 构建。** 12 月 9 日 23:51 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 12 → **11**（10 个函数入口、一项数据目标），依赖闭包仍为 22 项，退出 1。结果为 `candidate_written=false`、`runtime_qualified=false`。正式镜像尚未生成，本路线真机 0 次。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764)
 - **AMFI 只读分配区。** 首次原生门禁拒绝了绑定。修正区间检查符号后，macOS 核验 `_zone_require_ro` 的只读范围、原生页大小对齐、zone ID 和 panic 路径，以及配套的原生 `_zone_create_ro`。AMFI 使用创建返回的 ID。经 [PR #94](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/94) 交付，验证提交为 `61af1e0c2af12dc4b680e49dcff05d97f2681812`。
@@ -12,7 +23,7 @@
 - **历史真机范围。** 旧 `24A446` 混合内核做过启动尝试，未证明完整启动。`21H461` 是带停点的 iPadOS 源码对照，最后确认 `arm_vm_init` 与 `PE_create_console` 返回。
 - **基线与交付。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 合入记录为 `b360502ca77e484563a5e7b404be056e1ef392f9`。本轮 [PR #82](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/82) 同时包含 [PR #81](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/81) 的已验证连续时钟提交。[构建及同步记录](engineering-state.md#iphone-24a446-正式内核接力)
 - **板级 FD（L3 固件构建）。** 正常菜单、注册驱动、只读 RAM Disk、FAT 和 DarwinBoot 已集成。两次隔离复建字节一致，最终 FD 的 SEC 入口、内层模块、EFI 入口及 RAM 变量配置已回读。板级 FD 字节数为 8,388,608，SHA-256 `67dad08d72a6b6d05dea321e158244680bba0d9ff612db723d91866929c401d5`。[构建与回读](engineering-state.md#板级-fd-集成与回读2026-12-08)
-- **正式封装入口（L4 主机子项）。** 板级 FD、匹配 OS4 DTB 和带 48 MiB FAT 的 Android v0 包两次回读一致。实际运行的正式入口要求严格 fileset 和固定 DarwinBoot 解析器通过。已加入独立板级 ADT 回读校验：即使 FAT 和构建报告同时用了错误 ADT，也会被拒绝。取证夹具只含测试字节。PR #99 的双重归属证据已补齐，按 PR 基线复验 14 个领域、46 项测试通过。 [构建和回读](engineering-state.md#正式-android-v0-封装入口2026-12-08)
+- **正式封装入口（L4 主机子项）。** 板级 FD、匹配 OS4 DTB 和带 48 MiB FAT 的 Android v0 包两次回读一致。实际运行的正式入口要求严格 fileset 和固定 DarwinBoot 解析器通过。已加入独立板级 ADT 回读校验：即使 FAT 和构建报告同时用了错误 ADT，也会被拒绝。取证夹具只含测试字节。PR #99 的双重归属证据已补齐，按 PR 基线复验 14 个领域、46 项测试通过。PR #99 已合入 `main`，合入提交为 `7c5ac4660c2bf180706c77db6de15956e33b08f5`，远端父提交与文件树已核验。 [构建和回读](engineering-state.md#正式-android-v0-封装入口2026-12-08)
 - **连续时钟链接。** 首次构建因供体摘要录入错误退出 2。修正后 macOS 验证 23 个原生函数绑定，闭合三处认证导入。连续计时和休眠行为仍待实机验证。
 - **APFS/LIFS 挂载状态。** macOS 验证两个新增原生入口，审核函数总数为 25，闭合两处剩余引用。文件系统挂载待实机验证。
 - **OS4 ADT 交接（L1/L4 主机子项）。** 板级 DTS 使用 `OS4.0.2.0.XNBCNXM` `xbl_config.img` `0x1367c` 中有来源的 256 MiB `Kernel` 窗口 `[0xa8000000, 0xb8000000)`，并采用实机 `CNTFRQ_EL0=19,200,000 Hz`。iPhone Profile 启用 64 个 DarwinBoot 排除区间槽与 loader-inputs 记录。`scripts/build-shennong-iphone-adt.py` 生成 13,948 字节 ADT，DTB SHA-256 `ebc5be56…`；41 项主机测试通过。该结果不证明实际 initrd 位置或真机启动。

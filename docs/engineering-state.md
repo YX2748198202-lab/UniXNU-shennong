@@ -1,7 +1,17 @@
 # UniXNU-shennong 工程状态
 
+- **PR #100 记录检查修复（628accb，2026-12-13，北京时间）。** profile.toml 的 production prelink roots 变更已补入 packaging 领域 findings。远端源分支 codex/shennong-image4-provider 已核对为 628accbf4ef2b1ac0c1744e2f22069d93872cc42，PR #100 的 Ubuntu/macOS 配置和 Porting record 检查全部成功，PR 仍为 Open Draft，main 仍为 7c5ac4660c2bf180706c77db6de15956e33b08f5。本修复不改变严格预链接门槛，也没有生成正式内核或进行真机测试。
+
+
 ## iPhone 24A446 正式内核接力
 
+- **预链接输入配置化（`62b3c129`）。** 四个 production roots 已从脚本常量迁入固定 24A446 Profile 的 `[kernel.prelink].roots`，严格门禁保持不变。该改动不解除 unresolved，不生成 production kernel，也未进行真机测试。
+
+- **正式 production 预链接复验（Run `49090983778`）。** 提交 `62b3c129d2849789c90b6112f5fa3b744445b366` 的 macOS Runner 在严格步骤确认 roots 配置已生效。闭包为 22 项，初始未解析 146 项，已有审核映射后剩余 9 项，报告为 `candidate_written=false`、`runtime_qualified=false`，退出码 1。源码输入 SHA-256 为 `7b8862d7d368c25196d29323b6e9d1263e0242a7b9c376ebe2cde273149e7596`，reference SHA-256 为 `311f032e973ec06908a45e37b38735afee6d233574be485d8258795584326e4c`。这次仍未生成正式内核、Payload 或真机候选。
+
+- **严格预链接诊断工件（Run `49093003902`）。** 提交 `2da65a23e19e07a0a9056be69dc320f97fb15d82` 的 macOS Runner 完成源码构建和入口审核，预链接退出 1，工件 `16668031826` 已成功上传。`kernel.reviewed.json` 的 9 个最终目标是 AppleARMPlatform 的 `0xfffffff00ad3c5b8`、`0xfffffff00ad45084`、`0xfffffff00b2ab224`，AppleARMWatchdogTimer 的 `0xfffffff007044478`，Image4 的 `0xfffffff00b11beac`、`0xfffffff00b11bf24`、`0xfffffff00b11bf90`、`0xfffffff00b11bfb0`，以及 AppleImage4 的 `0xfffffff00b4182c8`。`candidate_written=false`、`runtime_qualified=false`，没有正式内核或真机候选。
+
+- **当前接力点（2026-12-13，北京时间）。** PR #100 源分支提交 `bb9cb803fe43fa8360d342a740f02a16a77b7551` 已由 macOS Runner `49079630773` 验证独立 `kernel-entry` 构建的血缘清单和 GitHub Actions 工件上传。工件中的源代码 Kernel Entry 为 25,724,808 字节，SHA-256 `45cb5f9112ae82048e280d7ce51b85aa7592876737a6f0ddc8f4f2dfd23318f7`。该候选仍标记为源代码入口、未严格预链接、未通过运行时资格检查、未做真机测试。正式生产路径仍有 9 个未解析目标，`candidate_written=false`、`runtime_qualified=false`。`main` 保持 `7c5ac4660c2bf180706c77db6de15956e33b08f5`，本提交尚未合入 `main`。
 - **当前（2026-12-12，北京时间）。** Bring-up 第 5 阶段 Kernel Entry。PMGR 两处原生入口已由 macOS Runner 48834869272 复验，严格预链接从 11 降到 9，仍未生成正式镜像，当前路线真机测试次数为 0。预链接清单 `88c01ffe3014c0d7b694a290d1a47c768108d554` 与 watchdog 证据提交 `1137519b24aee2b070cbb879ea0a5c77000595c9` 已合入 `main`。PR #96 的远端合并提交为 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb`，PR #98 的远端合并提交为 `f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，父提交和文件树均已核对。
 - **验证级别。** L3 源码构建子项通过。首个正式候选仍等严格 fileset 发射，详情见 [预链接阻塞](#24a446-严格预链接阻塞2026-12-12)。
 
@@ -78,6 +88,8 @@ python3 scripts/build-shennong-uefi-fv.py \
 基线 `31e303aa`。运行 `python3 scripts/build-shennong-iphone-bootimg.py --help` 查看输入。入口要求预链接报告无未解析项或桩，并用固定 DarwinBoot 解析实际 fileset。板级 FD 报告必须匹配同一 DarwinBoot 版本。最终从 Android 包取出 FAT 后回读 `kernel.macho` 和 `kernel.macho.adt`，以内核解析报告以及 `--board-adt` 指定的独立板级 ADT 产物校验 FAT 和 Payload 报告。`--board-adt` 使用 `build-shennong-iphone-adt.py` 的输出，不从待验 FAT 提取。输出报告中 `initrd_runtime_layout_verified` 和 `hardware_tested` 均为 false。2026-12-12，基线 `da35a19`：实 FAT 负例中，替换 ADT 后再同步改写报告摘要，仍被独立板级 ADT 校验拒绝；验证为 L4 主机子项，不产生正式 Payload。
 
 源码提交 `1af9f16379cc3e631aaa5443572a3d49340a71b8`。PR #99 首次 CI 失败可用 `python3 "$UNIXNU_SOURCE/scripts/porting-record.py" check --device . --base f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0` 复现，退出 1。`scripts/check-iphone-payload.py` 同时归属封装与 iOS 用户态，后者当时缺少本次变更的证据。两处均关联实际变更提交后，以同一基线执行 `scripts/check-host.sh "$UNIXNU_SOURCE" "$OUTPUT" f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，14 个领域与 46 项测试通过，退出 0。
+
+[PR #99](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/99) 的 Porting Record、Ubuntu 和 macOS 检查均通过。远端 `main` 合入 `7c5ac4660c2bf180706c77db6de15956e33b08f5`，其第二父提交为 `3a2085332a7812a27b30b3710e0f838a2e457bf5`，文件树一致。WSL Git 默认代理连接超时（退出 128）。本次用 `git -c http.proxy= fetch --no-tags origin refs/heads/main:refs/remotes/origin/main` 拉取并快进。
 
 - **L4 主机结果。** 使用 #79 的实际板级 FD 和匹配 OS4 的 DTB，将 48 MiB FAT 测试夹具装入 Android v0。两次独立封装逐字节一致，输出 51,888,128 字节，SHA-256 `0e5e43dff3ff8c5726ddcce0043a4a737c530022a012fcbc91323ffe62aa6d67`。AOSP `unpack_bootimg.py` 独立回读的 ramdisk 与输入一致。旧空 ramdisk H1 文件可逐字节重现。测试 FAT 的内核和 ADT 均为测试字节。正式 24A446 内核镜像仍未生成。
 - **交付核验。** [PR #80](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/80) 已合入。GitHub API 核验 `main` 为 `b360502ca77e484563a5e7b404be056e1ef392f9`，包含交付提交 `fafd770fff6284f04905fe0077a22c85bf1c4811`，文件树一致。 首次 CI 指出共用封装器还需在 firmware 领域登记证据。修正后 14 个领域通过，Ubuntu 和 macOS 的配置检查成功。本地运行 `bash scripts/check-host.sh` 通过 40 项测试。清除单命令代理设置后 Git 推送成功。合入 API 的代理请求遇到 TLS 错误，直连完成合入及 SHA 核验。
@@ -173,6 +185,10 @@ python3 scripts/build-shennong-uefi-fv.py \
 - **绑定复验。** 严格预链接校验 212 字节原生函数的指令形状、八个命名引用及同一原生 zone 创建映射。固定供体门禁核对 87 个函数、18 个认证导入和七个认证方法槽。主机负例更改分支目标或删除检查均被拒绝。区间检查的公开声明使用 Clang overloadable，主机 iOS ARM64e 符号测试确认其 Mach-O 拼写为 `__Z22mach_vm_range_containsPK13mach_vm_rangey`。2026-12-09 23:51 北京时间，对 `61af1e0c2af12dc4b680e49dcff05d97f2681812` 的 macOS 构建通过源码编译、链接与入口审核。86 个显式原生函数绑定全部通过，包含 `_zone_require_ro`。严格预链接 12 → **11**，退出 1，`candidate_written=false`、`runtime_qualified=false`。剩余为 AppleARMPlatform 3、PMGR 2、watchdog 数据 1、Image4/AppleImage4 5。预链接输入为 24,373,688 字节，SHA-256 `0db85644d74e3188fe4bf0dd38577a97296c540d3138274560c38b637e3348eb`。封印 XNU SHA-256 `deb870c0e3b836ce5f19dfcb86b047e64259f91c6087f9b7cdc25c734958c519`。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764) [PR #94](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/94)
 - **ApplePMGR 依赖。** 同一供体中，PMGR 的两个 IA 槽 `0xfffffff0080e3a58` 和 `0xfffffff0080e3a60` 分别指向 `0xfffffff00abffae8` 与 `0xfffffff00abff7fc`。两段代码根据 `w0/w1` 在同一组 88 字节记录中查找匹配项，然后操作共享同步状态。两条路径均涉及中断屏蔽和等待事件，其中一条还唤醒线程。首个待核验项是这组记录的初始化与调用方要求的同步语义。目标平台上的等价实现仍为 UNKNOWN。
 - **Image4 依赖。** 固定供体 `com.apple.security.Image4` 的四个认证槽 `0xfffffff0083ae8b0–0xfffffff0083ae8c8` 分别指向两条参数检查入口和两个 TXM 请求入口。前两条的正常分支也经内部函数到达同一 TXM 请求分发器 `0xfffffff00b11bfe0`。`com.apple.security.AppleImage4` 槽 `0xfffffff008074e80` 到达 `txm.c` 的 unsupported AppleImage4 interface 失败路径。公开 XNU `ac9718fb` 的 `bsd/kern/code_signing/txm.c:1630–1668` 区分 monitor 所有的存储与 nonce 操作。继续核对可用的原生 monitor 后端，保留现有校验条件。
+
+固定 UniXNU `e7bddb9` 的 `patches/xnu-12377/bcm2837-machine-config.patch:192` 对本次 macOS 日志中的 `DEVELOPMENT_ARM64_BCM2837` 定义 `NO_MONITOR`。固定 XNU `ac9718fb` 的 `bsd/sys/code_signing_internal.h:43–56` 按 SPTM、PMAP_CS 和普通 XNU 选择后端。`bsd/kern/code_signing/xnu.c:182–189` 使用普通内核静态存储，`369–387` 的普通 XNU 区域移交和 trap 路径会 panic。这两项行为无法为已确认的供体 TXM 请求提供等价实现。严格预链接在同一次原生 Mach-O 输入中输出 `native_image4_linked_symbols`，记录实际存在的存储和 trap 入口。macOS 48985132410（源码 `042ddf0e5f3d15299fcfa9afeb453bac9d2cea87`）确认实际原生只定义 `kernel` 和 `xnu` 的 `storage_data`、`monitor_trap`，无 TXM/PPL 的这两项定义。源码输入为 Runner 的 `iphone-kernel/shennong/ios-27.0.1-24A446-iphone16pro/shennong/kernel/kernel.macho`，24,373,688 字节，SHA-256 `89f3d1188139025143863d8e509fa8a45000b1f988a99a9b49ba37d04af31e65`。入口和 4 KiB TCR 核验通过；严格闭包为 22，仍余表中 9 项。
+
+以本地相同 SHA 的供体核对 `OSBundleLibraries`：仅 APFS 就带入 20 项（含 AppleARMPlatform、watchdog 和两种 Image4）；仅 AMFI 带入 19 项。删除顶层安全根不能解除这些传递依赖，保留生产根和严格门禁。固定 `arm64e-threaded-starts.patch:8–17` 支持不依赖集合构建器的 standalone 链接；固定 DarwinBoot 的 `ParseKernel` 支持 `MH_EXECUTE`。`kernel_target=kernel-entry` 独立构建、检查已封印的 ARM64e Mach-O、未定义符号、threaded starts、初始 4 KiB TCR 和固定 DarwinBoot 解析器。该目标只覆盖 DarwinBoot 交接及早期 XNU，尚不允许派生生产 Payload，不声明 Mach/BSD、APFS、签名服务或 iOS 用户态成功。首次 Runner 输出待核验。
 
 #### OS4 Kernel 窗口与 ADT（2026-12-09，北京时间）
 
