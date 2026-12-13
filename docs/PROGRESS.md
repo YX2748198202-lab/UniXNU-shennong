@@ -1,9 +1,12 @@
 # UniXNU-shennong 进度
 
-- **PR #100 记录检查修复（628accb，2026-12-13，北京时间）。** porting.toml 的 production prelink roots 变更已同步到 packaging 领域，避免把 profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml 的记录改动漏记。本地 porting-record、scripts/check-host.sh 和 50 项测试通过，远端 PR #100 的 Ubuntu/macOS 配置与 Porting record 检查全部成功。源分支已核对为 628accbf4ef2b1ac0c1744e2f22069d93872cc42，main 仍为 7c5ac4660c2bf180706c77db6de15956e33b08f5。这是记录与 CI 修复，不生成正式 production kernel、Payload 或真机候选。
+## 当前接力点（2026-12-14，北京时间）
 
+- **阶段 5，L3 子项。** [PR #101](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/101) 从已核验的 `main` 合并提交 `99202edd4434b2a6d20d55c1ee0fc618a92ecd14` 开发。正式 24A446 在 `576f7d1`、`b547fe1`、`c8ef5d6`、`c85e8b9` 依次核验 watchdog 数据槽、立即 IPI、AppleImage4 存储及平台 RPC，严格预链接剩余项为 8、7、6、5。55 项主机测试和 14 个结构化领域通过。[哈希与构建记录](engineering-state.md#正式-arm64e-构建与验收)
+- **失败边界。** [macOS 运行 49139843135](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135) 严格预链接退出 1，源码输入 `62d7fa00caac7c7b3a3ca74286c742aa6ea790e7f5815fb353faa41492f6ff20`。闭包 22 项。正式 Fileset、完整 Payload、24A446 真机启动、认证根卷、BSD 和原生用户态均未验收。未操作手机。旧 21H461 记录单列，双窗口发布和认证失败的原始材料不完整。
+- **下一步。** 查证 SM8650 平台休眠回调和唤醒恢复契约，并核实 Image4_V2 四个 TXM 请求的类型、错误语义及可用后端。已排除直接映射到普通 XNU 的 panic 路径。[具体证据](engineering-state.md#实现和未验证部分)
 
-## 当前接力点（2026-12-13，北京时间）
+## 2026-12-13 及此前的主机构建记录
 
 - **预链接 roots 已配置化（`62b3c129`，L3 主机构建复验）。** `scripts/check-iphone-prelink.py` 不再维护独立的 roots 常量，四个 production roots 现在来自固定 `profiles/os/ios-27.0.1-24A446-iphone16pro/profile.toml` 的 `[kernel.prelink].roots`，预链接摘要也记录实际 roots。重复或空 roots 会被拒绝。该改动改善构建血缘和审计，不减少 unresolved，不生成候选，也没有进行真机测试。`scripts/check-host.sh` 在固定 UniXNU commit `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2` 上通过 14 个 Porting Record 领域和 50 项测试；本轮 roots 单测均通过，`git diff --check` 通过。
 
@@ -15,7 +18,7 @@
 
 - **PMGR 主机复验通过，严格预链接 11 → 9。** [macOS 48834869272](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48834869272) 完成源码编译、链接与入口审核，两个 XNU 供电请求原生入口均通过，剩余 8 个函数入口与 1 项数据引用。严格预链接退出 1，未输出正式候选；本路线真机仍为 0 次。预链接与 watchdog 证据已连续合入 `main`。PR #96 的远端合并提交为 `72d2641d1994ebad9eec371c7d9f1af87b8e1adb`，PR #98 的远端合并提交为 `f3e4e24e5b3d7fce1d4dc14d1a06b6ee51e3a5c0`，两次均已核对父提交和文件树。
 
-- **严格预链接阻塞。** AppleARMPlatform 3 处、watchdog 数据 1 处、Image4/AppleImage4 5 处。固定供体的直接分支及诊断字符串将 AppleARMPlatform RPC 范围缩小到用户态平台函数分派。公开 XNU 的普通平台函数采用不同参数和转发规则。Image4 的四个目标均到达供体监视器分派，原生后端等价性仍待核验。watchdog 数据目标回读为只读 `__const` 符号，两个链式引用落入 WatchdogTimer 与 ProcessorTrace 的 `__got`，没有可写等价对象。GIC/Apple IPI 回读确认 ArmCpu 使用 DT affinity 生成 GICv3 SGI1R，供体使用 Apple 专用 IPI 系统寄存器，未绑定同名入口。Image4 四个入口归并到供体监视器分派，AppleImage4 存储入口落入 TXM 不支持分支，仍无板级安全后端证据。macOS 48985132410 已完成 ARM64e 原生重编、链接与入口核验，严格预链接仍有 9 项。原生输入只链接普通 XNU 的 Image4 路径，没有 TXM/PPL 符号；普通 XNU trap 会 panic。生产保留四个根，另用独立 `kernel-entry` 构建验证完整源码内核的早期入口。阶段目标不导入供体 Kext，也不验证根卷或用户态。[清单与验证边界](engineering-state.md#24a446-严格预链接阻塞2026-12-12)
+- **12 月 13 日预链接快照。** AppleARMPlatform 3 处、watchdog 数据 1 处、Image4/AppleImage4 5 处。固定供体的直接分支及诊断字符串将 AppleARMPlatform RPC 范围缩小到用户态平台函数分派。公开 XNU 的普通平台函数采用不同参数和转发规则。Image4 的四个目标均到达供体监视器分派，原生后端等价性仍待核验。watchdog 数据目标回读为只读 `__const` 符号，两个链式引用落入 WatchdogTimer 与 ProcessorTrace 的 `__got`，没有可写等价对象。GIC/Apple IPI 回读确认 ArmCpu 使用 DT affinity 生成 GICv3 SGI1R，供体使用 Apple 专用 IPI 系统寄存器，未绑定同名入口。Image4 四个入口归并到供体监视器分派，AppleImage4 存储入口落入 TXM 不支持分支，仍无板级安全后端证据。macOS 48985132410 已完成 ARM64e 原生重编、链接与入口核验，严格预链接仍有 9 项。原生输入只链接普通 XNU 的 Image4 路径，没有 TXM/PPL 符号；普通 XNU trap 会 panic。生产保留四个根，另用独立 `kernel-entry` 构建验证完整源码内核的早期入口。阶段目标不导入供体 Kext，也不验证根卷或用户态。[清单与验证边界](engineering-state.md#24a446-严格预链接阻塞2026-12-12)
 
 - **上一轮 AMFI 构建。** 12 月 9 日 23:51 北京时间，macOS 通过源码编译、链接和入口审核。严格预链接 12 → **11**（10 个函数入口、一项数据目标），依赖闭包仍为 22 项，退出 1。结果为 `candidate_written=false`、`runtime_qualified=false`。正式镜像尚未生成，本路线真机 0 次。 [macOS 48338113764](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/48338113764)
 - **AMFI 只读分配区。** 首次原生门禁拒绝了绑定。修正区间检查符号后，macOS 核验 `_zone_require_ro` 的只读范围、原生页大小对齐、zone ID 和 panic 路径，以及配套的原生 `_zone_create_ro`。AMFI 使用创建返回的 ID。经 [PR #94](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/94) 交付，验证提交为 `61af1e0c2af12dc4b680e49dcff05d97f2681812`。

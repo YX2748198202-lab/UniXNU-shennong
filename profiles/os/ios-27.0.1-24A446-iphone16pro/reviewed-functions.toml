@@ -656,9 +656,16 @@ sha256 = "e37bb876a143b7c26fe4dc63ef894e1dd493c42256d42ceb3867d1303f5a51aa"
 source = "iokit/Kernel/IOInterruptController.cpp:336-360, iokit/IOKit/IOInterruptController.h:46-58,79-104 and config/IOKit.exports:1139-1140 at ac9718fb"
 method = {donor_owner = "com.apple.driver.AppleARMPlatform", donor_table = 0xfffffff007efcab0, native_table_symbol = "__ZTV21IOInterruptController", offset = 0x570, diversity = 29888}
 
-# Do not bind _ml_cpu_signal to the donor bytes. Native XNU without HAS_IPI
-# panics there, while the donor writes Apple's fixed IPI sysregs. ArmCpu's
-# standard GIC SGI path is reached through PE_cpu_signal instead.
+# Immediate physical IPI only. AppleARMPlatform loads w0 before calling
+# 0xfffffff00864b41c through the authenticated import below. The native
+# adapter dispatches via registered IOCPU objects and never issues Apple MSRs.
+[[function]]
+symbol = "_shennong_signal_cpu"
+address = 0xfffffff00ad45084
+size = 60
+sha256 = "b2abba24172aa23b5c8b4a6573d9aa3f23a7a0a65a3328d891d0ff84d882bac8"
+source = "XNU ac9718fb osfmk/arm64/machine_routines.c:221-263,1415-1425,1669-1681, osfmk/arm/cpu_common.c:496-531, iokit/Kernel/IOCPU.cpp:119-125 and ArmCpu 5f370269 ArmCpu.cpp:662-673,888-915"
+imports = [{owner = "com.apple.driver.AppleARMPlatform", site = 0xfffffff007f0c198, key = 0, diversity = 0, address_diversity = 1}]
 
 # APFS passes a zone or zone view and the object to release. The donor
 # zeroes the element, then tail-calls its allocator with zone/stats/element/size.
@@ -764,3 +771,25 @@ size = 856
 sha256 = "e0c3e9d9159c423c90b8ac5bb716871673052223f06a40dd22886f14d8d71940"
 source = "osfmk/kern/sched_prim.c:7885-7902,7957-7993; osfmk/kern/processor.h:843-869; config/Private.arm64.exports:41-42 at ac9718fb. See engineering-state for donor producer and mask direction. Linkage only."
 imports = [{owner = "com.apple.driver.ApplePMGR", site = 0xfffffff0080e3a58, key = 0, diversity = 0, address_diversity = 1}]
+
+# AppleImage4's one caller passes &size and validates >=912 bytes and 8-byte
+# alignment. Use XNU's public abstraction only with its native storage backend.
+# This does not provide the four Image4_V2 monitor services.
+[[function]]
+symbol = "_kernel_image4_storage_data"
+address = 0xfffffff00b4182c8
+size = 16
+sha256 = "270e3f8691f72932d5b54c15ba75782fa0a900b4afe6ad4133552961da730434"
+source = "ac9718fb bsd/sys/code_signing.h:404-412, bsd/kern/kern_codesigning.c:1484-1498, bsd/kern/code_signing/{txm.c:1630-1640,xnu.c:178-189}. AppleImage4 checks returned bytes and pointer at 0xfffffff008fd6490."
+imports = [{owner = "com.apple.security.AppleImage4", site = 0xfffffff008074e80, key = 0, diversity = 0, address_diversity = 1}]
+consumer = {call = 0xfffffff008fd648c, context_sha256 = "8026b94071f80d6bddbbb1d7974173d08a490bc9b35c1802e9592e281376fdcb"}
+
+# 24A446 __LINKEDIT SymbolsSets com.apple.kpi.iokit exports the six-argument
+# IOService::CallPlatformFunction(OSString*,bool,OSDictionary*,OSDictionary**,OSDispatchMethod).
+[[function]]
+symbol = "_shennong_call_platform_function"
+address = 0xfffffff00b2ab224
+size = 480
+sha256 = "3f21607e62db53e169f450e71e5709d99c453f12a5b7660017fe5b0217d36d94"
+source = "AppleARMPlatform authenticated import, request/reply constants and type checks at 0xfffffff00b2ab224. XNU ac9718fb iokit/IOKit/IORPC.h:176-235, IOUserServer.cpp and DriverKit IOService.iig CopyProperties/SetProperties."
+imports = [{owner = "com.apple.driver.AppleARMPlatform", site = 0xfffffff007f0c090, key = 0, diversity = 0, address_diversity = 1}]

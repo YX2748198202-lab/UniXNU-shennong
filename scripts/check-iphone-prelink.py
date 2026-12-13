@@ -332,6 +332,43 @@ def authenticated_method_slot(image, fixups, table, offset, target, metadata):
             and fixups.get(table + offset) == (target, *metadata))
 
 
+def verify_image4_storage_caller(consumer, entry):
+    from kc_image import scan
+
+    call = entry['consumer']['call']
+    code = consumer.read(call - 20, 88)
+    if hashlib.sha256(code).hexdigest() != entry['consumer']['context_sha256']:
+        raise ValueError('AppleImage4 storage argument or response checks changed')
+    calls, _, _ = scan(code, call - 20)
+    targets = [target for site, target, linked in calls if site == call and linked]
+    if len(targets) != 1:
+        raise ValueError('Missing AppleImage4 storage call')
+    stub, = targets
+    section = consumer.section(stub)
+    _, refs, _ = scan(consumer.read(stub, 16), stub)
+    if (not section or section['name'] != '__auth_stubs'
+            or (stub + 4, entry['imports'][0]['site'], 'add') not in refs):
+        raise ValueError('AppleImage4 storage call does not use the reviewed import')
+
+
+def image4_storage_error(native, wrapper, locations, starts):
+    """Check the public storage API forwards to the pinned XNU backend."""
+    from kc_image import scan
+
+    providers = locations.get('_xnu_image4_storage_data', set())
+    if len(providers) != 1 or any(locations.get(f'_{p}_image4_storage_data') for p in ('ppl', 'txm')):
+        return 'expected the unique XNU Image4 storage provider'
+    provider, = providers
+    index = bisect_right(starts, wrapper)
+    if provider == wrapper or provider not in starts or index == len(starts):
+        return 'missing distinct Image4 storage implementation'
+    body = native.read(wrapper, starts[index] - wrapper)
+    calls, _, _ = scan(body, wrapper)
+    if [target for _, target, _ in calls] != [provider]:
+        return 'kernel_image4_storage_data does not dispatch directly to XNU'
+    return None
+
+
 def reviewed_donor_functions(config, donor, donor_kernel, selected=None):
     from kc_image import Image
 
@@ -370,6 +407,8 @@ def reviewed_donor_functions(config, donor, donor_kernel, selected=None):
                     or site % 8 or site + 8 > consumer_slot['va'] + consumer_slot['size']
                     or donor_fixups.get(site) != expected):
                 raise ValueError(f"{symbol}: reviewed donor authentication import differs in {anchor['owner']}")
+        if symbol == '_kernel_image4_storage_data':
+            verify_image4_storage_caller(Image(donor.data, donor.entries['com.apple.security.AppleImage4'][1]), entry)
         method = entry.get('method')
         if method is not None:
             if donor_fixups is None:
@@ -448,6 +487,11 @@ def bind_reviewed_functions(config, donor, donor_kernel, native, pairing, missin
             if len(tables) != 1 or not authenticated_method_slot(
                     native, native_fixups, next(iter(tables)), offset, target, metadata):
                 unavailable[symbol] = 'unique native authenticated method slot was not verified'
+                continue
+        if symbol == '_kernel_image4_storage_data':
+            error = image4_storage_error(native, target, locations, ordered_starts)
+            if error:
+                unavailable[symbol] = error
                 continue
         review = entry.get('native_body')
         if review is not None:
@@ -560,6 +604,75 @@ def bind_reviewed_vfs_smr(config, donor, donor_kernel, native, pairing, missing)
     return [symbol], {}
 
 
+def verify_watchdog_import(config, donor, kernel):
+    """Verify the release donor's *slot*, not the null callback value it contains."""
+    from kc_image import Image, scan
+
+    if hashlib.sha256(donor.data).hexdigest() != config['kernelcache_sha256']:
+        raise ValueError('Watchdog review uses a different KernelCache')
+    address, slot, pc = (config[name] for name in ('address', 'slot', 'registration'))
+    owner = Image(donor.data, donor.entries['com.apple.driver.AppleARMWatchdogTimer'][1])
+    section, got = kernel.section(address), owner.section(slot)
+    fixups = donor.fixups()
+    if (not section or (section['segment'], section['name']) != ('__TEXT', '__const')
+            or address % 8 or address + 8 > section['va'] + section['size']
+            or kernel.read(address, 8) != bytes(8) or address in fixups
+            or not got or (got['segment'], got['name']) != ('__DATA_CONST', '__got')
+            or slot % 8 or slot + 8 > got['va'] + got['size']
+            or fixups.get(slot) != (address, 0, None, None, None)):
+        raise ValueError('Reviewed watchdog import or panic slot differs')
+    code = owner.read(pc, 0x70)
+    _, refs, _ = scan(code, pc)
+    if (hashlib.sha256(code).hexdigest() != config['registration_sha256']
+            or (pc + 0x44, slot, 'ldst') not in refs):
+        raise ValueError('Watchdog panic registration differs')
+
+
+def native_panic_hook(native):
+    """Only a writable, initialized DEVELOPMENT/DEBUG callback has the reviewed ABI."""
+    names = ('_PE_arm_debug_panic_hook', '_PE_arm_panic_hook', '_PE_panic_hook')
+    locations = {name: [] for name in names}
+    for address, symbols in native.symbols().items():
+        for name in symbols:
+            if name in locations:
+                locations[name].append(address)
+    if any(len(values) != 1 for values in locations.values()):
+        return None, f'expected unique panic symbols: {locations}'
+    slot, initial, dispatch = (locations[name][0] for name in names)
+    section = native.section(slot)
+    if (not section or (section['segment'], section['name']) != ('__DATA', '__data')
+            or slot % 8 or slot + 8 > section['va'] + section['size']):
+        return None, 'panic hook is not a writable aligned data slot'
+    starts = set(native.function_starts())
+    if initial == dispatch or not {initial, dispatch} <= starts:
+        return None, 'panic callback or dispatcher lacks a distinct function entry'
+    # Clang arm64e __builtin_ptrauth_type_discriminator(void (*)(const char *))
+    # equals the PACIA discriminator in the pinned watchdog registration.
+    fixup = native.fixups().get(slot)
+    if fixup != (initial, 1, 0, 0x2abe, 0):
+        return None, f'panic initializer or pointer authentication differs: {fixup}'
+    return slot, None
+
+
+def bind_watchdog_hook(config, donor, kernel, native, pairing, missing):
+    from fileset_emit import validate_map
+
+    key = hex(config['address'])
+    if key not in missing:
+        return [], {}
+    validate_map(donor.data, native.data, pairing)
+    verify_watchdog_import(config, donor, kernel)
+    if key in pairing['data'] or key in pairing['functions']:
+        raise ValueError(f'Refuse to overwrite an existing binding at {key}')
+    symbol = '_PE_arm_debug_panic_hook'
+    slot, error = native_panic_hook(native)
+    if error:
+        return [], {symbol: error}
+    pairing['data'][key] = {'native': hex(slot), 'name': symbol,
+                            'how': 'reviewed-watchdog-panic-hook'}
+    return [symbol], {}
+
+
 def verify_darwinboot_candidate(upstream, path, report):
     """Check strict emission and the production parser without qualifying runtime."""
     if (report.get('format') != 'MH_FILESET' or report.get('mapping_complete') is not True
@@ -614,6 +727,7 @@ def main():
         parser.error("UniXNU revision differs from upstream.rev")
     functions_path = ROOT / 'profiles/os' / PROFILE / 'reviewed-functions.toml'
     functions_config = tomllib.loads(functions_path.read_text())
+    hook_config = tomllib.loads(functions_path.with_name('panic-hook.toml').read_text())
     if args.verify_reviewed_donor_only:
         sys.path.insert(0, str(upstream / 'kits/XnuPrelink'))
         from kc_image import Image
@@ -622,10 +736,11 @@ def main():
             donor = Image(args.kernelcache.read_bytes())
             _, offset = donor.entries['com.apple.kernel']
             kernel = Image(donor.data, offset)
+            verify_watchdog_import(hook_config, donor, kernel)
             entries = list(reviewed_donor_functions(functions_config, donor, kernel))
         except (KeyError, OSError, ValueError, struct.error) as error:
             parser.error(str(error))
-        print(json.dumps({'reviewed_donor_functions': len(entries),
+        print(json.dumps({'reviewed_watchdog_import': True, 'reviewed_donor_functions': len(entries),
                           'authenticated_imports': sum(len(entry.get('imports', ())) for entry in entries),
                           'authenticated_method_slots': sum('method' in entry for entry in entries)}))
         return 0
@@ -735,6 +850,8 @@ def main():
                     globals_config, original, donor_kernel, native_image, pairing, missing)
                 accepted_functions, unavailable_functions = bind_reviewed_functions(
                     functions_config, original, donor_kernel, native_image, pairing, missing)
+                accepted_hook, unavailable_hook = bind_watchdog_hook(
+                    hook_config, original, donor_kernel, native_image, pairing, missing)
                 accepted_smr, unavailable_smr = bind_reviewed_vfs_smr(
                     smr_config, original, donor_kernel, native_image, pairing, missing)
             except (ValueError, struct.error) as error:
@@ -747,7 +864,9 @@ def main():
                               'unavailable_function_bindings': unavailable_functions}), flush=True)
             print(json.dumps({'verified_vfs_smr': accepted_smr, 'unavailable_vfs_smr': unavailable_smr}),
                   flush=True)
-            if accepted or accepted_globals or accepted_functions or accepted_smr:
+            print(json.dumps({'verified_watchdog_hook': accepted_hook,
+                              'unavailable_watchdog_hook': unavailable_hook}), flush=True)
+            if accepted or accepted_globals or accepted_functions or accepted_smr or accepted_hook:
                 reviewed_map = output_dir / 'kernel.reviewed.map.json'
                 reviewed_output = output_dir / 'kernel.reviewed.macho'
                 reviewed_map.write_text(json.dumps(pairing, indent=2) + '\n')

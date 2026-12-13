@@ -29,12 +29,12 @@ mkdir -- "$out"
 cp -R "$repo/profiles/os/$profile" "$upstream/profiles/os/$profile"
 common=(-D "$repo" --out "$out" --os "$profile")
 "$upstream/unixnu" defconfig shennong_defconfig "${common[@]}"
-"$upstream/unixnu" status "${common[@]}" --json >"$out/resolved.json"
+"$upstream/unixnu" status "${common[@]}" --json >"$out/initial.json"
 
 armcpu="$upstream/drivers/ArmCpu"
 armcpu_pin=5f3702697ed80fd2e98594de1af7e32b4b77b08b
 test "$(git -C "$armcpu" rev-parse HEAD)" = "$armcpu_pin"
-python3 - "$out/resolved.json" <<'PY'
+python3 - "$out/initial.json" <<'PY'
 import json
 from pathlib import Path
 import sys
@@ -59,8 +59,35 @@ mkdir "$out/ArmCpu"
 git -C "$armcpu" archive "$armcpu_pin" | tar -x -C "$out/ArmCpu"
 git -C "$out/ArmCpu" apply "$repo/patches/armcpu/no-platform-sleep-provider.patch"
 
+# Use the final config and the very same patched module for status and build.
+common+=(--local-module "driver:ArmCpu=$out/ArmCpu")
+"$upstream/unixnu" status "${common[@]}" --json >"$out/resolved.json"
+python3 - "$out/resolved.json" "$repo/profiles/os/$profile/profile.toml" <<'PY'
+import json
+from pathlib import Path
+import sys
+import tomllib
+
+path, profile = map(Path, sys.argv[1:])
+resolved = json.loads(path.read_text())
+expected = tomllib.loads(profile.read_text())
+board = resolved["board"]
+if (board["os"]["name"] != expected["os"]["name"] or board["arch"]["name"] != "arm64e"
+        or board["kernel"]["prelink"] != expected["kernel"]["prelink"]):
+    sys.exit("Unexpected iPhone profile or prelink inputs")
+modules = {(m["kind"], m["name"]): m for m in resolved["modules"]}
+cpu = modules["driver", "ArmCpu"]
+if not cpu["local"] or Path(cpu["path"]).resolve() != (path.parent / "ArmCpu").resolve():
+    sys.exit("ArmCpu does not resolve to the patched source")
+if modules["refer", "xnu"]["pin"] != expected["os"]["xnu_revision"]:
+    sys.exit("Resolved XNU source differs from iPhone Profile")
+if 'CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' not in Path(resolved["config_path"]).read_text().splitlines():
+    sys.exit("Missing source crypto bootstrap")
+print("Resolved iPhone XNU", modules["refer", "xnu"]["pin"], "with local ArmCpu and roots",
+      board["kernel"]["prelink"]["roots"])
+PY
 XNU_KERNEL_CHAINED_FIXUPS="$chained_fixups" "$upstream/unixnu" build kernel "${common[@]}" \
-  --local-module "driver:ArmCpu=$out/ArmCpu" --skip-prelink -j "$(sysctl -n hw.logicalcpu)"
+  --skip-prelink -j "$(sysctl -n hw.logicalcpu)"
 python3 - "$out/resolved.json" "$chained_fixups" <<'PY'
 import hashlib
 import json
