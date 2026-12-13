@@ -162,3 +162,13 @@ jobs:
         shell: bash
         run: |
           python scripts/check-iphone-prelink.py "$RUNNER_TEMP/UniXNU" "$RUNNER_TEMP/iphone-kernel"
+
+      - name: Upload strict prelink diagnostics
+        if: ${{ always() && env.KERNEL_TARGET == 'production' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios27-arm64e-strict-prelink-${{ github.sha }}
+          path: ${{ runner.temp }}/iphone-kernel/strict-prelink/
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 14
