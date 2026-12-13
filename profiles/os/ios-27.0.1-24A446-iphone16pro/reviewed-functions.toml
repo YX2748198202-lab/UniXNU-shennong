@@ -803,3 +803,13 @@ size = 352
 sha256 = "96760776384a8ee4cdf01a6fd4b995b7981bbf772dcbb34ac91bd5087b96ef78"
 source = "24A446 AppleARMPlatform tail branch through 0xfffffff00864b3fc. XNU ac9718fb osfmk/arm/cpu_data_internal.h:233, arm64/cpu.c:1022-1160 and arm/arm_init.c:710. Requires the paired ArmCpu 5f370269 timed sleep provider."
 imports = [{owner = "com.apple.driver.AppleARMPlatform", site = 0xfffffff007f0c188, key = 0, diversity = 0, address_diversity = 1}]
+
+# ApplePMGR subtracts elapsed ticks from mach_continuous_time() and passes
+# that timestamp to the same object invalidated by ml_arm_sleep.
+[[function]]
+symbol = "_ml_set_reset_time"
+address = 0xfffffff00ad44a38
+size = 16
+sha256 = "e98ef24d119e34f4385be20c52202f32494d7f5e574a328216639fcd0fbebac7"
+source = "24A446 ApplePMGR 0xfffffff0092bf6ac-0xfffffff0092bf6b4 and sleep store at 0xfffffff00ad3c630. XNU ac9718fb osfmk/arm/machine_routines.h:763-771, arm64/cpu.c:1007-1008,1050-1051 and kern/clock.c:1726-1745."
+imports = [{owner = "com.apple.driver.ApplePMGR", site = 0xfffffff0080e3a40, key = 0, diversity = 0, address_diversity = 1}]

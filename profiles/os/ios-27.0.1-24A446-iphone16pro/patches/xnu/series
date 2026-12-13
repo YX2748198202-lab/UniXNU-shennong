@@ -7,3 +7,4 @@ arch:../../../patches/xnu-12377/darwin26-shared-region.patch
 shennong-immediate-ipi.patch
 shennong-platform-rpc.patch
 shennong-sleep.patch
+shennong-reset-time.patch
