@@ -1,0 +1,31 @@
+--- a/osfmk/arm/cpu_common.c
++++ b/osfmk/arm/cpu_common.c
+@@ -410,4 +410,27 @@
+ }
+-
++
++/* 24A446's immediate IPI import takes a physical CPU ID. Keep the XNU
++ * scheduler's signal bookkeeping intact and use the registered PE transport. */
++void shennong_signal_cpu(unsigned int phys_id);
++
++__attribute__((used, noinline)) void
++shennong_signal_cpu(unsigned int phys_id)
++{
++	boolean_t enabled = ml_set_interrupts_enabled(FALSE);
++	cpu_data_t *source = getCpuDatap();
++	int logical = ml_get_cpu_number(phys_id);
++	cpu_data_t *target = logical < 0 ? NULL : cpu_datap(logical);
++
++	/* ml_get_cpu_number masks high affinity bits. Never alias a target. */
++	if (target == NULL ||
++	    (os_atomic_load(&target->cpu_flags, acquire) & (InitState | StartedState)) != (InitState | StartedState) ||
++	    target->cpu_phys_id != phys_id || source->cpu_id == NULL || target->cpu_id == NULL) {
++		panic("shennong: immediate IPI to unregistered CPU %#x", phys_id);
++	}
++	__builtin_arm_dsb(DSB_ISHST);
++	PE_cpu_signal(source->cpu_id, target->cpu_id);
++	(void)ml_set_interrupts_enabled(enabled);
++}
++
+ static kern_return_t
+ cpu_signal_internal(cpu_data_t *target_proc,

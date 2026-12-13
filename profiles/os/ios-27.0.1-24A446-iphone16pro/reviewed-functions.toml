@@ -656,9 +656,16 @@ sha256 = "e37bb876a143b7c26fe4dc63ef894e1dd493c42256d42ceb3867d1303f5a51aa"
 source = "iokit/Kernel/IOInterruptController.cpp:336-360, iokit/IOKit/IOInterruptController.h:46-58,79-104 and config/IOKit.exports:1139-1140 at ac9718fb"
 method = {donor_owner = "com.apple.driver.AppleARMPlatform", donor_table = 0xfffffff007efcab0, native_table_symbol = "__ZTV21IOInterruptController", offset = 0x570, diversity = 29888}
 
-# Do not bind _ml_cpu_signal to the donor bytes. Native XNU without HAS_IPI
-# panics there, while the donor writes Apple's fixed IPI sysregs. ArmCpu's
-# standard GIC SGI path is reached through PE_cpu_signal instead.
+# Immediate physical IPI only. AppleARMPlatform loads w0 before calling
+# 0xfffffff00864b41c through the authenticated import below. The native
+# adapter dispatches via registered IOCPU objects and never issues Apple MSRs.
+[[function]]
+symbol = "_shennong_signal_cpu"
+address = 0xfffffff00ad45084
+size = 60
+sha256 = "b2abba24172aa23b5c8b4a6573d9aa3f23a7a0a65a3328d891d0ff84d882bac8"
+source = "XNU ac9718fb osfmk/arm64/machine_routines.c:221-263,1415-1425,1669-1681, osfmk/arm/cpu_common.c:496-531, iokit/Kernel/IOCPU.cpp:119-125 and ArmCpu 5f370269 ArmCpu.cpp:662-673,888-915"
+imports = [{owner = "com.apple.driver.AppleARMPlatform", site = 0xfffffff007f0c198, key = 0, diversity = 0, address_diversity = 1}]
 
 # APFS passes a zone or zone view and the object to release. The donor
 # zeroes the element, then tail-calls its allocator with zone/stats/element/size.
