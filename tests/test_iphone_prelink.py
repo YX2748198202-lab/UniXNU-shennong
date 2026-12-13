@@ -171,6 +171,67 @@ class IPhonePrelinkTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Pinned DarwinBoot parser exited 1'):
                 module.verify_darwinboot_candidate(upstream, path, report)
 
+    def test_panic_hook_requires_writable_initialized_arm64e_callback(self):
+        slot, callback, dispatch = 0x2000, 0x4000, 0x5000
+        symbols = {slot: ['_PE_arm_debug_panic_hook'], callback: ['_PE_arm_panic_hook'],
+                   dispatch: ['_PE_panic_hook']}
+        section = {'segment': '__DATA', 'name': '__data', 'va': slot, 'size': 8}
+        initial = (callback, 1, 0, 0x2abe, 0)
+
+        class Fixture:
+            def symbols(self):
+                return symbols
+
+            def section(self, va):
+                return section
+
+            def function_starts(self):
+                return [callback, dispatch]
+
+            def fixups(self):
+                return {slot: initial}
+
+        image = Fixture()
+        self.assertEqual(module.native_panic_hook(image), (slot, None))
+        for change in ({'segment': '__TEXT', 'name': '__const'}, {'segment': '__DATA_CONST'},
+                       {'size': 7}, {'name': '__bss'}):
+            with self.subTest(change=change), patch.dict(section, change):
+                self.assertIsNone(module.native_panic_hook(image)[0])
+        for bad in (None, (callback, 0, None, None, None), (dispatch, *initial[1:]),
+                    (callback, 1, 0, 0, 0), (callback, 1, 1, 0x2abe, 0), (callback, 1, 0, 0x2abe, 1)):
+            with self.subTest(bad=bad), patch.object(image, 'fixups', return_value={slot: bad}):
+                self.assertIsNone(module.native_panic_hook(image)[0])
+        with patch.dict(symbols, {slot + 8: symbols[slot]}):
+            self.assertIsNone(module.native_panic_hook(image)[0])
+        with patch.object(image, 'function_starts', return_value=[dispatch]):
+            self.assertIsNone(module.native_panic_hook(image)[0])
+
+    @unittest.skipUnless(os.getenv('UNIXNU_SOURCE'), 'requires pinned XnuPrelink')
+    def test_watchdog_hook_does_not_override_pairs_or_accept_wrong_inputs(self):
+        kit = str(Path(os.environ['UNIXNU_SOURCE']) / 'kits/XnuPrelink')
+        donor, native = OriginalKernelFixture(), OriginalKernelFixture()
+        donor.data, native.data = b'donor', b'native'
+        cfg = {'address': 16, 'kernelcache_sha256': hashlib.sha256(donor.data).hexdigest()}
+        pairing = {'data': {}, 'functions': {}, 'inputs': {
+            'entry': 'com.apple.kernel', 'kernelcache_sha256': cfg['kernelcache_sha256'],
+            'native_sha256': hashlib.sha256(native.data).hexdigest()}}
+        args = cfg, donor, donor, native, pairing
+        with patch.object(sys, 'path', [kit, *sys.path]):
+            self.assertEqual(module.bind_watchdog_hook(*args, set()), ([], {}))
+            with patch.dict(cfg, kernelcache_sha256='other'), self.assertRaisesRegex(ValueError, 'KernelCache'):
+                module.bind_watchdog_hook(*args, {'0x10'})
+            with patch.dict(pairing['inputs'], native_sha256='other'), self.assertRaisesRegex(ValueError, 'inputs'):
+                module.bind_watchdog_hook(*args, {'0x10'})
+            with patch.object(module, 'verify_watchdog_import'), patch.object(module, 'native_panic_hook') as hook:
+                hook.return_value = (None, 'read-only')
+                self.assertEqual(module.bind_watchdog_hook(*args, {'0x10'})[0], [])
+                self.assertFalse(pairing['data'])
+                hook.return_value = (0x2000, None)
+                module.bind_watchdog_hook(*args, {'0x10'})
+                self.assertEqual(pairing['data']['0x10']['native'], '0x2000')
+                with self.assertRaisesRegex(ValueError, 'overwrite'):
+                    module.bind_watchdog_hook(*args, {'0x10'})
+
     def test_vfs_smr_needs_object_and_both_chained_startup_entries(self):
         domain, callback, start = 0x2000, 0x4000, 0x8000
         data = struct.pack('<5Q24s', 2, 2, 0, 0, 0, b'VFS')

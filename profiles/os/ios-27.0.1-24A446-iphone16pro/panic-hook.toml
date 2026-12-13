@@ -1,0 +1,8 @@
+# 24A446 AppleARMWatchdogTimer: -panic_notify and function-panic_notify,
+# load previous hook through __got, sign callback IA/0x2abe and compare-swap.
+# Public XNU ac9718fb: pexpert/arm/hwtrace/hwtrace.c:475-479,500-504.
+kernelcache_sha256 = "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95"
+address = 0xfffffff007044478
+slot = 0xfffffff007f0dec0
+registration = 0xfffffff00864c6dc
+registration_sha256 = "4e9e851818f992a1e06a2e5a3729fc3eaa769fce0a950399d6b9b75ce2c6aa52"
