@@ -32,7 +32,7 @@ Xiaomi 14 Pro 23116PN5BC &#124; iPhone17,1 iOS 27.0.1 (24A446, ARM64e) &#124; 20
 
 ## 修复与接力
 
-- **主线。** [PR #101](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/101) 合入 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`。watchdog、IPI、Image4 存储和平台 RPC 依次复验，未解析引用 8 → 7 → 6 → 5。[源码、环境和哈希](engineering-state.md#正式-arm64e-构建与验收)
+- **主线。** [记录体系提交 `ee57f5d`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/ee57f5d65f46f01651eea1a3fd56f40ff42d6367) 已在远端 `main` 核验；主线源自 PR #101 合入 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`。watchdog、IPI、Image4 存储和平台 RPC 依次复验，未解析引用 8 → 7 → 6 → 5。[源码、环境和哈希](engineering-state.md#正式-arm64e-构建与验收)
 - **独立实验。** [草稿 #102](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/102) 已核对远端 `37fad16328809f6ea2efd23325ac495514e3418b`。实际构建源码为 `089bc2e`，不是分支头。休眠引用消失后暴露复位时间依赖，修正后只余四个 Image4_V2 入口。未合入本交付，不等于硬件唤醒成功。
 - **下一步。** 取得四项请求的接口、失败语义和可执行同等验证的后端依据。无新依据不重复构建。正式线无可启动镜像；最近的 [21H461 对照结果](engineering-state.md#历史证据的范围)不计入验收。
 - **同步。** [记录维护与官网快照](engineering-state.md#记录维护与发布)分别跟踪主线、草稿和官网。下方为逐日历史，旧的下一步只适用于当时的提交。
