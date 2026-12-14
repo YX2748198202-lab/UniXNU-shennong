@@ -2,7 +2,7 @@
 
 ## 2026-12-14 可信基线（北京时间）
 
-本轮记录基线为 PR #101 的远端 `main` 合并提交 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
+本轮开发基线为 PR #101 合入 `main` 的 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`。记录体系里程碑 `ee57f5d65f46f01651eea1a3fd56f40ff42d6367` 已快进推送并通过 `git ls-remote` 核验，远端 `main` 与工作分支当时同为该 SHA；随后状态回写提交继续纳入 `main`。PR #102 仍是独立草稿。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
 
 ### 历史证据的范围
 
@@ -52,6 +52,8 @@ python3 scripts/porting_progress.py --artifact "$ZIP" --run 49145825755
 ZIP 只证明两份报告的供体、源码摘要、闭包、匹配器及复核结果与登记内容一致；另在 Actions 核对运行和提交。报告过期时保留摘要，不能声称仍能下载或由源码重建。`$BASE` 为交付前远端 main 的完整 SHA。提交后用相同基线运行 `python3 "$U/scripts/porting-record.py" check --device . --base "$BASE"`，核对 CI、远端 SHA 及文件树。主线更新后用官网源记录独立确认目录是否跟进。
 
 2026-12-14 核对：[官网 shennong](https://unixnu.com/zh/devices/shennong) 仍为 `acea8aa2`。上游 [Run 49065231013](https://github.com/UniXNU/UniXNU/actions/runs/49065231013) 在渲染时缺少 evidence，未发布；日志不能归因于本设备。[上游修复 #370](https://github.com/UniXNU/UniXNU/pull/370) 独立跟踪。固定校验器未强制蜂窝项，按在线规范额外记录为 planned，不选组件。
+
+本次交付：提交 [`ee57f5d`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/ee57f5d65f46f01651eea1a3fd56f40ff42d6367) 已直接快进至 `main`；推送后 `git ls-remote origin refs/heads/main refs/heads/codex/shennong-porting-evidence` 均回读相同 SHA。固定上游 host 回归通过 15 个领域、60 项单测和配置解析；新记录工具 5 项边界测试与上游双语 renderer 冒烟通过。未提交构建 ZIP、KernelCache、IPSW、设备日志或镜像。该 SHA 是本记录体系节点；此段为随后的状态回写，不混淆两次提交。
 
 ### 实现和未验证部分
 
