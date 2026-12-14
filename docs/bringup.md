@@ -4,6 +4,8 @@
 
 依据 [UniXNU Bring-up](https://unixnu.com/zh/porting/bring-up) 和 `upstream.rev` 固定版本。H 与 L 分别表示本项目的候选编号与验证等级。
 
+下表的真机结果仅属于早期诊断或 21H461 对照。24A446 正式线在 L3 严格预链接受阻，缺少阶段 3 所需的正常 Payload，未验收阶段 4 或 5。阶段 5 需要内核启动参数、平台专家与板级 ADT 匹配等证据，不能从对照色带推算。见[当前接力点](PROGRESS.md)。
+
 | 官方阶段 | 当前证据与验收缺口 |
 | --- | --- |
 | 1 UEFI | H1/L5 验证 SEC、DXE、GOP 与板级 BDS。块设备及正常负载卷可见待验收。 |
@@ -14,7 +16,7 @@
 | 6 Storage & Root Volume | UFS、OS/SystemOS、根卷与由此启动 `launchd` 待验收。现有 Android userdata 作为设备数据区管理。 |
 | 7 Userland | iPhone iOS 27 `launchd`、Data 卷与可见用户态待验收。 |
 
-菜单支线以已通过的 GOP/BDS 为基础，先集成固定上游的 UniXNU EFI 启动管理器及最小配置并检查菜单和配置计数，再接入正常 Payload。
+菜单支线已显示 RAM 诊断条目。下一次正式验收应核对正常 `xnu` 条目、负载文件哈希和 ADT sidecar，而非重测菜单诊断条目。
 
 | 等级 | 状态 |
 | --- | --- |

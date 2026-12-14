@@ -27,6 +27,7 @@ export PYTHONDONTWRITEBYTECODE=1
 record=(check --device "$root")
 if [[ -n ${3:-} ]]; then record+=(--base "$3"); fi
 python3 "$UNIXNU_SOURCE/scripts/porting-record.py" "${record[@]}"
+python3 "$root/scripts/porting_progress.py" "${record[@]:3}"
 "$UNIXNU_SOURCE/unixnu" defconfig shennong_defconfig -D "$root" --out "$out"
 "$UNIXNU_SOURCE/unixnu" status --json -D "$root" --out "$out" > "$out/shennong-status.json"
 python3 - "$root" "$out/shennong-status.json" <<'PY'

@@ -2,9 +2,40 @@
 
 ## 当前接力点（2026-12-14，北京时间）
 
-- **阶段 5，L3 子项。** [PR #101](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/101) 从已核验的 `main` 合并提交 `99202edd4434b2a6d20d55c1ee0fc618a92ecd14` 开发。正式 24A446 在 `576f7d1`、`b547fe1`、`c8ef5d6`、`c85e8b9` 依次核验 watchdog 数据槽、立即 IPI、AppleImage4 存储及平台 RPC，严格预链接剩余项为 8、7、6、5。55 项主机测试和 14 个结构化领域通过。[哈希与构建记录](engineering-state.md#正式-arm64e-构建与验收)
-- **失败边界。** [macOS 运行 49139843135](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135) 严格预链接退出 1，源码输入 `62d7fa00caac7c7b3a3ca74286c742aa6ea790e7f5815fb353faa41492f6ff20`。闭包 22 项。正式 Fileset、完整 Payload、24A446 真机启动、认证根卷、BSD 和原生用户态均未验收。未操作手机。旧 21H461 记录单列，双窗口发布和认证失败的原始材料不完整。
-- **下一步。** 查证 SM8650 平台休眠回调和唤醒恢复契约，并核实 Image4_V2 四个 TXM 请求的类型、错误语义及可用后端。已排除直接映射到普通 XNU 的 panic 路径。[具体证据](engineering-state.md#实现和未验证部分)
+<!-- porting:begin -->
+
+Xiaomi 14 Pro 23116PN5BC &#124; iPhone17,1 iOS 27.0.1 (24A446, ARM64e) &#124; 2026-12-14: L3 strict prelink blocked. Main build c85e8b9: 5 unresolved sites. Draft PR #102 build 089bc2e: 4 Image4_V2 sites. No production Fileset, Payload or device boot. 21H461 boot results are controls only.
+
+## 子系统进度
+
+点领域查看配置、步骤、修复和原始证据。Host / Device 为历史记录条数，包含失败和对照，不能当作通过次数。
+
+| 领域 | 记录等级 | Host / Device | 当前范围 | 下一步 |
+| --- | --- | --- | --- | --- |
+| [configuration](../porting.toml#L9) | `host-verified` | 51 / 0 | Default-profile CI checks 21H461 resolution. ARM64e production results require a separate macOS run. | Compare the published source revision and default profile with main after the next successful upstream catalog run. |
+| [firmware](../porting.toml#L382) | `host-verified` | 66 / 81 | UEFI SEC, DXE, GOP, RAM menu and 21H461 DarwinBoot handoff were observed separately. No normal 24A446 payload boot. | After strict packaging, check the normal xnu menu entry, volume visibility and handoff on shennong. |
+| [cpu](../porting.toml#L1425) | `host-verified` | 6 / 7 | Host IPI and draft sleep tests only. Timer IRQ, GIC delivery, PSCI, secondary resume and per-core PAC remain unverified for 24A446. | Validate timer delivery and PSCI on the qualified production image before enabling suspend. |
+| [memory](../porting.toml#L1530) | `host-verified` | 52 / 44 | 21H461 diagnostic page tables are not proof of 24A446 DRAM, DMA or SMMU ownership. | Verify actual initrd placement against live DRAM banks and reservations before enabling wider mappings. |
+| [storage](../porting.toml#L2216) | `planned` | 0 / 0 | No 24A446 UFS, APFS mount or authenticated root evidence | Confirm fresh read-only storage metadata and ownership before enabling any native storage path. |
+| [display](../porting.toml#L2239) | `device-verified` | 7 / 11 | Device verification covers retained splash and diagnostic GOP on the control route only. Native panel, GPU and production console are unverified. | Compare framebuffer handoff and text output on the first qualified 24A446 image. |
+| [input](../porting.toml#L2378) | `planned` | 0 / 0 | No touch or IOKit input verification | Match the applied stock overlay and confirm touch-controller variants |
+| [gpu](../porting.toml#L2395) | `planned` | 0 / 0 | No GPU firmware load, command execution or rendering | Establish board-specific GPU, memory and firmware requirements |
+| [network](../porting.toml#L2409) | `planned` | 0 / 0 | No network device test | Identify board connectivity variants from vendor sources |
+| [audio](../porting.toml#L2423) | `planned` | 0 / 0 | No board audio test | Identify codec and audio DSP firmware requirements |
+| [power](../porting.toml#L2437) | `planned` | 0 / 0 | No power or USB bring-up | Compare board DTBO regulators and platform clocks with vendor sources |
+| [packaging](../porting.toml#L2451) | `host-verified` | 79 / 28 | Only host packaging fixtures and earlier diagnostic packages exist. No production 24A446 Fileset or Payload. | Require zero missing sites, an emitted Fileset and matching DarwinBoot readback before assembling the production image. |
+| [diagnostics](../porting.toml#L3214) | `device-verified` | 39 / 45 | Control SEC/DXE screen markers and 21H461 console mapping only. No 24A446 serial log or kernel-entry result. | Capture the first visible failure with image digest, firmware and source revision during the next full boot. |
+| [ios27-iphone-userland](../porting.toml#L3816) | `host-verified` | 43 / 0 | Host verification covers profile resolution, source compilation, link and entry audit only. No formal 24A446 device candidate, authenticated root or launchd. | Obtain authoritative Image4_V2 request and error contracts and evidence of a compatible SM8650 policy provider before another production build. |
+| [cellular](../porting.toml#L4131) | `planned` | 0 / 0 | No modem, SIM or packet-path validation. P2 deferred. | After P0/P1, identify shennong-specific modem dependencies from public board sources. |
+
+<!-- porting:end -->
+
+## 修复与接力
+
+- **主线。** [PR #101](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/101) 合入 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`。watchdog、IPI、Image4 存储和平台 RPC 依次复验，未解析引用 8 → 7 → 6 → 5。[源码、环境和哈希](engineering-state.md#正式-arm64e-构建与验收)
+- **独立实验。** [草稿 #102](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/102) 已核对远端 `37fad16328809f6ea2efd23325ac495514e3418b`。实际构建源码为 `089bc2e`，不是分支头。休眠引用消失后暴露复位时间依赖，修正后只余四个 Image4_V2 入口。未合入本交付，不等于硬件唤醒成功。
+- **下一步。** 取得四项请求的接口、失败语义和可执行同等验证的后端依据。无新依据不重复构建。正式线无可启动镜像；最近的 [21H461 对照结果](engineering-state.md#历史证据的范围)不计入验收。
+- **同步。** [记录维护与官网快照](engineering-state.md#记录维护与发布)分别跟踪主线、草稿和官网。下方为逐日历史，旧的下一步只适用于当时的提交。
 
 ## 2026-12-13 及此前的主机构建记录
 

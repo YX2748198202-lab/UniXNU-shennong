@@ -2,11 +2,11 @@
 
 ## 2026-12-14 可信基线（北京时间）
 
-设备主线 `99202edd4434b2a6d20d55c1ee0fc618a92ecd14` 已合入 PR #100。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
+本轮记录基线为 PR #101 的远端 `main` 合并提交 `e975ab4c9feffb0d5b0eed266cf0697e0cf2d7be`。上游实查 `46e733132a52b16fb92f12802cfbe244814e6f2b`，继续使用 `upstream.rev` 固定的 `e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2`。新版 XnuPrelink `cece654a` 的 FairPlayIOKit 内部偏移和闭包外 personality 清理、新版 DarwinBoot `59fcf5d4` 的内存回收均不提供本轮缺少的函数或数据对象，未更换依赖。
 
 ### 历史证据的范围
 
-上游 `devices.toml` 和 `docs/zh/devices/shennong.md` 引用 [旧记录 acea8aa2](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/acea8aa2dd5d2d591128a572cfdc87802532728b/porting.toml)。它不在本次主线的祖先链上。网页直连受限，本轮按上游 Git 中的生成页核对。`docs/zh/porting/device-repository.md` 说明目录工作流独立更新。旧组件列表和“MMU 前”摘要均不能描述当前分支。
+上游 `devices.toml` 和 `docs/zh/devices/shennong.md` 引用 [旧记录 acea8aa2](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/acea8aa2dd5d2d591128a572cfdc87802532728b/porting.toml)。它不在本次主线的祖先链上。对照官网源记录和上游 Git 中的生成页核对。`docs/zh/porting/device-repository.md` 说明目录工作流独立更新。旧组件列表和“MMU 前”摘要均不能描述当前分支。
 
 | 记录 | 证据与限制 |
 | --- | --- |
@@ -33,6 +33,25 @@
 | [`b547fe1`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/b547fe197cfc16108047a5ca585ad7b1fe46c1f8) | [49137833043](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49137833043) · `16686698582` | 26.7.3 / 26.6 / 26.5 | `64750fb3fb3677c28a1af88643827426bf292990a3dda27dbf2578d9de65ab29` | 146 → 7 | 立即 IPI |
 | [`c8ef5d6`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/c8ef5d6b73cafcd97d9bbf5c89ff4dab52f9141c) | [49138991277](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49138991277) · `16687350969` | 26.7.3 / 26.6 / 26.5 | `ffc57affac1d2ed5cc85a745abb67d46f8e08af074076fadd2faaf7c5c1007b4` | 146 → 6 | AppleImage4 存储 |
 | [`c85e8b9`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/c85e8b99e06e4a45f0641525ee49ffea1d5e6fba) | [49139843135](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49139843135) · `16687718045` | 26.7.3 / 26.6 / 26.5 | `62d7fa00caac7c7b3a3ca74286c742aa6ea790e7f5815fb353faa41492f6ff20` | 146 → 5 | 平台字典 RPC |
+| [`dcdbbcc`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/dcdbbcc0672d35c0994b8db4c5fe364b601e9781) | [49143146861](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49143146861) · `16689441524` | 26.7.3 / 26.6 / 26.5 | `78000f6e6f89d776c7724a34b220a733bce658e1064a8298a93daed75564f261` | 146 → 5 | 休眠引用消失，新增 PMGR 复位时间 |
+| [`089bc2e`](https://github.com/YX2748198202-lab/UniXNU-shennong/commit/089bc2e9d05f372fd488adb3a540eab4a87ee3e9) | [49145825755](https://github.com/YX2748198202-lab/UniXNU-shennong/actions/runs/49145825755) · `16690675684` | 26.7.3 / 26.6 / 26.5 | `85dd178dfffb52a995ddeb5cdac593bfd4ef136cb7c51c1bb55e1422f4c38f8e` | 146 → 4 | 休眠/复位 Host 路径；四个 Image4_V2 未解析 |
+
+前四行属于 PR #101 主线，后两行仅为 [PR #102 草稿](https://github.com/YX2748198202-lab/UniXNU-shennong/pull/102)。后者不改变主线实现。两次未解析总数相同不代表故障相同：`dcdbbcc` 消除休眠引用后出现 PMGR 复位时间引用；`089bc2e` 按连续时间保存复位时间戳并校验自动匹配后该引用消失。Run `49145825755` 计算了 93,650,944 字节的布局，但未写出镜像。详见[草稿的源码依据与复验](https://github.com/YX2748198202-lab/UniXNU-shennong/blob/37fad16328809f6ea2efd23325ac495514e3418b/docs/engineering-state.md#实现和未验证部分)。
+
+### 记录维护与发布
+
+[官方规范](https://unixnu.com/zh/porting/records)要求单份记录。按领域更新 `porting.toml`，把失败位置、原因、修复和复验写入 findings / evidence，已知边界写入 limits，下一项动作放在 next_action 首项。升级 implemented 提供新 source，升级 host/device 提供对应新证据、完整提交和 `verdict=pass`。设备证据格式见 [AGENTS.md](../AGENTS.md)。每次交付前执行：
+
+```sh
+python3 scripts/porting_progress.py --write
+bash scripts/check-host.sh "$U" "$OUT" "$BASE"
+# 复核上表某一行，ZIP 保存在仓库外；不解包、不上传受限输入。
+python3 scripts/porting_progress.py --artifact "$ZIP" --run 49145825755
+```
+
+ZIP 只证明两份报告的供体、源码摘要、闭包、匹配器及复核结果与登记内容一致；另在 Actions 核对运行和提交。报告过期时保留摘要，不能声称仍能下载或由源码重建。`$BASE` 为交付前远端 main 的完整 SHA。提交后用相同基线运行 `python3 "$U/scripts/porting-record.py" check --device . --base "$BASE"`，核对 CI、远端 SHA 及文件树。主线更新后用官网源记录独立确认目录是否跟进。
+
+2026-12-14 核对：[官网 shennong](https://unixnu.com/zh/devices/shennong) 仍为 `acea8aa2`。上游 [Run 49065231013](https://github.com/UniXNU/UniXNU/actions/runs/49065231013) 在渲染时缺少 evidence，未发布；日志不能归因于本设备。[上游修复 #370](https://github.com/UniXNU/UniXNU/pull/370) 独立跟踪。固定校验器未强制蜂窝项，按在线规范额外记录为 planned，不选组件。
 
 ### 实现和未验证部分
 

@@ -38,3 +38,4 @@ jobs:
             BASE="refs/remotes/origin/$DEFAULT_BRANCH"
           fi
           python3 tools/scripts/porting-record.py check --device device --base "$BASE"
+          python3 device/scripts/porting_progress.py --base "$BASE"
